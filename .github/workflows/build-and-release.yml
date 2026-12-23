@@ -411,11 +411,18 @@ jobs:
 
           @@YAPAR@@
 
+          ### İmza
+
+          @@IMZA@@ [Code signing policy](https://github.com/${{ github.repository }}#code-signing-policy)
+
           Derleme: `${{ github.sha }}`
           '@
 
           $list = { param($section) (./scripts/release-notes.ps1 -Section $section | ForEach-Object { "- $_" }) -join "`n" }
           $notes = $notes.Replace('@@YENI@@', (& $list 'Bu sürümde')).Replace('@@YAPAR@@', (& $list 'Neler yapar'))
+          $notes = $notes.Replace('@@IMZA@@', $(if ($env:SIGN -eq 'true') {
+            'Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).'
+          } else { 'Bu sürümün dosyaları henüz imzalı değildir.' }))
 
           $release = $null
           $releaseJson = gh api "repos/$repo/releases/tags/$tag" 2>$null

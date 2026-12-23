@@ -9,6 +9,9 @@ satır en çok 200 karakter. "Neler yapar" listesi yalnızca GitHub sayfasında 
 
 - Uygulama artık kendini güncelliyor: yeni sürüm çıkınca sorar, istersen indirip kurar ve yeniden açılır.
 - Ping düşürme yeniden yapıldı: bir indirme ya da yükleme hattı doldurunca yükselen ping'i bütün bilgisayarda düşürür.
+- Yöntem taraması yenilendi: bütün yöntemleri dener, en iyilerini gerçek bir indirmeyle ikişer kez karşılaştırır.
+- Windows'un indirmeyi yavaşlatan bir ayarını bulur ve tek düğmeyle düzeltir.
+- Pencere varsayılan olarak Windows 11'in Mica görünümünü kullanır. İstersen Ayarlar'dan değiştir.
 - Koruma, güncel tarayıcıların iki pakete bölünen bağlantılarında da çalışır.
 - Arayüz yenilendi: daha okunaklı renkler, düzenli ayarlar ve tek tıklamayla açılan yardım.
 - Yeni animasyonlar geldi. "Uygulama içi hareketi azalt" ayarı hepsini kapatır.
