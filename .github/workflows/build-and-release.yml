@@ -83,6 +83,13 @@ jobs:
           --logger "console;verbosity=normal"
           --results-directory artifacts/test-results
 
+      - name: Show what the driver test measured
+        shell: pwsh
+        run: |
+          # The console logger leaves out what a passing test wrote.
+          Select-String -Path artifacts/test-results/tests.trx -Pattern '(rust|c#|no rule): [^<]*' -AllMatches |
+            ForEach-Object { $_.Matches.Value }
+
       - name: Run the script and resource tests
         shell: pwsh
         run: |
