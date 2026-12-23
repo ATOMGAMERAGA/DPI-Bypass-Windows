@@ -15,8 +15,10 @@ const QUANTUM: i32 = 1514;
 const TARGET: f64 = 5_000.0;
 const INTERVAL: u64 = 100_000;
 
-/// Packets each connection may always have waiting.
-const FEWEST: usize = 4;
+/// Packets each connection may always have waiting. What this computer sends may wait
+/// longer: the queue is its own, and a drop there only has the same packet sent again.
+const FEWEST_IN: usize = 4;
+const FEWEST_OUT: usize = 16;
 
 /// How far the clock may run behind before the lost time is given up. Threads wake about
 /// once a millisecond, so anything much shorter would lose speed.
@@ -170,8 +172,9 @@ impl<T> Line<T> {
         // A sender cannot go below a few packets under way, and on a slow line shared by
         // several of them those alone wait longer than 5 ms. Dropping them would only have
         // them sent again.
+        let fewest = if self.charge_drops { FEWEST_IN } else { FEWEST_OUT };
         let sharing = self.new.len() + self.old.len();
-        let target = TARGET.max((FEWEST * sharing.max(1)) as f64 * QUANTUM as f64 / self.rate);
+        let target = TARGET.max((fewest * sharing.max(1)) as f64 * QUANTUM as f64 / self.rate);
         let flow = &mut self.flows[index];
         let Some(item) = item else {
             flow.above_at = 0;
