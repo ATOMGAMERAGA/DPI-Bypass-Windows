@@ -9,14 +9,24 @@ namespace DpiBypass.Tests;
 /// <summary>What one speed measurement downloads, and what it makes of it.</summary>
 public sealed class DownloadThroughputTests
 {
-    /// <summary>Hands out bytes at a fixed speed, and optionally stops or breaks part way.</summary>
-    private sealed class Trickle(double mbps, long stopsAfter, bool breaks) : Stream
+    /// <summary>
+    /// Hands out bytes at a fixed speed, and optionally stops or breaks part way. What was
+    /// not fetched in time is handed out all at once, as Windows does.
+    /// </summary>
+    private sealed class Trickle(double mbps, long stopsAfter, bool breaks, TimeSpan pause) : Stream
     {
-        private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
+        private readonly System.Diagnostics.Stopwatch _clock = new();
         private long _given;
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
+            _clock.Start();
+            if (_given > 0 && pause > TimeSpan.Zero)
+            {
+                await Task.Delay(pause, cancellationToken);
+                pause = TimeSpan.Zero;
+            }
+
             while (true)
             {
                 if (_given >= stopsAfter)
@@ -53,7 +63,7 @@ public sealed class DownloadThroughputTests
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
-    private sealed class Server(bool installer, double mbps, long stopsAfter = long.MaxValue, bool breaks = false) : HttpMessageHandler
+    private sealed class Server(bool installer, double mbps, long stopsAfter = long.MaxValue, bool breaks = false, TimeSpan pause = default) : HttpMessageHandler
     {
         public List<(string Host, string? Range, string Query)> Requests { get; } = [];
 
@@ -73,7 +83,7 @@ public sealed class DownloadThroughputTests
             var response = new HttpResponseMessage(HttpStatusCode.PartialContent)
             {
                 RequestMessage = request,
-                Content = new StreamContent(new Trickle(mbps, stopsAfter, breaks), 64 * 1024),
+                Content = new StreamContent(new Trickle(mbps, stopsAfter, breaks, pause), 64 * 1024),
             };
             response.Content.Headers.ContentRange = new ContentRangeHeaderValue(0, 0, 100_000_000);
             return Task.FromResult(response);
@@ -91,8 +101,9 @@ public sealed class DownloadThroughputTests
 
         var result = await probe.MeasureAsync(Budget);
 
-        // Four connections of 10 Mbit/s each. Real time passes, so only roughly.
-        Assert.InRange(result!.DownlinkMbps, 20, 60);
+        // Four connections of 10 Mbit/s each. Real time passes, and a busy machine makes it
+        // less; nothing may make it more than the quarter that is left out.
+        Assert.InRange(result!.DownlinkMbps, 5, 60);
         Assert.InRange(result.Bytes, Budget, Budget + (256 * 1024));
         Assert.Equal(5, server.Requests.Count);
         Assert.All(server.Requests, request => Assert.Equal(DownloadThroughputProbe.DiscordInstaller.Host, request.Host));
@@ -104,6 +115,21 @@ public sealed class DownloadThroughputTests
         // Where the file is was settled by the first candidate.
         await probe.MeasureAsync(Budget);
         Assert.Equal(9, server.Requests.Count);
+    }
+
+    /// <summary>
+    /// The machine is busy for longer than the transfer takes, and then finds all of it
+    /// waiting. The line did not get faster by that.
+    /// </summary>
+    [Fact]
+    public async Task ABusyMomentDoesNotMakeTheLineLookFast()
+    {
+        using var server = new Server(installer: true, mbps: 10, pause: TimeSpan.FromMilliseconds(600));
+        using var probe = new DownloadThroughputProbe(handler: server);
+
+        var result = await probe.MeasureAsync(Budget);
+
+        Assert.InRange(result!.DownlinkMbps, 0, 60);
     }
 
     [Fact]

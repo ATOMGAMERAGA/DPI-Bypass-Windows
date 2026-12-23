@@ -157,7 +157,8 @@ public sealed class DownloadThroughputProbe : IThroughputProbe, IDisposable
         ending.CancelAfter(Patience);
 
         var clock = Stopwatch.StartNew();
-        var arrivals = new List<(TimeSpan At, long Total)>();
+        var arrivals = new List<(TimeSpan At, long Bytes)>();
+        TimeSpan? answered = null;
         long total = 0;
 
         Exception? failure = null;
@@ -193,6 +194,11 @@ public sealed class DownloadThroughputProbe : IThroughputProbe, IDisposable
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ending.Token)
                 .ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
+            lock (arrivals)
+            {
+                answered ??= clock.Elapsed;
+            }
+
             await using var stream = await response.Content.ReadAsStreamAsync(ending.Token).ConfigureAwait(false);
             var buffer = new byte[64 * 1024];
 
@@ -206,7 +212,7 @@ public sealed class DownloadThroughputProbe : IThroughputProbe, IDisposable
                     }
 
                     total += read;
-                    arrivals.Add((clock.Elapsed, total));
+                    arrivals.Add((clock.Elapsed, read));
                     if (total < budget)
                     {
                         continue;
@@ -256,14 +262,20 @@ public sealed class DownloadThroughputProbe : IThroughputProbe, IDisposable
             // On a line that never got going there may be a single arrival; the wait for more
             // counts then, which is what makes a stalled transfer slow instead of unmeasured.
             var ended = total >= budget ? arrivals[^1].At : arrivals[0].At + Limit;
-            var warm = arrivals.First(arrival => arrival.Total >= total / 4);
-            var span = ended - warm.At;
+
+            // The first quarter is where every connection is still speeding up. A quarter of
+            // the time and not of the bytes: when this computer is busy for a moment, what
+            // came meanwhile is handed over all at once, and counting from somewhere inside
+            // that burst makes any line look like a gigabit.
+            var began = answered!.Value;
+            var warm = began + ((ended - began) / 4);
+            var span = ended - warm;
             if (span <= TimeSpan.Zero)
             {
                 return null;
             }
 
-            var mbps = (total - warm.Total) * 8d / span.TotalSeconds / 1_000_000d;
+            var mbps = arrivals.Where(arrival => arrival.At > warm).Sum(arrival => arrival.Bytes) * 8d / span.TotalSeconds / 1_000_000d;
             _log?.Invoke($"throughput: {mbps:F1} Mbit/s from {source.Host} ({total:N0} bytes).");
             return new ThroughputResult(mbps, UplinkMbps: null, LoadedLatencyIncreaseMs: null, total, ended - arrivals[0].At);
         }

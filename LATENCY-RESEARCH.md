@@ -443,14 +443,26 @@ bir, doluyken saniyede beş.
 
 **Gerçek Windows'ta ölçüm.** GitHub'ın Windows makinesinde, gerçek sürücü ve
 Cloudflare'e gerçek aktarımlarla; makinenin hattı çok hızlı olduğu için önüne
-20/5 Mbit/s hızında, tek uzun kuyruklu bir modem taklidi konarak. İki ayrı derleme:
+20/5 Mbit/s hızında, tek uzun kuyruklu bir modem taklidi konarak. Ayrı derlemeler; ilk
+ikişer satır %92'lik ve hep aynı sıklıkta yoklayan önceki ayar, son dörder satır bugünkü:
 
 | Aktarım | Sakin | Doluyken, kuyruksuz | Doluyken, akıllı kuyrukla | En kötü yirmide bir | Aktarım hızı |
 | --- | --- | --- | --- | --- | --- |
 | 6 yükleme | 6 ms | 376 ms | 6 ms | 405 → 24 ms | 4,8 → 4,7 Mbit/s |
 | 6 yükleme | 9 ms | 372 ms | 9 ms | 400 → 32 ms | 4,8 → 4,7 Mbit/s |
+| 6 yükleme | 2 ms | 380 ms | 2 ms | 399 → 15 ms | 4,8 → 4,6 Mbit/s |
+| 6 yükleme | 2 ms | 373 ms | 2 ms | 399 → 19 ms | 4,8 → 4,6 Mbit/s |
+| 6 yükleme | 28 ms | 399 ms | 24 ms | 418 → 61 ms | 4,9 → 4,7 Mbit/s |
+| 6 yükleme | 4 ms | 368 ms | 5 ms | 391 → 22 ms | 4,9 → 4,8 Mbit/s |
 | 6 indirme | 6 ms | 52 ms | 6 ms | 56 → 27 ms | 19,5 → 17,3 Mbit/s |
 | 6 indirme | 9 ms | 59 ms | 9 ms | 62 → 26 ms | 19,4 → 17,2 Mbit/s |
+| 6 indirme | 2 ms | 48 ms | 2 ms | 50 → 20 ms | 19,5 → 17,8 Mbit/s |
+| 6 indirme | 2 ms | 47 ms | 3 ms | 50 → 18 ms | 19,3 → 17,8 Mbit/s |
+| 6 indirme | 15 ms | 70 ms | 17 ms | 73 → 34 ms | 19,4 → 17,3 Mbit/s |
+| 6 indirme | 4 ms | 49 ms | 4 ms | 54 → 17 ms | 19,4 → 17,2 Mbit/s |
+
+İndirme hızından alınan pay önceki ayarda %11, bugünkünde %8-11'dir: benzetimdeki
+kazanç gerçek aktarımlarda ancak bir kısmıyla görülür.
 
 Ölçüm kuyruk devreye girdikten birkaç saniye sonra başlar; ilk saniyelerdeki
 yükselme bu rakamlarda yoktur. Gerçek bir operatör hattında ölçülmedi.

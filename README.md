@@ -529,8 +529,9 @@ belirler; bunu hiçbir program düşüremez ve kart bunu yazar. Aktarımlar tam 
 biraz altında kalır. Yalnız bu bilgisayarın trafiği yönetilir.
 
 **Ölçülen.** Gerçek Windows ve gerçek aktarımlarla, 20/5 Mbit/s'lik bir modem
-taklidinin arkasında: yükleme sürerken ping 372 ms'den 9 ms'ye, indirme sürerken
-59 ms'den 9 ms'ye indi. Yükleme hızının %98'i, indirme hızının %89'u korundu.
+taklidinin arkasında, dört koşuda: yükleme sürerken ping 368-399 ms'den 2-24 ms'ye,
+indirme sürerken 47-70 ms'den 2-17 ms'ye indi; her seferinde hattın sakin hâlinin en
+fazla 2 ms üstüne. Yükleme hızının %96-98'i, indirme hızının %89-92'si korundu.
 Aktarımın ilk bir iki saniyesinde ping yine yükselebilir. Gerçek bir operatör
 hattında henüz ölçülmedi. Ayrıntı: [LATENCY-RESEARCH.md, 4.5](LATENCY-RESEARCH.md).
 
@@ -897,9 +898,16 @@ Tasarım gereği yok denecek kadar az:
   kuyruktan geçer ve aktarım biraz yavaşlar. Hat boşken bunun etkisi yoktur.
 - **Windows'un indirme sınırını bulur.** Bazı "internet hızlandırma" programları
   Windows'un alma penceresini büyütmesini kapatır; o zaman tek bir indirme 64 KB'lık
-  pencerede kalır ve uzak bir sunucudan birkaç Mbit/s'yi geçemez. Uygulama böyle bir
-  bilgisayarda ilk sayfada haber verir. "Düzelt" derseniz Windows'un kendi ayarına
+  pencerede kalır ve 50 ms uzaktaki bir sunucudan 10 Mbit/s'yi geçemez. Uygulama böyle
+  bir bilgisayarda ilk sayfada haber verir. "Düzelt" derseniz Windows'un kendi ayarına
   (`autotuninglevel=normal`) döndürür. Sormadan değiştirmez.
+- **Ölçülen.** GitHub'ın saniyede birkaç gigabitlik hattı olan Windows makinesinde, iki
+  ayrı koşuda, Discord'un sunucusundan dört bağlantıyla: koruma kapalıyken ortanca 5,2 ve
+  8,8, açıkken 4,4 ve 5,6 Gbit/s. Yani bu hızlarda korumanın bir bedeli var: indirilen
+  paketlere dokunulmaz ama sürücü giden her onay paketine bakar. Koruma açıkken görülen
+  en düşük ölçüm 2,2 Gbit/s'dir; 1 Gbit/s'ye kadar bir hatta sınırı uygulamanın koyması
+  beklenmez. Alma penceresi kapatıldığında tek indirme 4,3'ten 0,05'e ve 2,0'dan 0,25
+  Gbit/s'ye düştü, "Düzelt" ile 5,1 ve 2,6 Gbit/s'ye döndü. Ev hatlarında ölçülmedi.
 - Trafik bir vekil sunucudan (proxy) veya VPN'den geçmez; paketler doğrudan
   hedefe gider.
 - Otomatik ayarlama, çalışan yöntemler arasından en düşük gecikmeliyi seçer;
