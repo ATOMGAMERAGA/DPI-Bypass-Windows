@@ -310,7 +310,7 @@ public sealed class TransientSendErrorTests
         Assert.True(engine.NeedsRestart);
         Assert.Equal("QUIC", reportedRole);
 
-        var service = File.ReadAllText(Path.Combine(RepoFiles.CoreProjectDirectory, "ProtectionService.cs"));
+        var service = RepoFiles.ProtectionServiceSource();
         Assert.Contains("if (!engine.NeedsRestart)", service, StringComparison.Ordinal);
     }
 

@@ -17,6 +17,12 @@ internal static class RepoFiles
     public static IEnumerable<string> ViewModelFiles
         => Directory.EnumerateFiles(Path.GetDirectoryName(MainViewModel)!, "*.cs", SearchOption.AllDirectories);
 
+    /// <summary>The service's source, across all the files it is split into.</summary>
+    public static string ProtectionServiceSource()
+        => string.Join('\n', Directory.EnumerateFiles(CoreProjectDirectory, "ProtectionService*.cs")
+            .Order(StringComparer.Ordinal)
+            .Select(File.ReadAllText));
+
     public static string CoreProjectDirectory => Find("src", "DpiBypass.Core", "DpiBypass.Core.csproj") is { } project
         ? Path.GetDirectoryName(project)!
         : throw new Xunit.Sdk.XunitException("Could not locate the core project.");
