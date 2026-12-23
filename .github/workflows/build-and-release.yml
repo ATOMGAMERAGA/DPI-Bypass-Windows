@@ -10,6 +10,8 @@ on:
 
 permissions:
   contents: write
+  # The signing service fetches the files it signs from this run.
+  actions: read
 
 concurrency:
   group: build-${{ github.ref }}
@@ -23,6 +25,12 @@ env:
 jobs:
   build:
     runs-on: windows-latest
+
+    env:
+      # Releases are signed once SignPath is set up (docs/IMZALAMA.md), and built as before
+      # until then. Started by hand, the same steps run with SignPath's trial certificate.
+      SIGN: ${{ secrets.SIGNPATH_API_TOKEN != '' && vars.SIGNPATH_ORGANIZATION_ID != '' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
+      SIGN_POLICY: ${{ github.event_name == 'push' && 'release-signing' || 'test-signing' }}
 
     steps:
       - name: Check out
@@ -55,6 +63,8 @@ jobs:
       - name: Build and test the Rust packet path and recovery process
         shell: pwsh
         working-directory: native
+        env:
+          DPIBYPASS_VERSION: ${{ steps.version.outputs.full }}
         run: |
           rustup target add x86_64-pc-windows-msvc
           cargo test --locked --target x86_64-pc-windows-msvc
@@ -128,6 +138,8 @@ jobs:
           --configuration Release
           --output artifacts/publish/browser-companion/host
           -p:Version=${{ steps.version.outputs.full }}
+          -p:FileVersion=${{ steps.version.outputs.full }}
+          -p:InformationalVersion=${{ steps.version.outputs.full }}
 
       - name: Check the payload is complete
         shell: pwsh
@@ -153,6 +165,47 @@ jobs:
             throw "WinDivert64.sys signature is $($signature.Status)"
           }
           Write-Host 'Publish output verified.'
+
+      - name: Take out the files to sign
+        shell: pwsh
+        run: >
+          ./scripts/signing.ps1 -Direction Out -Configuration app-files
+          -Source artifacts/publish -Signing artifacts/unsigned/app
+          -Version ${{ steps.version.outputs.full }}
+
+      - name: Hand the files to SignPath
+        if: env.SIGN == 'true'
+        id: unsigned-app
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-app-${{ steps.version.outputs.full }}
+          path: artifacts/unsigned/app
+          if-no-files-found: error
+          retention-days: 3
+
+      # Waits for a release to be approved on SignPath's page, which is a rule of theirs.
+      - name: Sign the files
+        if: env.SIGN == 'true'
+        uses: SignPath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'DPI-Bypass-Windows' }}
+          signing-policy-slug: ${{ env.SIGN_POLICY }}
+          artifact-configuration-slug: app-files
+          github-artifact-id: ${{ steps.unsigned-app.outputs.artifact-id }}
+          parameters: |
+            version: "${{ steps.version.outputs.full }}"
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: artifacts/signed/app
+
+      - name: Put the signed files back
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: >
+          ./scripts/signing.ps1 -Direction Back -Configuration app-files
+          -Source artifacts/publish -Signing artifacts/signed/app
+          -Version ${{ steps.version.outputs.full }}
 
       - name: Smoke-test the real WPF window
         shell: pwsh
@@ -212,6 +265,44 @@ jobs:
                   "/DPublishDir=..\artifacts\publish" `
                   installer\DpiBypass.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with $LASTEXITCODE" }
+
+      - name: Take out the setup to sign
+        shell: pwsh
+        run: >
+          ./scripts/signing.ps1 -Direction Out -Configuration setup
+          -Source installer/output -Signing artifacts/unsigned/setup
+          -Version ${{ steps.version.outputs.full }}
+
+      - name: Hand the setup to SignPath
+        if: env.SIGN == 'true'
+        id: unsigned-setup
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-setup-${{ steps.version.outputs.full }}
+          path: artifacts/unsigned/setup
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Sign the setup
+        if: env.SIGN == 'true'
+        uses: SignPath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'DPI-Bypass-Windows' }}
+          signing-policy-slug: ${{ env.SIGN_POLICY }}
+          artifact-configuration-slug: setup
+          github-artifact-id: ${{ steps.unsigned-setup.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: artifacts/signed/setup
+
+      - name: Put the signed setup back
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: >
+          ./scripts/signing.ps1 -Direction Back -Configuration setup
+          -Source installer/output -Signing artifacts/signed/setup
+          -Version ${{ steps.version.outputs.full }}
 
       # Before anything is published: the setup people download, over the version they have.
       - name: Install, upgrade and uninstall for real

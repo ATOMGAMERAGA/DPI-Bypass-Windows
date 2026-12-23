@@ -5,9 +5,13 @@
          publishes a unique build of whatever version is configured here. -->
     <VersionPrefix>1.1.0</VersionPrefix>
     <Product>DPI Bypass</Product>
-    <Company>Atom Gamer Arda A.G.A</Company>
-    <Authors>Atom Gamer Arda A.G.A</Authors>
-    <Copyright>Copyright (c) Atom Gamer Arda A.G.A</Copyright>
+    <Company>Atom (@atomvyn)</Company>
+    <Authors>Atom (@atomvyn)</Authors>
+    <Copyright>Copyright (c) Atom (@atomvyn)</Copyright>
+
+    <!-- The version alone, without the commit behind it: it is what Windows shows, and a
+         signing service compares it with the version being released. -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
 
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>

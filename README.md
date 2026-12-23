@@ -10,7 +10,7 @@ yöntemi kendiliğinden yeniden bulan Windows uygulaması.**
 Discord başta olmak üzere HTTPS/HTTP bağlantılarını, ping ve ses trafiğine
 dokunmadan çalışır hâle getirir. VPN değildir: trafik başka bir ülkeye çıkmaz.
 
-Geliştirici: **Atom Gamer Arda A.G.A**
+Geliştirici: **Atom (@atomvyn)**
 
 </div>
 
@@ -120,36 +120,43 @@ Uygulama hangi yöntemin çalıştığını varsaymaz, **ölçer**:
 2. Operatör otomatik algılanır (ters DNS, Team Cymru üzerinden ASN ve ağ adı
    ipuçlarıyla) ve o operatöre uygun yöntem sıralaması seçilir.
 3. Önce hiç dokunmadan denenir — ağ zaten engellemiyorsa hiçbir şey yapılmaz.
-4. Aksi hâlde adaylar tek tek uygulanır. Her aday için önce tek bir eleme
-   denemesi yapılır: **gerçek bir TLS el sıkışması**, sertifika doğrulamasıyla
-   birlikte, böylece araya giren bir kutu "başarılı" sayılmaz. Geçenler kısa
-   listeye alınır (en çok dört aday).
+4. Aksi hâlde adaylar tek tek uygulanır ve gerekli hedeflerin tamamı bir kez
+   denenir: **gerçek bir TLS el sıkışması**, sertifika doğrulamasıyla birlikte,
+   böylece araya giren bir kutu "başarılı" sayılmaz. Bu eleme kısa süreli
+   denemelerle yapılır; hiçbir yöntem geçemezse hepsi bir kez de sabırla denenir.
+   Geçenler kısa listeye alınır (en çok dört aday).
 5. Kısa listedeki adaylar **dönüşümlü** olarak ölçülür: her turda her aday bir
    kez kurulur ve küçük bir hedef kümesinin (`discord.com`,
    `gateway.discord.gg`, `cdn.discordapp.com`) tamamı denenir. Dönüşümlü
    ölçüm, ağın tarama sırasında değişmesinin (Wi-Fi geçişi, başka bir indirme)
    tek bir adayın hanesine yazılmasını engeller. Her ölçüm; DNS çözümleme,
    TCP bağlanma ve TLS el sıkışma sürelerini **ayrı ayrı** kaydeder.
-6. Seçim sırası: **erişim → kararlılık → hız → gecikme**.
+6. Seçim sırası: **erişim → kararlılık → hız → bağlanma süresi**.
    - Gerekli hedeflerin tamamına ulaşamayan aday elenir; bir hedefin açık
      olması ağın açık olduğu anlamına gelmez.
    - Denemelerinin beşte birinden fazlası başarısız olan aday elenir.
-   - Hız ölçüldüyse, en iyi hızın %95'inin altında kalan aday elenir. Bu eşik
-     değişmez bir kural değil, ölçümlerle ayarlanabilen bir başlangıç
-     değeridir.
-   - Kalanlar arasında en düşük bağlanma süresi, eşitlikte en düşük dalgalanma
-     kazanır.
+   - Hız ölçüldüyse, iki ölçümünün de öndekinin gerisinde kaldığı açık olan aday
+     elenir. Tek bir ölçümün dalgalanması eleme nedeni sayılmaz.
+   - Yöntemleri birbirinden ayıran şey el sıkışmadır, ona bakılır: hedeflerin
+     ortanca el sıkışma süreleri karşılaştırılır. Birbirine çok yakın (3 ms ya da
+     %8) adaylarda daha az hata veren, sonra bağlantıya daha az fazladan paket
+     ekleyen, sonra daha az dalgalanan kazanır.
 7. Mevcut profil çalışıyorsa, yeni aday **hem mutlak (3 ms) hem oransal (%8)**
    olarak anlamlı biçimde daha iyi olmadıkça değiştirilmez; ayrıca çalışan bir
    profil 10 dakika boyunca korunur. Sonuçları birbirine yakın iki profil
    arasında sürekli geçiş yapmak her seferinde bir yeniden bağlanma demektir.
 
-**Hız ölçümü varsayılan olarak kapalıdır.** Tarama her ağ değişiminde
-çalıştığı için, her seferinde birkaç megabayt veri harcayan bir hız testi
-kullanıcının mobil kotasını onun adına harcamak olurdu. "Ağ ve yöntem"
-sayfasındaki **Hızı da ölçerek tara** düğmesi bunu bir kez çalıştırır ve ne
-kadar veri kullanacağını basılmadan önce söyler; aynı sayfadaki anahtar kalıcı
-tercih hâline getirir. Kapalıyken sonuç açıkça **"hız testi yapılmadı"** der.
+**Siz istediğinizde tarama daha titizdir.** "Yöntem" sayfasındaki düğmeler
+yöntemlerin hepsini dener ve kısa listeyi daha çok tur ölçer; kullandığınız yöntem
+de her zaman karşılaştırmaya girer.
+
+**Hız ölçümü varsayılan olarak kapalıdır**, çünkü kendiliğinden çalışan bir tarama
+mobil kotanızı harcamamalıdır. **Hızı da ölçerek tara** düğmesi bunu bir kez yapar:
+en iyi üç aday, dört bağlantıyla gerçek bir indirme üzerinde, ters sırayla ikişer
+kez ölçülür. En fazla 48 MB kullanır, yavaş hatta daha az. İndirme Discord'un kendi
+sunucusundan yapılır; yani ölçülen şey yöntemin gerçekten uygulandığı trafiktir. Aynı
+sayfadaki anahtar bunu kalıcı tercih yapar. Kapalıyken sonuç **"hız testi
+yapılmadı"** der.
 
 Uygulama, seçilen profilin yanında **gerekçeyi, ölçüm zamanını ve doğrulama
 düzeyini** gösterir; elenen adaylar ve eleme nedenleri de listelenir.
@@ -888,6 +895,11 @@ Tasarım gereği yok denecek kadar az:
   sıkışmalar (en çok 256) ve son saniyelerde işlenen bağlantılar hatırlanır.
 - Ping düşürme açıksa, hattınız dolduğunda büyük aktarım paketleri akıllı
   kuyruktan geçer ve aktarım biraz yavaşlar. Hat boşken bunun etkisi yoktur.
+- **Windows'un indirme sınırını bulur.** Bazı "internet hızlandırma" programları
+  Windows'un alma penceresini büyütmesini kapatır; o zaman tek bir indirme 64 KB'lık
+  pencerede kalır ve uzak bir sunucudan birkaç Mbit/s'yi geçemez. Uygulama böyle bir
+  bilgisayarda ilk sayfada haber verir. "Düzelt" derseniz Windows'un kendi ayarına
+  (`autotuninglevel=normal`) döndürür. Sormadan değiştirmez.
 - Trafik bir vekil sunucudan (proxy) veya VPN'den geçmez; paketler doğrudan
   hedefe gider.
 - Otomatik ayarlama, çalışan yöntemler arasından en düşük gecikmeliyi seçer;
@@ -940,16 +952,17 @@ Sekmeler: **Durum** (açma düğmesi, sık karşılaşılan durumlar, ayrıntıl
 **Neler korunsun**, **Siteler**, **Yöntem**, **Ayarlar**,
 **Günlük**.
 
-### Görünüm: Sistem / Mica / Acrylic cam / Düz
+### Görünüm: Mica / Acrylic cam / Düz
 
-"Ayarlar" sayfasındaki **Görünüm** kartı pencere arka planını seçer:
+Varsayılan **Mica**'dır. "Ayarlar" sayfasındaki **Görünüm** kartından değiştirilir:
 
 | Seçenek | Ne yapar |
 | --- | --- |
-| **Sistem** | Microsoft'un ana pencere için önerdiği varsayılan: destekleniyorsa Mica, desteklenmiyorsa düz yüzey. |
-| **Mica** | Masaüstü duvar kâğıdının renginden beslenen **opak** malzeme. Arkadaki pencereler görünmez. |
-| **Acrylic cam** | Gerçek saydamlık: arkadaki pencereler bulanık görünür. Büyük yüzeyde Microsoft'un varsayılan önerisi değildir, daha çok kaynak kullanır ve bilinçli bir görsel tercihtir. |
+| **Mica (önerilen)** | Pencere rengini masaüstü duvar kâğıdından alır; kartlar bu rengi hafifçe geçirir. Arkadaki pencereler görünmez. Desteklemeyen Windows'ta düz yüzey çizilir. |
+| **Acrylic cam** | Gerçek saydamlık: arkadaki pencereler bulanık görünür. Daha çok kaynak kullanır. |
 | **Düz** | Tek renk yüzey. Her makinede aynı görünür, en az kaynağı kullanır. |
+
+Eski sürümden gelen "Düz" ayarı bir kez Mica'ya alınır; sonra seçtiğiniz kalır.
 
 Sistem arka planları Windows 11 22H2 (yapı 22621) ve sonrasını gerektirir.
 Saydamlık efektleri kapalıyken veya pil tasarrufu açıkken Acrylic çizilmez ve
@@ -1162,6 +1175,7 @@ python3 tools/generate_assets.py assets/logo/source.png
 | `installer/` | Inno Setup betiği ve sihirbaz görselleri |
 | `tools/` | Sürücü indirme ve logo üretme betikleri |
 | `.github/workflows/` | Derleme, test ve sürüm yayınlama hattı |
+| `.signpath/`, `scripts/signing.ps1` | Hangi dosyaların imzalanacağı ([docs/IMZALAMA.md](docs/IMZALAMA.md)) |
 
 Motorun ana parçaları:
 
@@ -1182,6 +1196,7 @@ src/DpiBypass.Core/
   Apps/LunarAdBlock.cs        Lunar Client reklam/telemetri ad listesi ve eşleme
   Apps/HostsFileBlocklist.cs  hosts dosyasındaki işaretli blok (ve birebir geri alma)
   Network/IspProfile.cs       operatör profilleri
+  Network/WindowsReceiveWindow.cs Windows'un indirme sınırını bulma ve kaldırma
   Network/LatencyOptimizer.cs eşli A/B turlarıyla ölç, uygula, doğrula, rollback et
   Network/LatencyComparison.cs bir adayın kabul/ret kuralı
   Network/LatencyStatistics.cs median, p95, p99, jitter, kayıp, bootstrap aralığı
@@ -1249,6 +1264,37 @@ Bu araç, kullanıcının kendi internet bağlantısı üzerinde hangi paketleri
 biçimlendirileceğini belirlemesini sağlar; başkalarının sistemlerine erişmek,
 kimlik doğrulamayı atlatmak veya trafiği izlemek için bir mekanizma içermez.
 Bulunduğunuz yerdeki mevzuata uymak kullanıcının sorumluluğundadır.
+
+## Code signing policy
+
+> **Durum:** SignPath Foundation'a başvuruldu, onay bekleniyor. Onaylanana kadar
+> yayınlanan dosyalar **imzasızdır** ve Windows "Bilinmeyen yayımcı" der. Hazırlık ve
+> yapılacaklar: [docs/IMZALAMA.md](docs/IMZALAMA.md).
+
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by
+[SignPath Foundation](https://signpath.org/).
+
+- **Committers, reviewers and approvers:** Atom (@atomvyn), GitHub:
+  [ATOMGAMERAGA](https://github.com/ATOMGAMERAGA)
+- Releases are built from this repository by
+  [GitHub Actions](.github/workflows/build-and-release.yml), and every release is
+  approved by hand before it is signed. Only this project's own files are signed.
+- System changes (network driver, DNS, start with Windows) are described in this file,
+  can be switched off in the app, and are undone by the uninstaller.
+
+### Privacy
+
+The app has no account, no telemetry and no advertising. It does not collect or send
+personal data to its developer. To do its work it contacts these services, which see your
+IP address as any site you visit does:
+
+| Service | When | Policy |
+| --- | --- | --- |
+| Cloudflare, Google, Quad9 | Encrypted DNS lookups while protection is on; Cloudflare also to learn the public address of your line | [Cloudflare](https://developers.cloudflare.com/1.1.1.1/privacy/public-dns-resolver/) · [Google](https://developers.google.com/speed/public-dns/privacy) · [Quad9](https://quad9.net/privacy/policy/) |
+| Discord, sites on the protected list, and Instagram or YouTube if you open the alpha experiments | Tests of whether they open | [Discord](https://discord.com/privacy) |
+| Team Cymru (over DNS) | Finding out which operator you use | [Team Cymru](https://www.team-cymru.com/privacy) |
+| Cloudflare | Speed measurement, only when you start it and Discord cannot serve it | [Cloudflare](https://www.cloudflare.com/privacypolicy/) |
+| GitHub | Looking for a new version; can be switched off | [GitHub](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement) |
 
 ## Lisans
 

@@ -14,6 +14,12 @@ namespace DpiBypass.Tests;
 public sealed class SpeedDriverTests(ITestOutputHelper output)
 {
     /// <summary>
+    /// A file made for measuring lines, and large enough that no second request is needed:
+    /// servers that hand out small ones start refusing after a few seconds at this speed.
+    /// </summary>
+    private const string Source = "https://ash-speed.hetzner.com/10GB.bin";
+
+    /// <summary>
     /// Only the first packets of a connection pass through the app, so a download has to be
     /// as fast with the protection on as without it. A gigabit line is where any cost per
     /// packet would show first.
@@ -94,21 +100,47 @@ public sealed class SpeedDriverTests(ITestOutputHelper output)
         output.WriteLine($"engine: speed: netsh {level} said {result.ExitCode} {result.StandardOutput.Trim()} {result.StandardError.Trim()}");
     }
 
-    private async Task Dump(string when)
+    private Task Dump(string when)
     {
-        foreach (var script in new[]
+        foreach (var query in new[]
         {
-            "Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetTCPSetting | ForEach-Object { \"$($_.InstanceID) $($_.SettingName) local=$($_.AutoTuningLevelLocal) group=$($_.AutoTuningLevelGroupPolicy) effective=$($_.AutoTuningLevelEffective)\" }",
-            "netsh interface tcp show global",
-            "Get-ItemProperty HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters | Out-String",
+            "SELECT * FROM MSFT_NetTCPSetting",
+            "SELECT * FROM MSFT_NetTCPSetting WHERE SettingName = 'Internet'",
+            "SELECT AutoTuningLevelLocal, AutoTuningLevelEffective FROM MSFT_NetTCPSetting WHERE SettingName = 'Internet'",
         })
         {
-            var result = await ProcessRunner.PowerShellAsync(script);
-            foreach (var line in result.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            for (var attempt = 0; attempt < 3; attempt++)
             {
-                output.WriteLine($"engine: speed: {when}: {line}");
+                var step = "create";
+                try
+                {
+                    dynamic locator = Activator.CreateInstance(Type.GetTypeFromProgID("WbemScripting.SWbemLocator")!)!;
+                    step = "connect";
+                    dynamic services = locator.ConnectServer(".", @"root\StandardCimv2");
+                    step = "query";
+                    dynamic found = services.ExecQuery(query);
+                    step = "enumerate";
+                    var values = new List<string>();
+                    foreach (var setting in found)
+                    {
+                        step = "local";
+                        var local = (object?)setting.AutoTuningLevelLocal;
+                        step = "effective";
+                        var effective = (object?)setting.AutoTuningLevelEffective;
+                        values.Add($"{local ?? "null"}/{effective ?? "null"} {local?.GetType().Name}");
+                        step = "next";
+                    }
+
+                    Say($"{when}: {query} -> {string.Join(", ", values)}");
+                }
+                catch (Exception ex)
+                {
+                    Say($"{when}: {query} -> {step}: {ex.GetType().Name} 0x{ex.HResult:X8} {ex.Message.Trim()}");
+                }
             }
         }
+
+        return Task.CompletedTask;
     }
 
     private static double Middle(List<double> speeds) => speeds.Order().ElementAt(speeds.Count / 2);
@@ -129,7 +161,7 @@ public sealed class SpeedDriverTests(ITestOutputHelper output)
             {
                 try
                 {
-                    await using var body = await client.GetStreamAsync("https://speed.cloudflare.com/__down?bytes=90000000", stop.Token);
+                    await using var body = await client.GetStreamAsync(Source, stop.Token);
                     while (await body.ReadAsync(buffer, stop.Token) is > 0 and var read)
                     {
                         Interlocked.Add(ref received, read);

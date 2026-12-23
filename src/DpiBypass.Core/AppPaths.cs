@@ -5,7 +5,7 @@ public static class AppPaths
 {
     public const string ProductName = "DPI Bypass";
 
-    public const string Author = "Atom Gamer Arda A.G.A";
+    public const string Author = "Atom (@atomvyn)";
 
     /// <summary>The folder used before the app was renamed. Migrated from once, on first run.</summary>
     private const string LegacyProductName = "Atom DPI Bypass";

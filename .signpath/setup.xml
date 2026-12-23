@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The setup, once the files inside it are signed. scripts/signing.ps1 gives it this name
+     and puts the version back afterwards. Its product name is not checked here, because
+     Inno Setup fills version texts up with spaces. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="DpiBypass-Setup.exe">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

@@ -12,7 +12,7 @@
 #endif
 
 #define AppName "DPI Bypass"
-#define AppPublisher "Atom Gamer Arda A.G.A"
+#define AppPublisher "Atom (@atomvyn)"
 #define AppExeName "DpiBypass.exe"
 #define RecoveryExeName "DpiBypass.Recovery.exe"
 ; One GUID, written once. [Setup] needs the leading brace doubled, because Inno
