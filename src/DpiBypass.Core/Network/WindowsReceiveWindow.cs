@@ -34,7 +34,7 @@ public static class WindowsReceiveWindow
     /// Reads the setting. Needs no rights, and no PowerShell either: starting one costs more
     /// than everything else the app does while it opens.
     /// </summary>
-    public static ReceiveWindowState Read()
+    public static ReceiveWindowState Read(Action<string>? log = null)
     {
         if (!OperatingSystem.IsWindows()
             || Type.GetTypeFromProgID("WbemScripting.SWbemLocator") is not { } type)
@@ -55,9 +55,10 @@ public static class WindowsReceiveWindow
                     Convert.ToInt32((object?)setting.AutoTuningLevelEffective ?? 0));
             }
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             // Management instrumentation is switched off or broken on this machine.
+            log?.Invoke($"Windows'un indirme penceresi ayarı okunamadı: {ex.GetType().Name} {ex.Message}");
         }
         finally
         {
@@ -73,7 +74,7 @@ public static class WindowsReceiveWindow
     /// <summary>Puts the setting back to the one Windows ships with. Needs administrator rights.</summary>
     public static async Task<ReceiveWindowState> RepairAsync(Action<string>? log = null, CancellationToken cancellationToken = default)
     {
-        var before = await Task.Run(Read, cancellationToken).ConfigureAwait(false);
+        var before = await Task.Run(() => Read(log), cancellationToken).ConfigureAwait(false);
         if (before != ReceiveWindowState.Limited)
         {
             return before;
@@ -87,7 +88,7 @@ public static class WindowsReceiveWindow
 
         // What netsh prints is translated and what it returns is not reliable, so the
         // setting itself is the answer.
-        var after = await Task.Run(Read, cancellationToken).ConfigureAwait(false);
+        var after = await Task.Run(() => Read(log), cancellationToken).ConfigureAwait(false);
         log?.Invoke(after == ReceiveWindowState.Normal
             ? "Windows'un indirme penceresi sınırı kaldırıldı."
             : $"Windows'un indirme penceresi sınırı kaldırılamadı (netsh {result.ExitCode}).");

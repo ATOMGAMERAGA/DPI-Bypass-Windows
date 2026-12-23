@@ -47,18 +47,20 @@ public sealed class SpeedDriverTests(ITestOutputHelper output)
     {
         if (Environment.GetEnvironmentVariable("DPIBYPASS_DRIVER_TESTS") is null) return;
 
-        var original = WindowsReceiveWindow.Read();
+        var original = WindowsReceiveWindow.Read(Say);
         output.WriteLine($"engine: speed: Windows' receive window is {original}");
         Assert.Equal(ReceiveWindowState.Normal, original);
 
         try
         {
             var normal = await DownloadAsync(1, 3);
+            await Dump("before");
             await Netsh("disabled");
-            Assert.Equal(ReceiveWindowState.Limited, WindowsReceiveWindow.Read());
+            await Dump("after");
+            Assert.Equal(ReceiveWindowState.Limited, WindowsReceiveWindow.Read(Say));
             var limited = await DownloadAsync(1, 3);
 
-            Assert.Equal(ReceiveWindowState.Normal, await WindowsReceiveWindow.RepairAsync());
+            Assert.Equal(ReceiveWindowState.Normal, await WindowsReceiveWindow.RepairAsync(Say));
             var repaired = await DownloadAsync(1, 3);
 
             output.WriteLine($"engine: speed: one download {normal:F0} Mbit/s, with Windows' limit {limited:F0}, after the repair {repaired:F0}");
@@ -84,8 +86,30 @@ public sealed class SpeedDriverTests(ITestOutputHelper output)
         Assert.True(result.DownlinkMbps > 1);
     }
 
-    private static Task Netsh(string level)
-        => ProcessRunner.RunAsync("netsh.exe", ["interface", "tcp", "set", "global", $"autotuninglevel={level}"]);
+    private void Say(string line) => output.WriteLine($"engine: speed: {line}");
+
+    private async Task Netsh(string level)
+    {
+        var result = await ProcessRunner.RunAsync("netsh.exe", ["interface", "tcp", "set", "global", $"autotuninglevel={level}"]);
+        output.WriteLine($"engine: speed: netsh {level} said {result.ExitCode} {result.StandardOutput.Trim()} {result.StandardError.Trim()}");
+    }
+
+    private async Task Dump(string when)
+    {
+        foreach (var script in new[]
+        {
+            "Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetTCPSetting | ForEach-Object { \"$($_.InstanceID) $($_.SettingName) local=$($_.AutoTuningLevelLocal) group=$($_.AutoTuningLevelGroupPolicy) effective=$($_.AutoTuningLevelEffective)\" }",
+            "netsh interface tcp show global",
+            "Get-ItemProperty HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters | Out-String",
+        })
+        {
+            var result = await ProcessRunner.PowerShellAsync(script);
+            foreach (var line in result.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                output.WriteLine($"engine: speed: {when}: {line}");
+            }
+        }
+    }
 
     private static double Middle(List<double> speeds) => speeds.Order().ElementAt(speeds.Count / 2);
 

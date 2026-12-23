@@ -60,7 +60,7 @@ public sealed partial class MainViewModel
         {
             // Well after the window is up: nobody waits for this answer.
             await Task.Delay(TimeSpan.FromSeconds(8)).ConfigureAwait(true);
-            ShowReceiveWindow(await Task.Run(WindowsReceiveWindow.Read).ConfigureAwait(true));
+            ShowReceiveWindow(await Task.Run(() => WindowsReceiveWindow.Read(AppLog.InfoSink)).ConfigureAwait(true));
         }
         catch (Exception ex)
         {

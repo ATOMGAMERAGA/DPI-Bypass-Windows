@@ -84,6 +84,7 @@ jobs:
           --results-directory artifacts/test-results
 
       - name: Show what the driver test measured
+        if: always()
         shell: pwsh
         run: |
           # The console logger leaves out what a passing test wrote.
