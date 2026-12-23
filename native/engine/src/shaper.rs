@@ -17,7 +17,7 @@ const INTERVAL: u64 = 100_000;
 
 /// Packets each connection may always have waiting. What this computer sends may wait
 /// longer: the queue is its own, and a drop there only has the same packet sent again.
-const FEWEST_IN: usize = 4;
+const FEWEST_IN: usize = 8;
 const FEWEST_OUT: usize = 16;
 
 /// How far the clock may run behind before the lost time is given up. Threads wake about
@@ -56,6 +56,8 @@ pub struct Line<T> {
     free_at: f64,
     /// Dropped packets already used the line when it is the incoming one.
     charge_drops: bool,
+    /// Bytes that used the line, which a packet dropped after it arrived did as well.
+    /// Leaving those out would make the line look slower than it is.
     pub sent: u64,
     pub dropped: u64,
 }
@@ -227,6 +229,7 @@ impl<T> Line<T> {
     fn drop(&mut self, item: Item<T>, now: u64) {
         self.dropped += 1;
         if self.charge_drops {
+            self.sent += item.bytes.len() as u64;
             self.charge(item.bytes.len(), now);
         }
     }

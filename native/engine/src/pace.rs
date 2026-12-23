@@ -13,6 +13,14 @@ const EMPTYING: f64 = 0.6;
 
 const FLOOR: f64 = 300_000.0;
 
+/// Share of the speed the line was just seen to have that a direction is held to.
+const HOLD: f64 = 0.95;
+
+/// Asking for more is what makes the delay come back for a moment, so on a line that keeps
+/// its speed it is done ever less often: from two seconds after the last time to thirty.
+const SOONEST: u64 = 2_000_000;
+const LATEST: u64 = 30_000_000;
+
 /// A direction carrying less than this cannot be what fills the line.
 const BUSY: f64 = 400_000.0;
 
@@ -26,6 +34,8 @@ struct Side {
     /// Where the last queue appeared.
     knee: f64,
     eased_at: u64,
+    /// How long to stay below the knee before trying for more.
+    patience: u64,
     /// Until then this direction runs slower still, so that what already waits can leave.
     emptying_until: u64,
     first: f64,
@@ -53,7 +63,7 @@ impl Pace {
             base,
             recent: [before; 3],
             seen: 0,
-            sides: carried.map(|_| Side { rate: f64::INFINITY, knee: f64::INFINITY, eased_at: 0, emptying_until: 0, first: f64::INFINITY }),
+            sides: carried.map(|_| Side { rate: f64::INFINITY, knee: f64::INFINITY, eased_at: 0, patience: SOONEST, emptying_until: 0, first: f64::INFINITY }),
             last: now,
             before: (before - base).max(0.0),
             started: now,
@@ -95,7 +105,17 @@ impl Pace {
                 // Only a direction that uses what it has may ask for more.
                 if side.rate.is_finite() && now >= side.emptying_until && carried > side.rate * 0.7 {
                     let calm = now - side.eased_at;
-                    let gain = if side.rate < side.knee * 0.9 { 0.04 } else if calm > 6_000_000 { 0.03 } else { 0.003 };
+                    let gain = if side.rate < side.knee * 0.9 {
+                        0.04
+                    } else if calm > side.patience {
+                        // Gently at first; a line that really is faster now shows it by
+                        // still being calm, and is then followed quickly.
+                        (0.01 + 0.02 * (calm - side.patience) as f64 / 1e6).min(0.08)
+                    } else if side.rate < side.knee * 0.98 {
+                        0.003
+                    } else {
+                        0.0
+                    };
                     side.rate *= 1.0 + gain * step.min(5.0);
                 }
             }
@@ -130,11 +150,13 @@ impl Pace {
                 continue;
             }
             let speed = side.rate.min(carried[i]);
+            let steady = side.knee.is_infinite() || (speed / side.knee - 1.0).abs() < 0.12;
+            side.patience = if steady { (side.patience * 2).min(LATEST) } else { SOONEST };
             side.knee = speed;
             // The first time the speed is known well: the line was full and carried just that.
             // Needing it again right away means the guess was wrong, so the step is larger.
             let again = self.steps > 0 && extra > 4.0 * HIGH;
-            side.rate = (speed * if again { 0.75 } else { 0.92 }).max(FLOOR);
+            side.rate = (speed * if again { 0.75 } else { HOLD }).max(FLOOR);
             side.eased_at = now;
             side.emptying_until = now + (extra.min(1000.0) * 1000.0 / (1.0 - EMPTYING)) as u64;
             if side.first.is_infinite() {
