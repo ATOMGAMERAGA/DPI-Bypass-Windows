@@ -424,7 +424,7 @@ public sealed record HotspotStatusView
             Detail = (title, configured, suppressed) switch
             {
                 (_, _, true) => "Ad çözümleme ve komşu keşfi geçmeye devam eder; "
-                    + "IPv6 gereken bir işiniz varsa \"Giden IPv6 trafiğini kapat\" seçeneğini kapatın.",
+                    + "IPv6 gereken bir işin varsa \"Giden IPv6 trafiğini kapat\" seçeneğini kapat.",
                 ("IPv6", false, _) => "Mobil bağlantıların çoğunda normaldir.",
                 _ => null,
             },
@@ -495,7 +495,7 @@ public sealed record HotspotStatusView
 
         if (!status.RegisteredHere)
         {
-            return "Bu ağ kayıtlı değil; TTL düzeltmesi yalnızca kaydettiğiniz ağlarda çalışır.";
+            return "Bu ağ kayıtlı değil; TTL düzeltmesi yalnızca kaydettiğin ağlarda çalışır.";
         }
 
         if (!status.TtlActive)
@@ -593,7 +593,7 @@ public sealed record HotspotStatusView
     {
         if (!status.VodafoneModeEnabled)
         {
-            return "Bu bölümü açtığınızda bağlı olduğunuz ağı kontrol edebilirsiniz.";
+            return "Bu bölümü açtığında bağlı olduğun ağı kontrol edebilirsin.";
         }
 
         // Before anything the connection checks found: the mode is on for this network
@@ -606,8 +606,8 @@ public sealed record HotspotStatusView
             // read as though it did.
             return status.TtlFailure is null
                 ? "TTL kuralı henüz kurulmadı. Ağ değiştirdiyseniz \"Bu ağı kaydet\" ile "
-                    + "yeniden deneyebilirsiniz."
-                : $"{status.TtlFailure} Uygulamayı yönetici olarak çalıştırdığınızdan emin olun.";
+                    + "yeniden deneyebilirsin."
+                : $"{status.TtlFailure} Uygulamayı yönetici olarak çalıştırdığından emin ol.";
         }
 
         if (run == HotspotRunState.Running)
@@ -624,9 +624,9 @@ public sealed record HotspotStatusView
         {
             return status.RegisteredHere
                 ? "Bu ağ kayıtlı; kontrol kendiliğinden çalışır. Hemen sonuç görmek için "
-                    + "\"Bağlantıyı kontrol et\" düğmesini kullanabilirsiniz."
-                : "Telefonunuzun paylaşımına bağlıyken \"Bu ağı kaydet\" deyin ya da "
-                    + "\"Bağlantıyı kontrol et\" düğmesine basın.";
+                    + "\"Bağlantıyı kontrol et\" düğmesini kullanabilirsin."
+                : "Telefonunun paylaşımına bağlıyken \"Bu ağı kaydet\" deyin ya da "
+                    + "\"Bağlantıyı kontrol et\" düğmesine bas.";
         }
 
         // The diagnostics writes its own remediation when the readings call for one; it
@@ -634,6 +634,6 @@ public sealed record HotspotStatusView
         return result?.Remediation
             ?? (status.RegisteredHere
                 ? null
-                : "Bu ağı kaydederseniz, bir dahaki bağlanışınızda kontrol kendiliğinden yapılabilir.");
+                : "Bu ağı kaydedersen, bir dahaki bağlanışında kontrol kendiliğinden yapılabilir.");
     }
 }

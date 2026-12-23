@@ -12,7 +12,7 @@
 #endif
 
 #define AppName "DPI Bypass"
-#define AppPublisher "Atom Gamer Arda A.G.A"
+#define AppPublisher "Atom (@atomvyn)"
 #define AppExeName "DpiBypass.exe"
 #define RecoveryExeName "DpiBypass.Recovery.exe"
 ; One GUID, written once. [Setup] needs the leading brace doubled, because Inno
@@ -107,12 +107,14 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; IconFilename:
 ; launched by the last entry here outlives Setup, so without this the very first run
 ; after an installation is the one run that cannot register its logon task or
 ; configure DNS, and it reports a path error that has nothing to do with either.
-; Registering the logon task through the app keeps one implementation of it.
-Filename: "{app}\{#AppExeName}"; Parameters: "--install-autostart"; WorkingDir: "{app}"; Flags: runhidden waituntilterminated; Tasks: autostart
+; Registering the logon task through the app keeps one implementation of it. Not when the
+; app is updating itself: the user may have changed this in the app since, and the
+; answer Setup remembers is the older of the two.
+Filename: "{app}\{#AppExeName}"; Parameters: "--install-autostart"; WorkingDir: "{app}"; Flags: runhidden waituntilterminated; Tasks: autostart; Check: not IsAppUpdate
 ; And the other way round, or the checkbox only works when it is ticked: autostart is
 ; on by default in the settings file, so leaving it unticked has to be recorded too -
 ; otherwise the app reconciles the missing task on first launch and puts it back.
-Filename: "{app}\{#AppExeName}"; Parameters: "--uninstall-autostart"; WorkingDir: "{app}"; Flags: runhidden waituntilterminated; Tasks: not autostart
+Filename: "{app}\{#AppExeName}"; Parameters: "--uninstall-autostart"; WorkingDir: "{app}"; Flags: runhidden waituntilterminated; Tasks: not autostart; Check: not IsAppUpdate
 ; The engine needs administrator rights and Setup has just been given them. Recording
 ; that here makes this the only time the user is asked; without it every launch - at
 ; every logon - puts the same question on screen again. Both branches above need it.
@@ -121,8 +123,9 @@ Filename: "{app}\{#AppExeName}"; Parameters: "--show"; WorkingDir: "{app}"; Desc
 ; A silent install - which is what the one line PowerShell installer runs - never
 ; reaches the checkbox above, and the logon task does not fire until the next sign
 ; in. Without this the whole installation finishes having put nothing on screen,
-; which is indistinguishable from it having failed.
-Filename: "{app}\{#AppExeName}"; Parameters: "--show"; WorkingDir: "{app}"; Flags: nowait; Check: WizardSilent
+; which is indistinguishable from it having failed. When the app updated itself, the
+; window that showed the update opens it, as the user it belongs to.
+Filename: "{app}\{#AppExeName}"; Parameters: "--show"; WorkingDir: "{app}"; Flags: nowait; Check: OpensAppItself
 
 [UninstallRun]
 ; Restore persistent NIC properties before the executable or WinDivert is removed.
@@ -423,6 +426,41 @@ begin
     StopRunningInstance(AppDir);
   except
     Log('StopRunningInstance failed: ' + GetExceptionMessage);
+  end;
+end;
+
+{ DpiBypass.Updater.exe: the window a user is looking at while the app updates itself.
+  Zero when there is none, or when it has been closed. }
+function UpdateWindow(): HWND;
+begin
+  Result := FindWindowByClassName('DpiBypassUpdater');
+end;
+
+function IsAppUpdate(): Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;
+
+function OpensAppItself(): Boolean;
+begin
+  Result := WizardSilent() and not (IsAppUpdate() and (UpdateWindow() <> 0));
+end;
+
+{ Tells that window how far the files are, in thousandths. A posted message and nothing
+  more: Setup runs with more rights than the window does and takes nothing from it. }
+procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
+var
+  Window: HWND;
+begin
+  if not IsAppUpdate() or (MaxProgress <= 0) then
+    Exit;
+
+  Window := UpdateWindow();
+  if Window <> 0 then
+  begin
+    if CurProgress >= MaxProgress then
+      Log('The update window has been told that every file is in place.');
+    PostMessage(Window, $8001, Round((CurProgress / MaxProgress) * 1000), 0);
   end;
 end;
 

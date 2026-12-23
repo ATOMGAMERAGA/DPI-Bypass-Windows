@@ -1,0 +1,393 @@
+//! A home line, simulated: downloads that behave like TCP CUBIC, a modem with one long
+//! queue, and the round trip a game would see, with and without the smart queue.
+
+use dpibypass_native::{pace::Pace, shaper::Line};
+use std::{cell::RefCell, collections::VecDeque, rc::Rc};
+
+const PACKET: usize = 1500;
+const STEP: u64 = 100;
+
+struct Sender {
+    window: f64,
+    peak: f64,
+    cut_at: u64,
+    slow_start: bool,
+    in_flight: usize,
+    /// Fixed speed in bits per second instead, for traffic that ignores every signal.
+    fixed: Option<f64>,
+    due: f64,
+    bbr: Option<Bbr>,
+}
+
+/// A sender that measures the line rather than waiting for losses, as most large
+/// download servers do: the best speed and the shortest trip it has seen lately decide
+/// how fast it sends, and a lost packet changes nothing.
+struct Bbr {
+    /// Speed in bytes per microsecond over each recent round trip.
+    speeds: VecDeque<f64>,
+    trips: VecDeque<(u64, f64)>,
+    delivered: usize,
+    round_at: u64,
+    round: usize,
+    starting: bool,
+    stalled: usize,
+    tokens: f64,
+}
+
+impl Bbr {
+    fn new() -> Self {
+        Self { speeds: VecDeque::new(), trips: VecDeque::new(), delivered: 0, round_at: 0, round: 0, starting: true, stalled: 0, tokens: 0.0 }
+    }
+
+    fn acked(&mut self, now: u64, sent_at: u64) {
+        self.delivered += PACKET;
+        let trip = (now - sent_at) as f64;
+        while self.trips.back().is_some_and(|t| t.1 >= trip) { self.trips.pop_back(); }
+        self.trips.push_back((now, trip));
+        while self.trips.front().is_some_and(|t| t.0 + 10_000_000 < now) { self.trips.pop_front(); }
+        let shortest = self.trips[0].1;
+        if (now - self.round_at) as f64 >= shortest {
+            let speed = self.delivered as f64 / (now - self.round_at) as f64;
+            let best = self.best();
+            self.stalled = if speed > best * 1.25 { 0 } else { self.stalled + 1 };
+            self.starting &= self.stalled < 3;
+            self.speeds.push_back(speed);
+            if self.speeds.len() > 10 { self.speeds.pop_front(); }
+            (self.delivered, self.round_at) = (0, now);
+            self.round += 1;
+        }
+    }
+
+    fn best(&self) -> f64 {
+        self.speeds.iter().copied().fold(0.0, f64::max)
+    }
+
+    /// Packets it may have under way, and the speed it sends them at.
+    fn allowance(&self) -> (f64, f64) {
+        if self.speeds.is_empty() { return (10.0, f64::INFINITY); }
+        let gain = if self.starting { 2.9 } else { [1.25, 0.75, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0][self.round % 8] };
+        let window = self.best() * self.trips[0].1 * if self.starting { 2.9 } else { 2.0 } / PACKET as f64;
+        (window.max(4.0) + 3.0, self.best() * gain)
+    }
+}
+
+struct Packet {
+    flow: usize,
+    sent_at: u64,
+    size: usize,
+}
+
+/// A packet inside the smart queue, noted as lost unless it comes out again.
+struct Held {
+    packet: Option<Packet>,
+    lost: Rc<RefCell<Vec<Packet>>>,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.lost.borrow_mut().extend(self.packet.take());
+    }
+}
+
+struct Outcome {
+    /// Extra round trip in milliseconds, sorted: what the line's queue adds to a game.
+    extra: Vec<f64>,
+    /// How long a steady stream of large game packets waited in our own queue.
+    own: Vec<f64>,
+    share: f64,
+    /// The same over the first ten seconds after the queue was noticed.
+    early: f64,
+    helpless: bool,
+    /// Share of the packets that reached this computer and were dropped here.
+    wasted: f64,
+}
+
+fn at(sorted: &[f64], share: f64) -> f64 {
+    sorted[((sorted.len() - 1) as f64 * share) as usize]
+}
+
+struct Home {
+    speed: fn(f64) -> f64,
+    buffer_ms: f64,
+    trip_ms: f64,
+    flows: usize,
+    /// Traffic of another device on the same line, in bits per second.
+    other: f64,
+    /// Sent from this computer, so its packets meet the smart queue before the modem.
+    upload: bool,
+    bbr: bool,
+    seconds: u64,
+}
+
+fn header(flow: usize) -> Vec<u8> {
+    let mut b = vec![0u8; PACKET];
+    b[0] = 0x45;
+    b[9] = 6;
+    b[20..22].copy_from_slice(&(flow as u16).to_be_bytes());
+    b
+}
+
+/// Runs the line and measures the second half, after things have settled.
+fn run(home: &Home, smart: bool) -> Outcome {
+    let one_way = (home.trip_ms * 500.0) as u64;
+    let mut senders: Vec<Sender> = (0..home.flows).map(|_| Sender {
+        window: 10.0, peak: 0.0, cut_at: 0, slow_start: true, in_flight: 0, fixed: None, due: 0.0,
+        bbr: home.bbr.then(Bbr::new),
+    }).collect();
+    senders.push(Sender { window: 0.0, peak: 0.0, cut_at: 0, slow_start: false, in_flight: 0, fixed: Some(home.other), due: 0.0, bbr: None });
+    let other = home.flows;
+    let game = home.flows + 1;
+
+    let mut modem: VecDeque<Packet> = VecDeque::new();
+    let (mut modem_bytes, mut modem_free) = (0usize, 0f64);
+    let mut arriving: VecDeque<(u64, Packet)> = VecDeque::new();
+    let mut acks: VecDeque<(u64, usize, u64, bool)> = VecDeque::new();
+    let mut probes: VecDeque<(u64, f64)> = VecDeque::new();
+    let mut line: Line<Held> = Line::new(!home.upload);
+    let lost = Rc::new(RefCell::new(vec![]));
+    let mut pace: Option<Pace> = None;
+    let (mut carried, mut carried_at) = (0u64, 0u64);
+    let mut high = 0;
+    let (mut extra, mut own, mut delivered, mut possible) = (vec![], vec![], 0f64, 0f64);
+    let mut helpless = false;
+    let (mut started, mut early) = (0u64, 0f64);
+    let mut now = 0u64;
+    let end = home.seconds * 1_000_000;
+    let mut game_due = 0u64;
+
+    while now < end {
+        now += STEP;
+        let speed = (home.speed)(now as f64 / 1e6) / 8e6;
+        let buffer = (speed * home.buffer_ms * 1000.0) as usize;
+        let measured = now > end / 2;
+
+        // Servers.
+        while acks.front().is_some_and(|a| a.0 <= now) {
+            let (_, flow, sent_at, lost) = acks.pop_front().unwrap();
+            let s = &mut senders[flow];
+            s.in_flight -= 1;
+            if s.fixed.is_some() {
+                continue;
+            }
+            if let Some(bbr) = &mut s.bbr {
+                if !lost { bbr.acked(now, sent_at); }
+                continue;
+            }
+            if lost {
+                if sent_at >= s.cut_at {
+                    s.peak = s.window;
+                    s.window = (s.window * 0.7).max(2.0);
+                    s.cut_at = now;
+                    s.slow_start = false;
+                }
+            } else if s.slow_start {
+                s.window += 1.0;
+            } else {
+                let k = (s.peak * 0.3 / 0.4).cbrt();
+                let t = (now - s.cut_at) as f64 / 1e6;
+                let goal = 0.4 * (t - k).powi(3) + s.peak;
+                s.window += ((goal - s.window) / s.window).clamp(0.01 / s.window, 0.5);
+            }
+        }
+        let mut offered = vec![];
+        for (flow, s) in senders.iter_mut().enumerate() {
+            match s.fixed {
+                Some(rate) => {
+                    s.due += rate / 8e6 * STEP as f64;
+                    while s.due >= PACKET as f64 {
+                        s.due -= PACKET as f64;
+                        s.in_flight += 1;
+                        offered.push(Packet { flow, sent_at: now, size: PACKET });
+                    }
+                }
+                None => {
+                    if let Some(bbr) = &mut s.bbr {
+                        let (window, speed) = bbr.allowance();
+                        s.window = window;
+                        bbr.tokens = (bbr.tokens + speed * STEP as f64).min(4.0 * PACKET as f64);
+                        while (s.in_flight as f64) < window && bbr.tokens >= PACKET as f64 {
+                            bbr.tokens -= PACKET as f64;
+                            s.in_flight += 1;
+                            offered.push(Packet { flow, sent_at: now, size: PACKET });
+                        }
+                        continue;
+                    }
+                    let mut burst = 0;
+                    while (s.in_flight as f64) < s.window && burst < 4 {
+                        s.in_flight += 1;
+                        burst += 1;
+                        offered.push(Packet { flow, sent_at: now, size: PACKET });
+                    }
+                }
+            }
+        }
+        if now >= game_due {
+            game_due = now + 50_000;
+            offered.push(Packet { flow: game, sent_at: now, size: 1100 });
+        }
+
+        // An upload waits its turn here first.
+        if home.upload && pace.is_some() {
+            let (ours, rest): (Vec<_>, Vec<_>) = offered.drain(..).partition(|packet| packet.flow != other);
+            offered = rest;
+            for packet in ours {
+                let mut bytes = header(packet.flow);
+                bytes.truncate(packet.size);
+                line.push(now, bytes, Held { packet: Some(packet), lost: lost.clone() });
+            }
+            while let Some(mut item) = line.pop(now) {
+                let packet = item.tag.packet.take().unwrap();
+                if packet.flow == game && measured {
+                    own.push((now - packet.sent_at) as f64 / 1000.0);
+                }
+                offered.push(packet);
+            }
+        }
+
+        // The modem: one queue, first come first served.
+        for packet in offered {
+            if modem_bytes + packet.size > buffer {
+                if packet.flow != game {
+                    acks.push_back((now + 2 * one_way, packet.flow, packet.sent_at, true));
+                }
+            } else {
+                modem_bytes += packet.size;
+                modem.push_back(packet);
+            }
+        }
+        modem_free = modem_free.max(now as f64 - STEP as f64);
+        while let Some(packet) = modem.front() {
+            if modem_free > now as f64 {
+                break;
+            }
+            modem_free += packet.size as f64 / speed;
+            modem_bytes -= packet.size;
+            arriving.push_back((now + one_way, modem.pop_front().unwrap()));
+        }
+
+        // This computer.
+        let mut deliver = |packet: Packet, acks: &mut VecDeque<(u64, usize, u64, bool)>| {
+            if packet.flow != game {
+                acks.push_back((now + one_way, packet.flow, packet.sent_at, false));
+                if started > 0 && now < started + 10_000_000 && packet.flow != other {
+                    early += packet.size as f64 / speed / 1e7;
+                }
+                if measured && packet.flow != other {
+                    delivered += packet.size as f64;
+                }
+            }
+        };
+        while arriving.front().is_some_and(|a| a.0 <= now) {
+            let (_, packet) = arriving.pop_front().unwrap();
+            if pace.is_some() && !home.upload && packet.flow != other {
+                let mut bytes = header(packet.flow);
+                bytes.truncate(packet.size);
+                let sent_at = if packet.flow == game { now } else { packet.sent_at };
+                line.push(now, bytes, Held { packet: Some(Packet { sent_at, ..packet }), lost: lost.clone() });
+            } else {
+                if packet.flow != other { carried += packet.size as u64; }
+                deliver(packet, &mut acks);
+            }
+        }
+        let before = line.sent;
+        while let Some(mut item) = if home.upload { None } else { line.pop(now) } {
+            let packet = item.tag.packet.take().unwrap();
+            if packet.flow == game && measured {
+                own.push((now - packet.sent_at) as f64 / 1000.0);
+            }
+            deliver(packet, &mut acks);
+        }
+        if !home.upload { carried += line.sent - before; }
+        // The sender learns of a dropped packet from the gap it leaves.
+        for packet in lost.borrow_mut().drain(..) {
+            if packet.flow != game {
+                acks.push_back((now + one_way, packet.flow, packet.sent_at, true));
+            }
+        }
+
+        // The round trip, five times a second.
+        if now % 200_000 == 0 {
+            let queued = modem_bytes as f64 / speed / 1000.0;
+            probes.push_back((now + 2 * one_way + (queued * 1000.0) as u64, home.trip_ms + queued));
+            if measured {
+                extra.push(queued);
+            }
+            possible += if measured { speed * 200_000.0 } else { 0.0 };
+        }
+        if probes.front().is_some_and(|p| p.0 <= now) {
+            let (_, trip) = probes.pop_front().unwrap();
+            let span = (now - carried_at).max(1) as f64;
+            let mut speeds = [0.0; 2];
+            speeds[home.upload as usize] = carried as f64 * 8e6 / span;
+            (carried, carried_at) = (0, now);
+            match &mut pace {
+                Some(pace) => {
+                    pace.sample(now, trip, speeds);
+                    helpless |= pace.helpless(now);
+                    line.set_rate(pace.rate(home.upload as usize));
+                }
+                None => {
+                    high = if trip > home.trip_ms + 15.0 { high + 1 } else { 0 };
+                    if smart && high >= 3 {
+                        let p = Pace::new(now, home.trip_ms, trip, speeds);
+                        line.set_rate(p.rate(home.upload as usize));
+                        pace = Some(p);
+                        started = now;
+                    }
+                }
+            }
+        }
+    }
+    extra.sort_by(f64::total_cmp);
+    own.sort_by(f64::total_cmp);
+    Outcome { extra, own, share: delivered / possible, early, helpless, wasted: line.dropped as f64 / (line.sent as f64 / PACKET as f64) }
+}
+
+fn compare(name: &str, home: Home) -> (Outcome, Outcome) {
+    let (before, after) = (run(&home, false), run(&home, true));
+    println!("{name}: extra delay {:.0} -> {:.0} ms (worst twentieth {:.0} -> {:.0}), speed {:.0}% -> {:.0}% (first ten seconds {:.0}%), own queue {:.1}/{:.1} ms, dropped {:.1}%",
+        at(&before.extra, 0.5), at(&after.extra, 0.5), at(&before.extra, 0.95), at(&after.extra, 0.95),
+        before.share * 100.0, after.share * 100.0, after.early * 100.0,
+        if after.own.is_empty() { 0.0 } else { at(&after.own, 0.5) }, if after.own.is_empty() { 0.0 } else { at(&after.own, 0.95) }, after.wasted * 100.0);
+    (before, after)
+}
+
+#[test]
+fn a_busy_line_stops_delaying_everything_else() {
+    for (name, speed, buffer_ms, flows, trip_ms) in [
+        ("8 Mbit/s, 1 download", (|_| 8e6) as fn(f64) -> f64, 300.0, 1, 20.0),
+        ("16 Mbit/s, 4 downloads", |_| 16e6, 250.0, 4, 20.0),
+        ("50 Mbit/s, 8 downloads", |_| 50e6, 200.0, 8, 20.0),
+        ("100 Mbit/s, 4 downloads", |_| 100e6, 150.0, 4, 20.0),
+        ("1 Mbit/s upload", |_| 1e6, 600.0, 2, 20.0),
+        // As on the build machine, whose servers are next door.
+        ("5 Mbit/s, 6 uploads, near server", |_| 5e6, 400.0, 6, 3.0),
+        ("20 Mbit/s, 6 downloads, near server", |_| 20e6, 250.0, 6, 3.0),
+        ("20 Mbit/s, 6 BBR downloads, near server", |_| 20e6, 250.0, 6, 5.0),
+        ("50 Mbit/s, 4 BBR downloads", |_| 50e6, 200.0, 4, 20.0),
+        ("100 Mbit/s, 1 BBR download", |_| 100e6, 150.0, 1, 40.0),
+    ] {
+        let (before, after) = compare(name, Home { speed, buffer_ms, trip_ms, flows, other: 0.0, upload: name.contains("upload"), bbr: name.contains("BBR"), seconds: 60 });
+        assert!(at(&before.extra, 0.5) > 60.0, "{name}: the model has to have the problem");
+        assert!(at(&after.extra, 0.5) < 15.0, "{name}: median");
+        assert!(at(&after.extra, 0.95) < 45.0, "{name}: worst moments");
+        assert!(after.share > before.share * 0.88, "{name}: speed given up");
+        assert!(!after.helpless, "{name}");
+    }
+}
+
+#[test]
+fn a_mobile_line_that_slows_down_is_followed() {
+    let speed = |t: f64| if (t / 15.0) as u64 % 2 == 0 { 40e6 } else { 20e6 };
+    let (before, after) = compare("20-40 Mbit/s, changing", Home { speed, buffer_ms: 300.0, trip_ms: 40.0, flows: 4, other: 0.0, upload: false, bbr: false, seconds: 120 });
+    assert!(at(&after.extra, 0.5) < 20.0 && at(&after.extra, 0.5) < at(&before.extra, 0.5) / 5.0);
+    assert!(after.share > 0.8);
+}
+
+#[test]
+fn a_line_filled_by_another_device_is_reported_rather_than_throttled_for_nothing() {
+    let (_, after) = compare("another device fills it", Home { speed: |_| 20e6, buffer_ms: 200.0, trip_ms: 20.0, flows: 1, other: 21e6, upload: false, bbr: false, seconds: 60 });
+    assert!(after.helpless);
+    let (_, after) = compare("another device uses most of it", Home { speed: |_| 20e6, buffer_ms: 200.0, trip_ms: 20.0, flows: 2, other: 12e6, upload: false, bbr: false, seconds: 60 });
+    assert!(at(&after.extra, 0.5) < 15.0 && !after.helpless);
+}

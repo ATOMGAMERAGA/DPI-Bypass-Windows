@@ -136,8 +136,8 @@ public sealed class LoadedLatencyLane
                 StatusLine = sweep.IsClean
                     ? $"Derin test iptal edildi. {sweep.Describe()}"
                     : "Derin test iptal edildi, ancak bu uygulamanın oluşturduğu QoS ilkeleri kaldırılamadı; "
-                        + $"gönderim hızınız hâlâ sınırlı olabilir. {sweep.Failure} "
-                        + "\"Ayarları geri al\" ile yeniden deneyin.",
+                        + $"gönderim hızın hâlâ sınırlı olabilir. {sweep.Failure} "
+                        + "\"Ayarları geri al\" ile yeniden dene.",
                 RestoreFailed = !sweep.IsClean,
                 TargetLabel = request.Target.Describe(),
                 Lanes =
@@ -210,7 +210,7 @@ public sealed class LoadedLatencyLane
             return Incomplete(
                 request,
                 "Hat ölçüm için yeterince boşalmadı; boştaki gecikme ölçülemedi. "
-                    + "Süren aktarımları durdurup yeniden deneyin.",
+                    + "Süren aktarımları durdurup yeniden dene.",
                 network.Key,
                 endpoint);
         }

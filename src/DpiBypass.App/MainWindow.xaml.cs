@@ -20,7 +20,7 @@ public partial class MainWindow : Window
 {
     private readonly MainViewModel _viewModel;
     private readonly ThemeManager? _theme;
-    private AppearanceMode _appearance = AppearanceMode.System;
+    private AppearanceMode _appearance = AppearanceMode.Mica;
     private bool _backdropActive;
     private bool _backdropSuppressed;
     private nint _backdropHandle;
@@ -63,6 +63,7 @@ public partial class MainWindow : Window
         _viewModel.SetPresentationActive(false);
 
         Loaded += OnWindowLoaded;
+        AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler((_, _) => UsedOnBackdrop |= _backdropActive), handledEventsToo: true);
         Readiness = WindowReadiness.Created;
         StartupTrace.Mark("MainWindow ctor bitti");
     }
@@ -92,7 +93,7 @@ public partial class MainWindow : Window
             if (!ValorantHudLatencySource.TryBringGameToForeground())
             {
                 MessageBox.Show(
-                    "VALORANT penceresi bulunamadı. Oyunu açıp Network RTT sayacını görünür yaptıktan sonra yeniden deneyin.",
+                    "VALORANT penceresi bulunamadı. Oyunu açıp Network RTT sayacını görünür yaptıktan sonra yeniden dene.",
                     "Network RTT alanı",
                     MessageBoxButton.OK,
                     MessageBoxImage.Information);
@@ -121,6 +122,12 @@ public partial class MainWindow : Window
 
     /// <summary>Whether the client area is currently handed to the compositor.</summary>
     public bool BackdropActive => _backdropActive;
+
+    /// <summary>
+    /// Whether a button in this window was pressed while the compositor was painting it.
+    /// Somebody who does that can see the window.
+    /// </summary>
+    public bool UsedOnBackdrop { get; private set; }
 
     /// <summary>The appearance the user asked for, whatever this machine could deliver.</summary>
     public AppearanceMode Appearance => _appearance;
@@ -215,6 +222,7 @@ public partial class MainWindow : Window
         }
 
         Readiness = WindowReadiness.Rendered;
+        Motion.OnScreen = _presenting;
         StartupTrace.Mark($"ilk kare çizildi · {signal}");
 
         try
@@ -280,7 +288,11 @@ public partial class MainWindow : Window
             _backdropActive = outcome.Applied;
             _backdropHandle = outcome.Applied ? new WindowInteropHelper(this).Handle : nint.Zero;
 
-            if (!outcome.Applied)
+            if (outcome.Applied)
+            {
+                MaterialSurfaces.Show(this);
+            }
+            else
             {
                 RestoreOpaqueBackground();
             }
@@ -456,6 +468,8 @@ public partial class MainWindow : Window
     /// </remarks>
     private void RestoreOpaqueBackground()
     {
+        MaterialSurfaces.Hide(this);
+
         if (Background is null or SolidColorBrush { Color.A: 0 })
         {
             SetResourceReference(BackgroundProperty, "AppWindowBackgroundBrush");
@@ -505,11 +519,27 @@ public partial class MainWindow : Window
             NavigationTabs.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
         }));
 
+    /// <summary>
+    /// The keyboard goes to the question when it appears and back to the app after it.
+    /// Behind the greeting's own hand-over, which may be moving it at the same moment.
+    /// </summary>
+    private void OnUpdatePromptVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+        => Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+        {
+            if (_detached) return;
+            var target = UpdateOverlay.IsVisible ? (FrameworkElement)UpdateCard : NavigationTabs;
+            target.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+        }));
+
     private void OnThemeChanged(bool isDark)
     {
         WindowBackdrop.UpdateTitleBarTheme(this, isDark);
 
-        if (!_backdropActive)
+        if (_backdropActive)
+        {
+            MaterialSurfaces.Show(this);
+        }
+        else
         {
             // Re-pointed rather than left alone: the backdrop path replaces this with a
             // local transparent brush, and a window that came back from it has no
@@ -606,7 +636,7 @@ public partial class MainWindow : Window
             while (parent is not null and not ScrollViewer) parent = VisualTreeHelper.GetParent(parent);
             if (parent is ScrollViewer page)
             {
-                page.ScrollToVerticalOffset(page.VerticalOffset + target.TranslatePoint(default, page).Y - 8);
+                Motion.GoTo(page, target);
             }
 
             // Focus follows the scroll, so a keyboard user lands in the section rather
@@ -649,6 +679,7 @@ public partial class MainWindow : Window
         }
 
         _presenting = presenting;
+        Motion.OnScreen = presenting && Readiness >= WindowReadiness.Rendered;
         _viewModel.SetPresentationActive(presenting);
         PresentationChanged?.Invoke(presenting);
     }

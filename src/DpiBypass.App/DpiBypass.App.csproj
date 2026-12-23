@@ -76,6 +76,12 @@
     <Resource Include="Assets\dpibypass-1024.png" />
     <Resource Include="Assets\dpibypass-256.png" />
     <Resource Include="Assets\dpibypass.ico" />
+    <!-- Made by tools/make-fonts.py. Its licence has to be where the font is. -->
+    <Resource Include="Assets\Fonts\*.ttf" />
+    <Content Include="Assets\Fonts\OFL.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>Inter-LICENSE.txt</Link>
+    </Content>
   </ItemGroup>
 
   <!-- The driver payload is fetched by the build pipeline; a local developer build
@@ -101,6 +107,11 @@
     <Copy SourceFiles="$(RecoveryHost)"
           DestinationFiles="$(PublishDir)DpiBypass.Recovery.exe"
           Condition="Exists('$(RecoveryHost)')" />
+    <!-- The window that is there while an update replaces everything else. Without a Rust
+         build there is none, and the app offers the download page instead. -->
+    <Copy SourceFiles="$(NativeOutput)dpibypass-updater.exe"
+          DestinationFiles="$(PublishDir)DpiBypass.Updater.exe"
+          Condition="Exists('$(NativeOutput)dpibypass-updater.exe')" />
   </Target>
 
 </Project>

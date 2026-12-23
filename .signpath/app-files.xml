@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What SignPath signs before the setup is made: this project's own files and no others.
+     WinDivert's driver and library belong to its author, .NET's files to Microsoft.
+     scripts/signing.ps1 reads the same list, and stops the build when it is out of date. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="DpiBypass.exe" product-name="DPI Bypass" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+    <pe-file path="DpiBypass.dll" product-name="DPI Bypass" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+    <pe-file path="DpiBypass.Core.dll" product-name="DPI Bypass" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+    <pe-file path="DpiBypass.Native.dll" product-name="DPI Bypass" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+    <pe-file path="DpiBypass.Recovery.exe" product-name="DPI Bypass" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+    <pe-file path="DpiBypass.Updater.exe" product-name="DPI Bypass" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+    <pe-file path="browser-companion/host/DpiBypass.SocialHost.exe" product-name="DPI Bypass" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

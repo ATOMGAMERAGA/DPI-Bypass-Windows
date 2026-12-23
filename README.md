@@ -10,7 +10,7 @@ yöntemi kendiliğinden yeniden bulan Windows uygulaması.**
 Discord başta olmak üzere HTTPS/HTTP bağlantılarını, ping ve ses trafiğine
 dokunmadan çalışır hâle getirir. VPN değildir: trafik başka bir ülkeye çıkmaz.
 
-Geliştirici: **Atom Gamer Arda A.G.A**
+Geliştirici: **Atom (@atomvyn)**
 
 </div>
 
@@ -48,6 +48,24 @@ Kurulum dosyasını elle indirmeyi tercih ederseniz
 `DpiBypass-Setup-<sürüm>.exe` dosyasını çalıştırın. Kurulum istemeyenler için
 aynı sayfada `DpiBypass-Portable-<sürüm>.zip` de bulunur.
 
+## Güncelleme
+
+Uygulama açılışta ve açık kaldıkça altı saatte bir GitHub'daki son sürüme bakar. Yenisi
+varsa "Yeni güncelleme geldi" penceresi neler eklendiğini gösterir:
+
+- **İndir ve kur** — dosya indirilir, yayındaki SHA256 özetiyle doğrulanır. Windows bir kez
+  izin ister; "Evet" denince uygulama kapanır, küçük bir pencere kurulumun ilerlemesini
+  gösterir ve yeni sürüm kendiliğinden açılır. Koruma açıksa yeniden açılır.
+- **Şimdi değil** — aynı sürüm için bir daha sorulmaz. Üst çubuktaki "Güncellemeyi indir"
+  düğmesi, istediğinizde kurabilmeniz için kalır.
+
+Sormadan hiçbir şey indirilmez ve kurulmaz. Denetim **Ayarlar → Başlangıç ve pencere**
+altından kapatılabilir; "Güncellemeleri denetle" düğmesi hemen bakar. Denetim, yayın
+sayfasındaki küçük `update.json` dosyasını indirmekten ibarettir; bilgisayarınız hakkında
+bir şey gönderilmez. Taşınabilir (zip) kopya kendini kurmaz, indirme sayfasını açar.
+
+v1.1.0.178 ve öncesinde bu özellik yoktur; o sürümlerden bir kez elle güncellemek gerekir.
+
 ## Ne yapıyor?
 
 Türkiye'de Discord gibi servisler DNS seviyesinde **ve** DPI seviyesinde
@@ -58,9 +76,9 @@ birlikte ele alır.
 | Katman | Yapılan iş |
 | --- | --- |
 | **DNS** | Sorgular **DNS-over-HTTPS** ile taşınır: Cloudflare birincil, Google ve Quad9 yedek. Çözümleyicilere IP adresiyle bağlanıldığı için TLS içinde alan adı hiç gönderilmez; DNS trafiği alan adına göre süzülemez. Yanıtlar yerel olarak önbelleğe alınır. |
-| **DPI** | Bağlantının yalnızca **ilk veri paketi** (TLS ClientHello ya da düz metin HTTP istek başlığı) çekirdek süzgeciyle yakalanır ve denetleyicinin akışı birleştirememesi için yeniden şekillendirilir. |
+| **DPI** | Bağlantının yalnızca **ilk mesajı** (TLS ClientHello ya da düz metin HTTP istek başlığı) çekirdek süzgeciyle yakalanır ve denetleyicinin akışı birleştirememesi için yeniden şekillendirilir. |
 | **QUIC** | İsteğe bağlı olarak korunan programların yeni QUIC el sıkışmaları reddedilir; tarayıcı saniyeler içinde atlatma uygulanabilen TCP'ye döner. Kurulmuş QUIC oturumlarına dokunulmaz. |
-| **Diğer trafik** | Hiç işlenmez. ICMP (ping), UDP, Discord ses trafiği ve indirme akışı çekirdek süzgecine girmez bile. |
+| **Diğer trafik** | Hiç işlenmez. ICMP (ping), UDP, Discord ses trafiği ve indirme akışı çekirdek süzgecine girmez bile. (Ping düşürme açıkken ve hattınız doluyken büyük aktarım paketleri [akıllı kuyruktan](#akıllı-kuyruk) geçer; oyun ve ses paketleri yine geçmez.) |
 
 ### Atlatma yöntemleri
 
@@ -86,6 +104,13 @@ gönderilmemiş veriyi onaylamasına yol açar; Windows böyle bir onayı atar v
 bağlantı zaman aşımına kadar asılı kalır. Bu yüzden yeniden çerçeveleme yerine
 yalnızca **yeniden bölme, sıralama ve yerinde bayt değişimi** kullanılır.
 
+Güncel tarayıcıların ClientHello'su kuantum sonrası anahtar yüzünden yaklaşık
+1,8 KB'tır ve **iki pakete** bölünür; uzantıların sırası da her bağlantıda
+karıştırılır. Yakalanan 400 Chromium 159 el sıkışmasında, 1452 baytlık bölmeyle,
+site adı bağlantıların %43'ünde ilk pakette tam olarak yoktu. Motor böyle bir ilk paketi ikincisi gelene
+kadar (en çok 20 ms, normalde mikrosaniyeler) bekletir, ikisini birleştirir ve
+tarifi bütününe uygular. İkinci parça gelmezse ilki tek başına gönderilir.
+
 ## Kendi kendine ayar bulması
 
 Uygulama hangi yöntemin çalıştığını varsaymaz, **ölçer**:
@@ -95,36 +120,43 @@ Uygulama hangi yöntemin çalıştığını varsaymaz, **ölçer**:
 2. Operatör otomatik algılanır (ters DNS, Team Cymru üzerinden ASN ve ağ adı
    ipuçlarıyla) ve o operatöre uygun yöntem sıralaması seçilir.
 3. Önce hiç dokunmadan denenir — ağ zaten engellemiyorsa hiçbir şey yapılmaz.
-4. Aksi hâlde adaylar tek tek uygulanır. Her aday için önce tek bir eleme
-   denemesi yapılır: **gerçek bir TLS el sıkışması**, sertifika doğrulamasıyla
-   birlikte, böylece araya giren bir kutu "başarılı" sayılmaz. Geçenler kısa
-   listeye alınır (en çok dört aday).
+4. Aksi hâlde adaylar tek tek uygulanır ve gerekli hedeflerin tamamı bir kez
+   denenir: **gerçek bir TLS el sıkışması**, sertifika doğrulamasıyla birlikte,
+   böylece araya giren bir kutu "başarılı" sayılmaz. Bu eleme kısa süreli
+   denemelerle yapılır; hiçbir yöntem geçemezse hepsi bir kez de sabırla denenir.
+   Geçenler kısa listeye alınır (en çok dört aday).
 5. Kısa listedeki adaylar **dönüşümlü** olarak ölçülür: her turda her aday bir
    kez kurulur ve küçük bir hedef kümesinin (`discord.com`,
    `gateway.discord.gg`, `cdn.discordapp.com`) tamamı denenir. Dönüşümlü
    ölçüm, ağın tarama sırasında değişmesinin (Wi-Fi geçişi, başka bir indirme)
    tek bir adayın hanesine yazılmasını engeller. Her ölçüm; DNS çözümleme,
    TCP bağlanma ve TLS el sıkışma sürelerini **ayrı ayrı** kaydeder.
-6. Seçim sırası: **erişim → kararlılık → hız → gecikme**.
+6. Seçim sırası: **erişim → kararlılık → hız → bağlanma süresi**.
    - Gerekli hedeflerin tamamına ulaşamayan aday elenir; bir hedefin açık
      olması ağın açık olduğu anlamına gelmez.
    - Denemelerinin beşte birinden fazlası başarısız olan aday elenir.
-   - Hız ölçüldüyse, en iyi hızın %95'inin altında kalan aday elenir. Bu eşik
-     değişmez bir kural değil, ölçümlerle ayarlanabilen bir başlangıç
-     değeridir.
-   - Kalanlar arasında en düşük bağlanma süresi, eşitlikte en düşük dalgalanma
-     kazanır.
+   - Hız ölçüldüyse, iki ölçümünün de öndekinin gerisinde kaldığı açık olan aday
+     elenir. Tek bir ölçümün dalgalanması eleme nedeni sayılmaz.
+   - Yöntemleri birbirinden ayıran şey el sıkışmadır, ona bakılır: hedeflerin
+     ortanca el sıkışma süreleri karşılaştırılır. Birbirine çok yakın (3 ms ya da
+     %8) adaylarda daha az hata veren, sonra bağlantıya daha az fazladan paket
+     ekleyen, sonra daha az dalgalanan kazanır.
 7. Mevcut profil çalışıyorsa, yeni aday **hem mutlak (3 ms) hem oransal (%8)**
    olarak anlamlı biçimde daha iyi olmadıkça değiştirilmez; ayrıca çalışan bir
    profil 10 dakika boyunca korunur. Sonuçları birbirine yakın iki profil
    arasında sürekli geçiş yapmak her seferinde bir yeniden bağlanma demektir.
 
-**Hız ölçümü varsayılan olarak kapalıdır.** Tarama her ağ değişiminde
-çalıştığı için, her seferinde birkaç megabayt veri harcayan bir hız testi
-kullanıcının mobil kotasını onun adına harcamak olurdu. "Ağ ve yöntem"
-sayfasındaki **Hızı da ölçerek tara** düğmesi bunu bir kez çalıştırır ve ne
-kadar veri kullanacağını basılmadan önce söyler; aynı sayfadaki anahtar kalıcı
-tercih hâline getirir. Kapalıyken sonuç açıkça **"hız testi yapılmadı"** der.
+**Siz istediğinizde tarama daha titizdir.** "Yöntem" sayfasındaki düğmeler
+yöntemlerin hepsini dener ve kısa listeyi daha çok tur ölçer; kullandığınız yöntem
+de her zaman karşılaştırmaya girer.
+
+**Hız ölçümü varsayılan olarak kapalıdır**, çünkü kendiliğinden çalışan bir tarama
+mobil kotanızı harcamamalıdır. **Hızı da ölçerek tara** düğmesi bunu bir kez yapar:
+en iyi üç aday, dört bağlantıyla gerçek bir indirme üzerinde, ters sırayla ikişer
+kez ölçülür. En fazla 48 MB kullanır, yavaş hatta daha az. İndirme Discord'un kendi
+sunucusundan yapılır; yani ölçülen şey yöntemin gerçekten uygulandığı trafiktir. Aynı
+sayfadaki anahtar bunu kalıcı tercih yapar. Kapalıyken sonuç **"hız testi
+yapılmadı"** der.
 
 Uygulama, seçilen profilin yanında **gerekçeyi, ölçüm zamanını ve doğrulama
 düzeyini** gösterir; elenen adaylar ve eleme nedenleri de listelenir.
@@ -457,18 +489,67 @@ aynı temizlik yapılır.
 
 ## Ping düşürme (Beta)
 
-**DNS ve ayarlar → Ping düşürme** kartındaki özellik iki ayrı şeyi yapar ve
-ikisini birbirine karıştırmaz:
+**DNS ve ayarlar → Ping düşürme** kartındaki anahtar, bilgisayarın tamamında
+çalışan bir **akıllı kuyruk** açar. Oyun, görüşme, tarayıcı: internete çıkan her
+şey bundan yararlanır; seçilecek bir hedef ya da başlatılacak bir test yoktur.
+
+### Akıllı kuyruk
+
+**Neyi düzeltir.** Bir indirme, yükleme, oyun güncellemesi ya da bulut
+eşitlemesi hattı doldurduğunda modem bekleyen her şeyi tek sıraya dizer. Oyun
+paketiniz o sıranın sonuna girer ve genelde 100-300 ms bekler. "Lag" diye
+hissedilen şey çoğunlukla budur.
+
+**Nasıl düzeltir.** Büyük aktarımların paketleri, hattın hızının hemen altında
+bir hızla geçirilir. Böylece sıra modemde değil bilgisayarda oluşur; orada her
+bağlantının kendi sırası vardır, seyrek konuşan (oyun, ses) öne geçer ve uzun
+süre bekleyen aktarıma "yavaşla" denir (adil kuyruk + CoDel, RFC 8290).
+
+- **Küçük paketlere hiç dokunulmaz.** Oyun, ses, DNS ve ping paketleri ile
+  indirme onayları çekirdekten çıkmaz. Yerel ağ ve başka sürücülerin (oyun
+  hızlandırıcı) paketleri de alınmaz.
+- **Hat boşken hiçbir şey yapmaz.** Saniyede bir sayaç okunur, dakikada bir ping
+  ölçülür. Kuyruk yalnız aktarım sürerken **ve** ping gerçekten yükselmişse
+  açılır, hat sakinleşince kapanır.
+- **Hattınızın hızını sormaz.** Saniyede beş ping ölçer; yükselirse aktarımı
+  yavaşlatır, düşük kalırsa hızlandırır. Mobil hat gibi hızı değişen bağlantıları
+  bu yüzden izleyebilir.
+- **Yaramıyorsa bırakır.** Hattı evdeki başka bir cihaz dolduruyorsa bu
+  bilgisayarı yavaşlatmak işe yaramaz. Bu anlaşıldığında kuyruk kapanır ve kart
+  nedeni söyler.
+- **Bozulursa yoldan çekilir.** Kuyruk ya da uygulama kapanırsa sürücü tutamacı
+  kapanır ve trafik Windows'un kendi yolundan sürer.
+
+**Karttaki rakamlar.** "Önce" ve "Sonra", ikisi de **hattınız doluyken**
+ölçülmüş ping'dir: ilki kuyruk devreye girmeden hemen önce, ikincisi devredeyken.
+Hat henüz hiç dolmadıysa ikisi de boştur.
+
+**Yapamadığı.** Hat boşken ping'inizi sunucunun uzaklığı ve operatörün yolu
+belirler; bunu hiçbir program düşüremez ve kart bunu yazar. Aktarımlar tam hızın
+biraz altında kalır. Yalnız bu bilgisayarın trafiği yönetilir.
+
+**Ölçülen.** Gerçek Windows ve gerçek aktarımlarla, 20/5 Mbit/s'lik bir modem
+taklidinin arkasında, sekiz koşuda: yükleme sürerken ping 368-399 ms'den 2-24 ms'ye,
+indirme sürerken 47-70 ms'den 2-17 ms'ye indi; her seferinde hattın sakin hâlinin en
+fazla 3 ms üstüne. Yükleme hızının %94-98'i, indirme hızının %89-95'i korundu.
+Aktarımın ilk bir iki saniyesinde ping yine yükselebilir. Gerçek bir operatör
+hattında henüz ölçülmedi. Ayrıntı: [LATENCY-RESEARCH.md, 4.5](LATENCY-RESEARCH.md).
+
+### Ağ kartı ayarları ve elle yapılan testler
+
+Bunların yanında, kartın **Ayrıntılar** bölümünde iki araç daha vardır:
 
 1. **Boştaki gecikme:** aktif fiziksel bağdaştırıcının desteklediği güvenli NIC
    ayarlarını, seçtiğiniz hedefe karşı **dönüşümlü A/B ölçümüyle** tek tek sınar.
+   Kazanç çıkarsa genelde 1-2 ms'dir.
 2. **Yük altındaki gecikme:** siz bir indirme veya gönderim başlattığınızda RTT'ye
    ne olduğunu ölçer, ve isterseniz giden toplu trafiği Windows QoS ile
-   sınırlayıp bunun gerçekten işe yarayıp yaramadığını ölçer.
+   sınırlayıp bunun gerçekten işe yarayıp yaramadığını ölçer. Test ham hattı
+   görsün diye akıllı kuyruk test boyunca durur.
 
 ### Kartı kullanmak
 
-Kart tek bir ana düğmeyle çalışır ve düğmenin adı sonuca göre değişir:
+Bu araçlar tek bir ana düğmeyle çalışır ve düğmenin adı sonuca göre değişir:
 **"Bağlantımı analiz et"** ile başlarsınız, sonra sırayla **"Uygun ayarları
 dene"**, **"Yük altında test et"**, **"Yeniden ölç"** veya **"Ayarları geri al"**
 önerilir. Altında dört kısa kart durur — boştaki ping, yük altındaki ping, ping
@@ -668,7 +749,7 @@ söylemek sekiz ayarı deneyip bir şey bulamamaktan daha faydalıdır.
 | Kavram | Nedir | Neyle düşer |
 | --- | --- | --- |
 | Boştaki ping | Hat boşken gidiş-dönüş süresi | Mesafe ve rota; yerelde çok az şey |
-| Yük altındaki gecikme | Siz gönderirken/indirirken RTT | Gönderim hızını sınırlamak (yalnız gönderim yönü) |
+| Yük altındaki gecikme | Siz gönderirken/indirirken RTT | Akıllı kuyruk (iki yön) |
 | Jitter | Ardışık paketler arası fark | Kararlı hat, kablolu bağlantı |
 | Paket kaybı | Yanıtsız probe oranı | Hat/kablo/radyo kalitesi |
 | DNS çözümleme süresi | Ad çözme gecikmesi | DNS sağlayıcısı — **RTT değildir** |
@@ -806,10 +887,28 @@ Tasarım gereği yok denecek kadar az:
 - Çekirdek süzgeci yalnızca **giden, 80/443 hedefli, veri taşıyan TCP
   paketlerini** alır. ICMP (ping), UDP, Discord ses trafiği ve indirme akışı bu
   sürece hiç girmez.
-- Girenler arasında da yalnızca **ilk** paket (ClientHello / HTTP istek başlığı)
-  işlenir; el sıkışma bittikten sonraki hiçbir bayta dokunulmaz.
-- Bağlantı başına durum tutulmaz, dolayısıyla büyüyen bir tablo ya da arama
-  maliyeti yoktur.
+- Girenler arasında da yalnızca bağlantının **ilk mesajı** (ClientHello / HTTP
+  istek başlığı) değiştirilir; sonraki hiçbir bayta dokunulmaz.
+- ClientHello'nun ikinci paketi yakalanabilsin diye 443'e giden, TLS kaydı
+  başlatmayan kısa paketler de süzgece girer. Bunların geri kalanı yüklemelerin
+  son parçalarıdır ve değiştirilmeden geçirilir. Tam boy yükleme paketleri girmez.
+- Bağlantı başına kalıcı durum tutulmaz; yalnızca ikinci yarısı beklenen el
+  sıkışmalar (en çok 256) ve son saniyelerde işlenen bağlantılar hatırlanır.
+- Ping düşürme açıksa, hattınız dolduğunda büyük aktarım paketleri akıllı
+  kuyruktan geçer ve aktarım biraz yavaşlar. Hat boşken bunun etkisi yoktur.
+- **Windows'un indirme sınırını bulur.** Bazı "internet hızlandırma" programları
+  Windows'un alma penceresini büyütmesini kapatır; o zaman tek bir indirme 64 KB'lık
+  pencerede kalır ve 50 ms uzaktaki bir sunucudan 10 Mbit/s'yi geçemez. Uygulama böyle
+  bir bilgisayarda ilk sayfada haber verir. "Düzelt" derseniz Windows'un kendi ayarına
+  (`autotuninglevel=normal`) döndürür. Sormadan değiştirmez.
+- **Ölçülen.** GitHub'ın Windows makinelerinde, Discord'un sunucusundan dört bağlantıyla:
+  1 Gbit/s'lik indirme koruma açıkken de kapalıyken de 1000 Mbit/s; işlemci kullanımı
+  bir makinede %10'dan %12'ye, ötekinde %16'dan %21'e çıktı. Çok daha hızlı hatlarda
+  korumanın bedeli var: altı koşuda, 5-13 Gbit/s'lik indirme %16-56 yavaşladı. Hiçbir
+  pakete uymayan bir süzgeç de aynı bedeli getiriyor; yani bu, WinDivert sürücüsünün açık
+  olmasından gelir. Alma penceresi kapatıldığında tek indirme altı koşuda 2,0-4,3
+  Gbit/s'den 50-350 Mbit/s'ye düştü, "Düzelt" ile 2,5-5,4 Gbit/s'ye döndü. Ev hatlarında
+  ölçülmedi.
 - Trafik bir vekil sunucudan (proxy) veya VPN'den geçmez; paketler doğrudan
   hedefe gider.
 - Otomatik ayarlama, çalışan yöntemler arasından en düşük gecikmeliyi seçer;
@@ -846,12 +945,12 @@ varyantına geçer. Logo 16 pikselden 1024 piksele kadar her boyutta ayrı ayrı
 gömülüdür ve arayüzde yüksek çözünürlüklü kaynaktan çizilir; böylece tepside,
 görev çubuğunda, kurulum sihirbazında ve %350 ölçeklemede bulanıklaşmaz.
 
-Ana ekranın merkezinde tek bir **bağlantı denetimi** vardır: ortada bağlan/kes
-düğmesi, çevresinde durumu taşıyan bir halka, altında ne olduğunu yazan tek bir
-cümle. Gösterilen her aşama — *Koruma açılıyor → Çalışan yöntem aranıyor →
+Ana ekranın başında tek bir **bağlantı denetimi** vardır: solda bağlan/kes
+düğmesi ve çevresinde durumun rengini taşıyan halka, sağda ne olduğunu ve ne
+yapılacağını yazan başlık ile cümle. Gösterilen her aşama — *Koruma açılıyor → Çalışan yöntem aranıyor →
 Siteler deneniyor → Koruma açık* — motorun gerçekten bildirdiği bir aşamadır;
 sahte yüzde yoktur ve animasyon için hiçbir şey bekletilmez. Hemen altında
-"Bir sorun mu var?" kartı en sık dört durumu çözümüyle birlikte sıralar. Kapalı
+"Bir sorun mu var?" kartı en sık dört durumu sıralar; satırın her yeri çözümü açar. Kapalı
 duran **Ayrıntılar** bölümündeki dört kutucuk ise kararı kolaylaştıran bilgileri taşır: **kullanılan yöntem**, **gecikme**
 (hangi hedefe ve hangi yöntemle ölçüldüğü yazılı), **bağlantı kararlılığı**
 (dalgalanma ve ölçülebiliyorsa paket kaybı) ve **güncel trafik** — bu son
@@ -862,16 +961,21 @@ Sekmeler: **Durum** (açma düğmesi, sık karşılaşılan durumlar, ayrıntıl
 **Neler korunsun**, **Siteler**, **Yöntem**, **Ayarlar**,
 **Günlük**.
 
-### Görünüm: Sistem / Mica / Acrylic cam / Düz
+### Görünüm: Mica / Acrylic cam / Düz
 
-"Ayarlar" sayfasındaki **Görünüm** kartı pencere arka planını seçer:
+Varsayılan **Mica**'dır. "Ayarlar" sayfasındaki **Görünüm** kartından değiştirilir:
 
 | Seçenek | Ne yapar |
 | --- | --- |
-| **Sistem** | Microsoft'un ana pencere için önerdiği varsayılan: destekleniyorsa Mica, desteklenmiyorsa düz yüzey. |
-| **Mica** | Masaüstü duvar kâğıdının renginden beslenen **opak** malzeme. Arkadaki pencereler görünmez. |
-| **Acrylic cam** | Gerçek saydamlık: arkadaki pencereler bulanık görünür. Büyük yüzeyde Microsoft'un varsayılan önerisi değildir, daha çok kaynak kullanır ve bilinçli bir görsel tercihtir. |
+| **Mica (önerilen)** | Pencere rengini masaüstü duvar kâğıdından alır; kartlar bu rengi hafifçe geçirir. Arkadaki pencereler görünmez. Desteklemeyen Windows'ta düz yüzey çizilir. |
+| **Acrylic cam** | Gerçek saydamlık: arkadaki pencereler bulanık görünür. Daha çok kaynak kullanır. |
 | **Düz** | Tek renk yüzey. Her makinede aynı görünür, en az kaynağı kullanır. |
+
+Eski sürümden gelen "Düz" ayarı bir kez Mica'ya alınır; sonra seçtiğiniz kalır.
+
+Yazı tipi uygulamayla gelir: [Inter](https://github.com/rsms/inter). Windows 10 ve
+11'de aynı görünür, bilgisayara ayrıca kurulmaz. Inter'de olmayan harfler Windows'un
+kendi yazı tipiyle çizilir.
 
 Sistem arka planları Windows 11 22H2 (yapı 22621) ve sonrasını gerektirir.
 Saydamlık efektleri kapalıyken veya pil tasarrufu açıkken Acrylic çizilmez ve
@@ -882,6 +986,11 @@ bir cümleyle, "Teknik ayrıntılar" başlığı altında da tüm girdileriyle b
 yazılıdır. Aynı kartta **uygulama içi hareketi azalt** anahtarı vardır;
 Windows'un kendi animasyon tercihi kapalıysa bu ayardan bağımsız olarak zaten
 uygulanır.
+
+Uygulamadaki bütün kısa animasyonlar tek yerden yönetilir
+(`src/DpiBypass.App/Infrastructure/Motion.cs`): halkanın çizilmesi, sayfa ve
+kart geçişleri, anahtarlar, renk değişimleri. Bu anahtar hepsini birden kapatır.
+Pencere küçültülmüşken ya da tepsideyken hiçbiri çalışmaz.
 
 ### Karşılama
 
@@ -1022,7 +1131,7 @@ kaldırılır.
 
 ## Rust ile yazılan parçalar
 
-`native/` altında, dış bağımlılığı olmayan iki küçük Rust programı vardır:
+`native/` altında, dış bağımlılığı olmayan üç küçük Rust programı vardır:
 
 - **`DpiBypass.Native.dll`** — Vodafone Sınırsız Modu'nun paket yolu. Açık
   bağlantıların *her* paketi buradan geçtiği için tek ağır döngü budur. Paketleri
@@ -1031,6 +1140,8 @@ kaldırılır.
 - **`DpiBypass.Recovery.exe`** — motor beklenmedik biçimde kapanırsa DNS'i geri
   yükleyen bekçi. Koruma açık kaldığı sürece bellekte durur; .NET sürümüne göre
   yaklaşık 50 MB daha az özel bellek kullanır.
+- **`DpiBypass.Updater.exe`** — uygulama güncellenirken ekranda kalan pencere. Kurulum
+  dosyasını yeniden doğrular, izin ister, ilerlemeyi gösterir ve uygulamayı yeniden açar.
 
 DPI atlatma motoru C#'ta kaldı: sürücü ona bağlantı başına yalnızca ilk el sıkışma
 paketini verir, dolayısıyla taşımanın ölçülebilir bir kazancı olmazdı.
@@ -1077,16 +1188,20 @@ python3 tools/generate_assets.py assets/logo/source.png
 | `installer/` | Inno Setup betiği ve sihirbaz görselleri |
 | `tools/` | Sürücü indirme ve logo üretme betikleri |
 | `.github/workflows/` | Derleme, test ve sürüm yayınlama hattı |
+| `.signpath/`, `scripts/signing.ps1` | Hangi dosyaların imzalanacağı ([docs/IMZALAMA.md](docs/IMZALAMA.md)) |
 
 Motorun ana parçaları:
 
 ```
 src/DpiBypass.Core/
   ProtectionService.cs        düzenleyici: saptama, arama, olay akışı
+  ProtectionService.*.cs      aynı sınıfın ping, bekçi, hotspot ve rapor bölümleri
   Engine/BypassEngine.cs      paket yolu (WinDivert)
+  Network/SmartQueue/         akıllı kuyruğu ne zaman açıp kapatacağına karar veren kısım
+  Engine/HandshakeAssembler.cs iki pakete bölünen ClientHello'yu birleştirme
+  Engine/HandshakeSender.cs   planı pakete dönüştürüp gönderme
   Engine/DesyncPlan.cs        stratejinin pakete uygulanması
   Engine/StrategyLibrary.cs   yöntem kataloğu
-  Net/TlsRecordFragmenter.cs  ClientHello'yu birden çok TLS kaydına bölme
   Net/TlsClientHello.cs       ClientHello ayrıştırma
   Dns/DohResolver.cs          DNS-over-HTTPS çözümleyici
   Dns/DnsProxyServer.cs       yerel DNS köprüsü
@@ -1094,6 +1209,7 @@ src/DpiBypass.Core/
   Apps/LunarAdBlock.cs        Lunar Client reklam/telemetri ad listesi ve eşleme
   Apps/HostsFileBlocklist.cs  hosts dosyasındaki işaretli blok (ve birebir geri alma)
   Network/IspProfile.cs       operatör profilleri
+  Network/WindowsReceiveWindow.cs Windows'un indirme sınırını bulma ve kaldırma
   Network/LatencyOptimizer.cs eşli A/B turlarıyla ölç, uygula, doğrula, rollback et
   Network/LatencyComparison.cs bir adayın kabul/ret kuralı
   Network/LatencyStatistics.cs median, p95, p99, jitter, kayıp, bootstrap aralığı
@@ -1118,6 +1234,9 @@ src/DpiBypass.Core/
 `Directory.Build.props` içindeki `VersionPrefix` ana sürümü belirler; `main`
 dalına yapılan her birleştirme, sonuna CI çalışma numarası eklenmiş yeni bir
 sürüm (`1.0.0.42` gibi) olarak otomatik yayınlanır.
+
+"Yeni güncelleme geldi" penceresinde ve yayın sayfasında görünen yenilikler
+`YENILIKLER.md` dosyasından okunur; `main`'e birleştirmeden önce o listeyi güncelleyin.
 
 ## Sorun giderme
 
@@ -1158,6 +1277,37 @@ Bu araç, kullanıcının kendi internet bağlantısı üzerinde hangi paketleri
 biçimlendirileceğini belirlemesini sağlar; başkalarının sistemlerine erişmek,
 kimlik doğrulamayı atlatmak veya trafiği izlemek için bir mekanizma içermez.
 Bulunduğunuz yerdeki mevzuata uymak kullanıcının sorumluluğundadır.
+
+## Code signing policy
+
+> **Durum:** SignPath Foundation'a başvuruldu, onay bekleniyor. Onaylanana kadar
+> yayınlanan dosyalar **imzasızdır** ve Windows "Bilinmeyen yayımcı" der. Hazırlık ve
+> yapılacaklar: [docs/IMZALAMA.md](docs/IMZALAMA.md).
+
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by
+[SignPath Foundation](https://signpath.org/).
+
+- **Committers, reviewers and approvers:** Atom (@atomvyn), GitHub:
+  [ATOMGAMERAGA](https://github.com/ATOMGAMERAGA)
+- Releases are built from this repository by
+  [GitHub Actions](.github/workflows/build-and-release.yml), and every release is
+  approved by hand before it is signed. Only this project's own files are signed.
+- System changes (network driver, DNS, start with Windows) are described in this file,
+  can be switched off in the app, and are undone by the uninstaller.
+
+### Privacy
+
+The app has no account, no telemetry and no advertising. It does not collect or send
+personal data to its developer. To do its work it contacts these services, which see your
+IP address as any site you visit does:
+
+| Service | When | Policy |
+| --- | --- | --- |
+| Cloudflare, Google, Quad9 | Encrypted DNS lookups while protection is on; Cloudflare also to learn the public address of your line | [Cloudflare](https://developers.cloudflare.com/1.1.1.1/privacy/public-dns-resolver/) · [Google](https://developers.google.com/speed/public-dns/privacy) · [Quad9](https://quad9.net/privacy/policy/) |
+| Discord, sites on the protected list, and Instagram or YouTube if you open the alpha experiments | Tests of whether they open | [Discord](https://discord.com/privacy) |
+| Team Cymru (over DNS) | Finding out which operator you use | [Team Cymru](https://www.team-cymru.com/privacy) |
+| Cloudflare | Speed measurement, only when you start it and Discord cannot serve it | [Cloudflare](https://www.cloudflare.com/privacypolicy/) |
+| GitHub | Looking for a new version; can be switched off | [GitHub](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement) |
 
 ## Lisans
 

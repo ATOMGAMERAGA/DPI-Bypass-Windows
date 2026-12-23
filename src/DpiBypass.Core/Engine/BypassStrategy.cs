@@ -104,6 +104,12 @@ public sealed record BypassStrategy
 
     public HttpTricks Http { get; init; } = HttpTricks.None;
 
+    /// <summary>How many packets this adds to the first data packet of every connection.</summary>
+    public int ExtraPackets =>
+        (Split == SplitMode.None ? 0 : SecondSplitPosition > 0 ? 2 : 1)
+        + (Fake == FakeMode.None ? 0 : FakeCount)
+        + (OutOfBand ? 1 : 0);
+
     /// <summary>Nothing to do - used as the control arm when measuring whether a network blocks at all.</summary>
     public bool IsPassthrough =>
         Split == SplitMode.None

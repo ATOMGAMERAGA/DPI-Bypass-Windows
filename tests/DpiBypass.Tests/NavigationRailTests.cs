@@ -183,8 +183,8 @@ public sealed class NavigationRailTests
         var focusedSetters = NavigationRailMarkup.SettersOf(focused);
 
         // Selection paints the chrome and lights the accent pill.
-        Assert.Contains(("Chrome", "Background"), selectedSetters);
-        Assert.Contains(("Pill", "Background"), selectedSetters);
+        Assert.Contains(("Chrome", "infra:Motion.Background"), selectedSetters);
+        Assert.Contains(("Pill", "infra:Motion.Fade"), selectedSetters);
 
         // Focus draws a stroke, and only a stroke - so tabbing to the selected item does
         // not repaint it, and tabbing to an unselected one does not look selected.
@@ -215,9 +215,11 @@ public sealed class NavigationRailTests
     public void TheAccentPillKeepsItsWidthWhetherOrNotItIsLit()
     {
         // A pill that only takes space when selected would shift every label sideways as
-        // the selection moves, which reads as the rail jumping.
+        // the selection moves, which reads as the rail jumping. It is unlit by being
+        // invisible, never by being collapsed.
         Assert.Equal("3", (string?)Rail.Pill.Attribute("Width"));
-        Assert.Equal("Transparent", (string?)Rail.Pill.Attribute("Background"));
+        Assert.Contains(Rail.Pill.Attributes(), attribute => attribute.Name.LocalName == "Motion.Fade" && attribute.Value == "0");
+        Assert.Null(Rail.Pill.Attribute("Visibility"));
         Assert.Equal("Center", (string?)Rail.Pill.Attribute("VerticalAlignment"));
     }
 

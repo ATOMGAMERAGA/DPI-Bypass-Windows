@@ -113,9 +113,161 @@ public sealed class StrategySweepBehaviourTests
         Assert.Equal(SweepEnding.NetworkAlreadyOpen, result.Ending);
         Assert.Equal(StrategyLibrary.Passthrough, result.Winner);
 
-        // One probe, then it stopped. It does not go on to measure a dozen recipes for a
-        // network that is not filtering anything.
-        Assert.Single(probe.Calls);
+        // One probe for each host that has to work, then it stopped. It does not go on to
+        // measure a dozen recipes for a network that is not filtering anything.
+        Assert.Equal(StrategyTargets.RequiredCount(StrategyTargets.Default), probe.Calls.Count);
+    }
+
+    /// <summary>A network that lets the web page through and blocks the gateway is not open.</summary>
+    [Fact]
+    public async Task ANetworkThatBlocksOneRequiredHostIsNotOpen()
+    {
+        var engine = new Engine { Strategy = StrategyLibrary.Passthrough };
+        var writer = new Writer(engine);
+        var gateway = StrategyTargets.Default.Last(target => target.Required).Host;
+        var probe = new Probe(engine, (strategy, host, _) => IsControl(strategy) && host == gateway ? Blocked : Reachable(20));
+
+        var result = await new StrategyTuner(probe).FindBestAsync(writer, IspCatalog.Unknown);
+
+        Assert.False(result.NetworkWasAlreadyOpen);
+        Assert.NotEqual(StrategyLibrary.Passthrough, result.Winner);
+    }
+
+    /// <summary>
+    /// A sweep the user asked for tries everything, so the best recipe wins even when it is
+    /// the last one in the operator's order.
+    /// </summary>
+    [Fact]
+    public async Task AThoroughSweepFindsTheBestRecipeWhereverItIsInTheOrder()
+    {
+        var engine = new Engine { Strategy = StrategyLibrary.Passthrough };
+        var writer = new Writer(engine);
+        var last = StrategyLibrary.All.Last(strategy => !strategy.IsPassthrough).Id;
+        var probe = new Probe(engine, (strategy, _, _) => IsControl(strategy) ? Blocked : Reachable(strategy == last ? 20 : 60));
+
+        var quick = await new StrategyTuner(probe).FindBestAsync(writer, IspCatalog.Unknown);
+        engine.Strategy = StrategyLibrary.Passthrough;
+        var thorough = await new StrategyTuner(probe) { Thorough = true }.FindBestAsync(writer, IspCatalog.Unknown);
+
+        Assert.NotEqual(last, quick.Winner!.Id);
+        Assert.Equal(last, thorough.Winner!.Id);
+        Assert.Equal(
+            StrategyLibrary.All.Count(strategy => !strategy.IsPassthrough),
+            thorough.Trials.Select(trial => trial.Strategy).Where(strategy => !strategy.IsPassthrough).Distinct().Count());
+    }
+
+    /// <summary>What is running now is measured too, or there is nothing to compare with.</summary>
+    [Fact]
+    public async Task AThoroughSweepAlwaysMeasuresWhatIsRunningNow()
+    {
+        var current = StrategyLibrary.All.Last(strategy => !strategy.IsPassthrough);
+        var engine = new Engine { Strategy = current };
+        var writer = new Writer(engine);
+        var probe = new Probe(engine, (strategy, _, _) => IsControl(strategy) ? Blocked : Reachable(strategy == current.Id ? 21 : 20));
+
+        var result = await new StrategyTuner(probe) { Thorough = true }.FindBestAsync(writer, IspCatalog.Unknown);
+
+        Assert.Equal(current, result.Winner);
+        Assert.False(result.Selection!.Changed);
+    }
+
+    /// <summary>An instrument that tells the two ways of asking apart.</summary>
+    private sealed class PatientProbe(Engine engine, Func<string, string, bool, ProbeResult> answer) : IConnectivityProbe
+    {
+        public List<(string Strategy, string Host, bool Http, TimeSpan? Timeout)> Calls { get; } = [];
+
+        public Task<ProbeResult> ProbeAsync(string host, bool fetchHttp = false, CancellationToken cancellationToken = default)
+        {
+            Calls.Add((engine.Strategy.Id, host, fetchHttp, null));
+            return Task.FromResult(answer(engine.Strategy.Id, host, true));
+        }
+
+        public Task<ProbeResult> ProbeOnceAsync(string host, bool fetchHttp, TimeSpan timeout, CancellationToken cancellationToken = default)
+        {
+            Calls.Add((engine.Strategy.Id, host, fetchHttp, timeout));
+            return Task.FromResult(answer(engine.Strategy.Id, host, false));
+        }
+    }
+
+    /// <summary>
+    /// A filter that swallows the handshake answers nothing, and waiting the full time for
+    /// every recipe used the whole budget up on the first two.
+    /// </summary>
+    [Fact]
+    public async Task ScreeningDoesNotWaitLongForAHandshakeThatWasSwallowed()
+    {
+        var engine = new Engine { Strategy = StrategyLibrary.Passthrough };
+        var last = StrategyLibrary.All.Last(strategy => !strategy.IsPassthrough).Id;
+        var swallowed = new ProbeResult(ProbeOutcome.HandshakeTimedOut, TimeSpan.FromSeconds(6), Connect: TimeSpan.FromMilliseconds(20));
+        var probe = new PatientProbe(engine, (strategy, _, _) => strategy == last ? Reachable(20) : swallowed);
+
+        var result = await new StrategyTuner(probe) { Thorough = true }.FindBestAsync(new Writer(engine), IspCatalog.Unknown);
+
+        Assert.Equal(last, result.Winner!.Id);
+        var screening = probe.Calls.Where(call => call.Strategy != last && !IsControl(call.Strategy)).ToArray();
+        Assert.All(screening, call => Assert.Equal(TimeSpan.FromSeconds(1.5), call.Timeout));
+        Assert.Equal(screening.Length, screening.Select(call => call.Strategy).Distinct().Count());
+    }
+
+    /// <summary>A slow line is asked again with patience before the sweep gives up on it.</summary>
+    [Fact]
+    public async Task WhenNothingGetsThroughQuicklyEveryRecipeIsTriedAgainWithPatience()
+    {
+        var engine = new Engine { Strategy = StrategyLibrary.Passthrough };
+        var probe = new PatientProbe(engine, (strategy, _, patient) => !IsControl(strategy) && patient
+            ? Reachable(900)
+            : new ProbeResult(ProbeOutcome.HandshakeTimedOut, TimeSpan.FromSeconds(2), Connect: TimeSpan.FromMilliseconds(300)));
+
+        // The measuring rounds have their own, longer time; here they fail as well.
+        var result = await new StrategyTuner(probe).FindBestAsync(new Writer(engine), IspCatalog.Unknown);
+
+        Assert.NotEqual(SweepEnding.NothingWorked, result.Ending);
+        Assert.Contains(result.Trials, trial => trial.Success);
+    }
+
+    /// <summary>
+    /// The measuring rounds take one attempt at a time. Trying again after a failure would
+    /// make a recipe that works half of the time look like one that always does.
+    /// </summary>
+    [Fact]
+    public async Task ARecipeThatWorksEveryOtherTimeIsSeenAsUnsteady()
+    {
+        var engine = new Engine { Strategy = StrategyLibrary.Passthrough };
+        var writer = new Writer(engine);
+        string? flaky = null;
+        var asked = new Dictionary<string, int>();
+        var probe = new Probe(engine, (strategy, host, _) =>
+        {
+            if (IsControl(strategy))
+            {
+                return Blocked;
+            }
+
+            flaky ??= strategy;
+            var count = asked[strategy + host] = asked.GetValueOrDefault(strategy + host) + 1;
+            return strategy == flaky && count % 2 == 0 ? Blocked : Reachable(strategy == flaky ? 5 : 40);
+        });
+
+        var result = await new StrategyTuner(probe) { ShortlistSize = 2, Rounds = 5 }.FindBestAsync(writer, IspCatalog.Unknown);
+
+        Assert.NotEqual(flaky, result.Winner!.Id);
+        Assert.Contains(
+            result.Selection!.Eliminated,
+            rejection => rejection.StrategyId == flaky && rejection.Reason.Contains("Kararsız", StringComparison.Ordinal));
+    }
+
+    /// <summary>The first host also has to answer a request, in every measuring round.</summary>
+    [Fact]
+    public async Task MeasuringAsksForAnAnswerAndNotOnlyAHandshake()
+    {
+        var engine = new Engine { Strategy = StrategyLibrary.Passthrough };
+        var probe = new PatientProbe(engine, (strategy, _, _) => IsControl(strategy) ? Blocked : Reachable(20));
+
+        await new StrategyTuner(probe) { ShortlistSize = 2, Rounds = 3 }.FindBestAsync(new Writer(engine), IspCatalog.Unknown);
+
+        var asking = probe.Calls.Where(call => call.Http).ToArray();
+        Assert.Equal(2 * 3, asking.Length);
+        Assert.All(asking, call => Assert.Equal(StrategyTargets.Default[0].Host, call.Host));
     }
 
     /// <summary>
@@ -504,11 +656,11 @@ public sealed class StrategySweepBehaviourTests
     }
 
     /// <summary>
-    /// With a probe, each shortlisted candidate gets exactly one transfer, and the cost is
-    /// knowable before the run rather than after it.
+    /// With a probe, each candidate gets the same number of transfers, the second round in
+    /// the opposite order, and the cost is knowable before the run rather than after it.
     /// </summary>
     [Fact]
-    public async Task TheTransferRunsOncePerShortlistedCandidateAndItsCostIsKnownInAdvance()
+    public async Task EveryCandidateIsTransferredTwiceInOppositeOrderAndTheCostIsKnownInAdvance()
     {
         var engine = new Engine { Strategy = StrategyLibrary.Passthrough };
         var writer = new Writer(engine);
@@ -523,12 +675,13 @@ public sealed class StrategySweepBehaviourTests
             ThroughputBytesPerCandidate = 4 * 1024 * 1024,
         };
 
-        Assert.Equal(8 * 1024 * 1024, tuner.EstimatedThroughputBytes);
+        Assert.Equal(16 * 1024 * 1024, tuner.EstimatedThroughputBytes);
 
         var result = await tuner.FindBestAsync(writer, IspCatalog.Unknown);
 
-        Assert.Equal(2, transfers.Calls.Count);
+        Assert.Equal(4, transfers.Calls.Count);
         Assert.Equal(2, transfers.Calls.Distinct().Count());
+        Assert.Equal(transfers.Calls, transfers.Calls.Reverse());
         Assert.Equal(4 * 1024 * 1024, transfers.LastBudget);
         Assert.Equal(SelectionConfidence.WithThroughput, result.Selection!.Confidence);
         Assert.All(result.Measurements, measurement => Assert.NotNull(measurement.Throughput));
@@ -571,6 +724,50 @@ public sealed class StrategySweepBehaviourTests
         Assert.DoesNotContain(
             result.Selection!.Eliminated,
             rejection => rejection.StrategyId == measured[0] && rejection.Reason.Contains("Hızı", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Only candidates that can still win are worth the data, and the button says how much
+    /// that is at most.
+    /// </summary>
+    [Fact]
+    public async Task OnlyTheBestFewHaveTheirSpeedMeasured()
+    {
+        var engine = new Engine { Strategy = StrategyLibrary.Passthrough };
+        var probe = new Probe(engine, (strategy, _, _) => IsControl(strategy) ? Blocked : Reachable(20));
+        var transfers = new ScriptedThroughput(engine, _ => Transfer(80));
+        var tuner = new StrategyTuner(probe) { Thorough = true, Throughput = transfers };
+
+        await tuner.FindBestAsync(new Writer(engine), IspCatalog.Unknown);
+
+        Assert.Equal(StrategyTuner.DefaultThroughputCandidates, transfers.Calls.Distinct().Count());
+        Assert.Equal(StrategyTuner.DefaultThroughputCostBytes, transfers.Calls.Count * transfers.LastBudget);
+        Assert.Equal(StrategyTuner.DefaultThroughputCostBytes, tuner.EstimatedThroughputBytes);
+    }
+
+    /// <summary>A recipe the filter still slows down loses, however quickly it connects.</summary>
+    [Fact]
+    public async Task ARecipeThatIsLetThroughAndThenThrottledDoesNotWin()
+    {
+        var engine = new Engine { Strategy = StrategyLibrary.Passthrough };
+        string? throttled = null;
+        var probe = new Probe(engine, (strategy, _, _) =>
+        {
+            if (IsControl(strategy))
+            {
+                return Blocked;
+            }
+
+            throttled ??= strategy;
+            return Reachable(strategy == throttled ? 10 : 40);
+        });
+        var transfers = new ScriptedThroughput(engine, strategy => Transfer(strategy == throttled ? 0.2 : 80));
+
+        var result = await new StrategyTuner(probe) { ShortlistSize = 2, Throughput = transfers }
+            .FindBestAsync(new Writer(engine), IspCatalog.Unknown);
+
+        Assert.NotEqual(throttled, result.Winner!.Id);
+        Assert.Contains(result.Selection!.Eliminated, rejection => rejection.StrategyId == throttled && rejection.Reason.Contains("Hızı", StringComparison.Ordinal));
     }
 
     /// <summary>The transfer arm runs after the latency rounds, never during them.</summary>

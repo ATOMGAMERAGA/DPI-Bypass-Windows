@@ -310,7 +310,7 @@ public sealed class TransientSendErrorTests
         Assert.True(engine.NeedsRestart);
         Assert.Equal("QUIC", reportedRole);
 
-        var service = File.ReadAllText(Path.Combine(RepoFiles.CoreProjectDirectory, "ProtectionService.cs"));
+        var service = RepoFiles.ProtectionServiceSource();
         Assert.Contains("if (!engine.NeedsRestart)", service, StringComparison.Ordinal);
     }
 
@@ -710,7 +710,7 @@ public sealed class DnsProxyResilienceTests
 
         Assert.False(proxy.IsHealthy);
 
-        Assert.True(proxy.TryStart(FreePort()));
+        Assert.True(proxy.TryStart(LoopbackPort.Free()));
         Assert.True(proxy.IsHealthy);
 
         await proxy.DisposeAsync();
@@ -828,13 +828,6 @@ public sealed class DnsProxyResilienceTests
         response[2] |= 0x80; // QR
         BinaryPrimitives.WriteUInt16BigEndian(response.AsSpan(6), 1);
         return response;
-    }
-
-    private static int FreePort()
-    {
-        using var probe = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
-        probe.Bind(new IPEndPoint(IPAddress.Loopback, 0));
-        return ((IPEndPoint)probe.LocalEndPoint!).Port;
     }
 
     private sealed class StaticDoh(Func<byte[], byte[]> answer) : HttpMessageHandler

@@ -1,4 +1,5 @@
 using System.Globalization;
+using DpiBypass.Core.Network.SmartQueue;
 
 namespace DpiBypass.Core.Network.Latency;
 
@@ -43,10 +44,10 @@ public enum LatencyHeadlineState
 /// number, and nothing is ever printed as 0 ms to fill a gap.
 /// </para>
 /// </remarks>
-public sealed record LatencyHeadline
+public sealed partial record LatencyHeadline
 {
     /// <summary>What is shown when there is no number: never a zero.</summary>
-    public const string NotMeasured = "—";
+    public const string NotMeasured = "–";
 
     /// <summary>The state word: "Ölçülüyor", "Etkin", and so on.</summary>
     public required string Status { get; init; }
@@ -111,6 +112,14 @@ public sealed record LatencyHeadline
     {
         ArgumentNullException.ThrowIfNull(status);
 
+        // The smart queue is what the switch is for, so the card is about it - except when
+        // an adapter setting could not be put back, which the user has to hear about.
+        if (status.Queue is { State: not SmartQueueState.Off } queue
+            && status.Situation is not LatencySituation.RestoreFailed)
+        {
+            return FromQueue(queue, now);
+        }
+
         var state = StateFor(status);
         var current = status.Idle;
 
@@ -171,7 +180,7 @@ public sealed record LatencyHeadline
 
     private static string StatusWord(LatencyHeadlineState state) => state switch
     {
-        LatencyHeadlineState.Off => "Kapalı",
+        LatencyHeadlineState.Off => "İndirme ya da yükleme sırasında yükselen ping için",
         LatencyHeadlineState.Measuring => "Ölçülüyor",
         LatencyHeadlineState.Applying => "İyileştirme uygulanıyor",
         LatencyHeadlineState.Active => "Etkin",
@@ -190,10 +199,10 @@ public sealed record LatencyHeadline
         LatencyHeadlineState state,
         double? reduction) => state switch
     {
-        LatencyHeadlineState.Off => "Ping optimizasyonu kapalı. Açtığınızda hedefi kendisi seçer ve "
-            + "yalnız ölçerek doğruladığı iyileştirmeleri uygular.",
-        LatencyHeadlineState.Measuring => "Bağlantınız ölçülüyor. Bu sırada uygulamayı kullanmaya "
-            + "devam edebilirsiniz.",
+        LatencyHeadlineState.Off => "Açtığında bir indirme, yükleme ya da güncelleme hattını "
+            + "doldurunca yükselen ping'i bütün bilgisayarda düşürür.",
+        LatencyHeadlineState.Measuring => "Bağlantın ölçülüyor. Bu sırada uygulamayı kullanmaya "
+            + "devam edebilirsin.",
         LatencyHeadlineState.Applying => "Aday ayarlar sırayla deneniyor; yalnız ölçülerek doğrulananlar kalıyor.",
 
         LatencyHeadlineState.Active when reduction is not null =>
@@ -204,9 +213,9 @@ public sealed record LatencyHeadline
 
         // The sentence the reported card should have shown.
         LatencyHeadlineState.Unchanged => status.Remeasure == LatencyRemeasureState.Failed
-            ? "Belirgin bir düşüş doğrulanmadı; mevcut ayarlarınız korundu. Bağlantı şu anda "
+            ? "Belirgin bir düşüş doğrulanmadı; mevcut ayarların korundu. Bağlantı şu anda "
                 + "yeniden ölçülemedi."
-            : "Belirgin bir düşüş doğrulanmadı; mevcut ayarlarınız korundu.",
+            : "Belirgin bir düşüş doğrulanmadı; mevcut ayarların korundu.",
 
         _ => status.Suggestion.Length > 0
             ? status.Suggestion
@@ -217,7 +226,7 @@ public sealed record LatencyHeadline
     {
         if (status.Target.Length == 0)
         {
-            return "Ölçülen hedef: henüz belirlenmedi.";
+            return string.Empty;
         }
 
         var line = $"Ölçülen hedef: {status.Target}";

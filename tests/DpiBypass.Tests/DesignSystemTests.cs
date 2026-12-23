@@ -204,6 +204,117 @@ public sealed class DesignSystemTests
     }
 
     /// <summary>
+    /// Everything that is read can be read, on both palettes.
+    /// </summary>
+    /// <remarks>
+    /// WCAG AA for text: 4.5 to one. The dark palette used to put white on its light blue,
+    /// green and amber fills at 1.8 to 2.8 - including the tick that says protection is on.
+    /// </remarks>
+    [Theory]
+    [InlineData("AppOnAccentTextBrush", "AppAccentBrush")]
+    [InlineData("AppOnAccentTextBrush", "AppAccentHoverBrush")]
+    [InlineData("AppOnAccentTextBrush", "AppAccentPressedBrush")]
+    [InlineData("AppOnAccentTextBrush", "AppSuccessBrush")]
+    [InlineData("AppOnAccentTextBrush", "AppWarningBrush")]
+    [InlineData("AppOnAccentTextBrush", "AppDangerBrush")]
+    [InlineData("AppTextPrimaryBrush", "AppCardBackgroundBrush")]
+    [InlineData("AppTextSecondaryBrush", "AppCardBackgroundBrush")]
+    [InlineData("AppTextSecondaryBrush", "AppSubtleBackgroundBrush")]
+    [InlineData("AppTextTertiaryBrush", "AppCardBackgroundBrush")]
+    [InlineData("AppTextTertiaryBrush", "AppSubtleBackgroundBrush")]
+    [InlineData("AppAccentBrush", "AppAccentSoftBrush")]
+    [InlineData("AppAccentBrush", "AppCardBackgroundBrush")]
+    [InlineData("AppSuccessBrush", "AppHeroBackgroundBrush")]
+    [InlineData("AppWarningBrush", "AppHeroBackgroundBrush")]
+    [InlineData("AppDangerBrush", "AppHeroBackgroundBrush")]
+    [InlineData("AppWarningBrush", "AppWarningSoftBrush")]
+    public void TextIsReadableOnEveryFillItSitsOn(string text, string fill)
+    {
+        foreach (var palette in new[] { LightXaml, DarkXaml })
+        {
+            var colours = Colours(palette);
+            var ratio = Contrast(colours[text], colours[fill]);
+            Assert.True(ratio >= 4.5, $"{Path.GetFileName(palette)}: {text} on {fill} is {ratio:0.00} to one.");
+        }
+    }
+
+    /// <summary>
+    /// And over Mica, which the cards let through and the page's own text lies on directly.
+    /// </summary>
+    /// <remarks>
+    /// Windows holds Mica at one brightness, #202020 and #F3F3F3, and gives it the
+    /// wallpaper's hue. The other colours here are that with as strong a hue as it gets.
+    /// </remarks>
+    [Theory]
+    [InlineData("Dark", 0x202020)]
+    [InlineData("Dark", 0x2E1C20)]
+    [InlineData("Dark", 0x1A2622)]
+    [InlineData("Dark", 0x1C1F33)]
+    [InlineData("Light", 0xF3F3F3)]
+    [InlineData("Light", 0xFAEDF0)]
+    [InlineData("Light", 0xEAF5F1)]
+    [InlineData("Light", 0xECEFFA)]
+    public void TextIsReadableOverMica(string theme, int mica)
+    {
+        var palette = theme == "Dark" ? DarkXaml : LightXaml;
+        var colours = Colours(palette);
+        var opacity = double.Parse(
+            XDocument.Load(palette).Descendants().Single(element => (string?)element.Attribute(X + "Key") == "AppMaterialSurfaceOpacity").Value,
+            System.Globalization.CultureInfo.InvariantCulture);
+        Assert.InRange(opacity, 0.4, 0.8);
+
+        var material = $"#{mica:X6}";
+        var card = Over(colours["AppCardBackgroundBrush"], material);
+        var fills = new Dictionary<string, string>
+        {
+            ["the window"] = material,
+            ["a card"] = card,
+            ["the first card"] = Over(colours["AppHeroBackgroundBrush"], material),
+            ["a tile on a card"] = Over(colours["AppSubtleBackgroundBrush"], card),
+            ["a tile on the window"] = Over(colours["AppSubtleBackgroundBrush"], material),
+            ["a read-out on a card"] = Over(colours["AppCodeBackgroundBrush"], card),
+        };
+
+        foreach (var text in new[]
+        {
+            "AppTextPrimaryBrush", "AppTextSecondaryBrush", "AppTextTertiaryBrush",
+            "AppAccentBrush", "AppSuccessBrush", "AppWarningBrush", "AppDangerBrush",
+        })
+        {
+            foreach (var (name, fill) in fills)
+            {
+                var ratio = Contrast(colours[text], fill);
+                Assert.True(ratio >= 4.5, $"{theme}: {text} on {name} over {material} is {ratio:0.00} to one.");
+            }
+        }
+
+        string Over(string surface, string below)
+        {
+            var (top, bottom) = (Convert.FromHexString(surface.AsSpan(1)), Convert.FromHexString(below.AsSpan(1)));
+            return "#" + Convert.ToHexString([.. top.Zip(bottom, (a, b) => (byte)Math.Round((a * opacity) + (b * (1 - opacity))))]);
+        }
+    }
+
+    private static Dictionary<string, string> Colours(string palette) => XDocument.Load(palette).Descendants()
+        .Where(element => element.Name.LocalName == "SolidColorBrush")
+        .ToDictionary(element => element.Attribute(X + "Key")!.Value, element => element.Attribute("Color")!.Value);
+
+    private static double Contrast(string first, string second)
+    {
+        var (a, b) = (Luminance(first), Luminance(second));
+        return (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
+
+        static double Luminance(string colour)
+        {
+            var channels = Convert.FromHexString(colour.AsSpan(1))
+                .Select(value => value / 255d)
+                .Select(value => value <= 0.03928 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4))
+                .ToArray();
+            return (0.2126 * channels[0]) + (0.7152 * channels[1]) + (0.0722 * channels[2]);
+        }
+    }
+
+    /// <summary>
     /// The motion durations stay inside the bands this app was timed to.
     /// </summary>
     /// <remarks>

@@ -192,6 +192,18 @@ public sealed class WinDivertHandle : IDisposable
         }
     }
 
+    /// <summary>Stops taking packets while those already taken can still be sent.</summary>
+    public void ShutdownReceive()
+    {
+        _shutdown = true;
+
+        var handle = Current;
+        if (handle != nint.Zero)
+        {
+            WinDivertNative.Shutdown(handle, WinDivertShutdown.Recv);
+        }
+    }
+
     public void Dispose()
     {
         _shutdown = true;

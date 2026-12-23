@@ -7,7 +7,9 @@ olarak kullanılmamıştır.
 
 Erişim tarihi: **30 Ağustos 2026**; V2 kaynakları **31 Ağustos 2026**, rota ve
 Wi-Fi kaynakları **6 Eylül 2026** tarihinde yeniden açılıp doğrulandı. Sürümler değiştiğinde bu belge de güncellenmelidir;
-kod, burada yazılmayan hiçbir ayarı değiştirmez.
+kod, burada yazılmayan hiçbir ayarı değiştirmez. **R28–R31 bu tarihlerde açılıp
+doğrulanmadı**: eklendikleri ortamın ağı bu sitelere izin vermiyordu. 4.5'teki
+kararın dayanağı onlar değil, oradaki ölçümlerdir.
 
 V2'de değişen kararlar `LATENCY-AUDIT-V2.md` içinde bulgu bazında işaretlidir.
 
@@ -44,6 +46,10 @@ V2'de değişen kararlar `LATENCY-AUDIT-V2.md` içinde bulgu bazında işaretlid
 | R25 | <https://learn.microsoft.com/windows/win32/api/wlanapi/nf-wlanapi-wlansetinterface> | Native Wi-Fi arayüz ayarı yazma ve yetki kuralları |
 | R26 | <https://learn.microsoft.com/windows/win32/api/wlanapi/ne-wlanapi-wlan_intf_opcode> | `wlan_intf_opcode_media_streaming_mode` sorgusu |
 | R27 | <https://learn.microsoft.com/windows/win32/api/powrprof/nf-powrprof-powerreadacvalueindex> | Etkin planın AC kablosuz güç değeri |
+| R28 | <https://www.rfc-editor.org/rfc/rfc8289> | CoDel |
+| R29 | <https://www.rfc-editor.org/rfc/rfc8290> | FQ-CoDel: adil kuyruk ve seyrek akış önceliği |
+| R30 | <https://www.bufferbloat.net/projects/bloat/wiki/Introduction/> | Bufferbloat: kuyruğun nerede oluştuğu |
+| R31 | <https://man7.org/linux/man-pages/man8/tc-cake.8.html> | CAKE: `ingress` kipi, gelen yönün biçimlendirilmesi |
 
 ---
 
@@ -399,13 +405,72 @@ Kapasiteyi kullanıcı biliyorsa elle girebilir (`ManualUplinkMbps`,
 "bufferbloat yok" değildir. Otomatik yük sağlayıcısı **hiç eklenmediği** için
 metered/mobil bağlantılarda kapatılacak bir otomatik trafik de yoktur.
 
-### 4.5 WinDivert tabanlı shaper — **eklenmedi**
+### 4.5 WinDivert tabanlı akıllı kuyruk — **eklendi (R28–R31)**
 
-Windows QoS'un yetersiz kaldığı kanıtlanmadan kullanıcı alanında yeni bir paket
-zamanlayıcı eklenmemiştir. Görev tanımındaki ship kriterleri (per-flow adalet,
-ACK koruması, crash'te trafiğin kesilmemesi, ölçülmüş kazanç) gerçek Windows
-entegrasyon testi olmadan karşılanamaz. V2'de bu karar değişmedi: QoS'un
-yetersizliği hâlâ ölçülmemiştir, dolayısıyla shaper'ın gerekçesi de yoktur.
+Önceki sürümlerde bu eklenmemişti; gerekçe, gerçek Windows'ta sınanmadan böyle
+bir paket yolunun gönderilemeyeceğiydi. Karar şu nedenlerle değişti:
+
+- NIC adaylarının (3. bölüm) gerçek kazancı 1-2 ms'dir. Kullanıcının hissettiği
+  gecikme 100-300 ms'lik kuyruktur ve özellik ona varsayılan olarak hiç
+  dokunmuyordu.
+- QoS (4.1) yalnız gönderimi, yalnız tek uygulamayı ve yalnız yeni bağlantıları
+  sınırlar; indirme yönünde hiçbir şey yapamaz.
+- O günkü ship kriterleri artık sınanıyor: akış başına adalet ve hız kaybı
+  `native/engine/tests/line.rs` benzetiminde, kapanışta paket kaybı olmaması ve
+  hata hâlinde yoldan çekilme `tests/smart.rs`'te, ölçülmüş kazanç ise her
+  derlemede **gerçek Windows + gerçek sürücü + gerçek aktarım** ile
+  `SmartQueueDriverTests`'te.
+
+**Nasıl çalışır.** `shaper.rs`: yön başına DRR++ adil kuyruk ve akış başına CoDel
+(R28, R29), hattın hızının altında tutulan bir saat. Gelen yönde düşürülen paket
+de saatten düşer, çünkü hattı zaten kullanmıştır. `pace.rs`: hız bilinmez, RTT ile
+bulunur. Sakin hattaki RTT'nin 15 ms üstü "kuyruk var" sayılır; yön, birikenin
+boşalması için kısa süre %60'a, sonra taşıdığı hızın %95'ine alınır (yetmezse
+%75'ine). 7 ms altı kalındıkça hız geri açılır; hattın sınırı aynı yerde bulundukça
+sınır daha seyrek (2 sn'den 30 sn'ye) yoklanır, çünkü her yoklama hem hız hem ping
+harcar. `smart.rs`: sürücüden toplu
+alma ve sırası gelince gönderme.
+
+**İndirme yönü.** Kuyruk karşı tarafta, operatörün cihazındadır; buna rağmen
+yerelde yönetilebilir. TCP ve QUIC gönderenleri kayıp gördükçe yavaşlar, bu
+yüzden gelen akışı hattın hızının biraz altında tutmak operatördeki kuyruğu
+boşaltır (R31, `ingress` kipi). Bunun bedeli birkaç yüzde hızdır. Karşı taraf
+hiç yavaşlamıyorsa (saldırı, başka cihaz) işe yaramaz ve kuyruk bırakılır.
+
+**Ölçüm aracının kendisi.** 1.1.1.1, 8.8.8.8 ve 9.9.9.9'dan en yakın olanına ICMP;
+ICMP yanıtsızsa aynı adreslere 17 baytlık bir DNS sorgusu. Hat boşken dakikada
+bir, doluyken saniyede beş.
+
+**Gerçek Windows'ta ölçüm.** GitHub'ın Windows makinesinde, gerçek sürücü ve
+Cloudflare'e gerçek aktarımlarla; makinenin hattı çok hızlı olduğu için önüne
+20/5 Mbit/s hızında, tek uzun kuyruklu bir modem taklidi konarak. Önceki ayar kuyruğu
+hattın %92'sinde tutuyor ve hep aynı sıklıkta yokluyordu:
+
+| Aktarım | Koşu | Sakin | Doluyken, kuyruksuz | Doluyken, akıllı kuyrukla | En kötü yirmide bir | Korunan hız |
+| --- | --- | --- | --- | --- | --- | --- |
+| 6 yükleme, önceki ayar | 2 | 6-9 ms | 372-376 ms | 6-9 ms | 400-405 → 24-32 ms | %98 |
+| 6 yükleme, bugünkü | 8 | 2-28 ms | 368-399 ms | 2-24 ms | 391-418 → 15-61 ms | %94-98 |
+| 6 indirme, önceki ayar | 2 | 6-9 ms | 52-59 ms | 6-9 ms | 56-62 → 26-27 ms | %89 |
+| 6 indirme, bugünkü | 8 | 2-15 ms | 47-70 ms | 2-17 ms | 50-73 → 17-34 ms | %89-95, ortanca %91 |
+
+Benzetimdeki kazanç gerçek aktarımlarda ancak bir kısmıyla görülür.
+
+Ölçüm kuyruk devreye girdikten birkaç saniye sonra başlar; ilk saniyelerdeki
+yükselme bu rakamlarda yoktur. Gerçek bir operatör hattında ölçülmedi.
+
+**Benzetim** (`cargo test --release --test line -- --nocapture`; CUBIC gibi davranan
+aktarımlar, bir satırda BBR gibi davrananlar, ve tek uzun kuyruklu bir modem; gerçek bir hat değildir):
+
+| Hat | Eklenen gecikme (median) | En kötü yirmide bir | Kullanılan hız |
+| --- | --- | --- | --- |
+| 8 Mbit/s, 1 indirme | 284 → 0 ms | 298 → 14 ms | %98 → %96 |
+| 16 Mbit/s, 4 indirme | 236 → 0 ms | 248 → 2 ms | %99 → %97 |
+| 50 Mbit/s, 8 indirme | 194 → 0 ms | 199 → 0 ms | %100 → %98 |
+| 100 Mbit/s, 4 indirme | 142 → 0 ms | 149 → 8 ms | %100 → %98 |
+| 1 Mbit/s, 2 yükleme | 541 → 0 ms | 568 → 0 ms | %82 → %80 |
+| 20 Mbit/s, 6 indirme, BBR ile gönderen sunucular | 249 → 1 ms | 250 → 13 ms | %99 → %90 |
+| 20-40 Mbit/s arasında değişen mobil hat | 272 → 0 ms | 299 → 18 ms | %99 → %87 |
+| Başka bir cihaz dolduruyor | 199 → 199 ms | — | bırakılır |
 
 ### 4.6 WinDivert FLOW katmanı — **yalnız pasif keşif için eklendi (R22)**
 
@@ -477,6 +542,6 @@ Aşağıdakiler bu yazılımla **düşürülemez** ve arayüz bunu böyle söyle
 - Sunucuya olan coğrafi mesafenin ışık hızı payı.
 - ISP omurgasındaki ve peering noktalarındaki rota gecikmesi.
 - Uzak sunucunun kendi tick/işleme gecikmesi.
-- Karşı tarafın (indirme yönü) doldurduğu operatör kuyruğu — yerel bir hız
-  sınırı oraya zamanında ulaşmaz.
+- Aynı hattı kullanan **başka cihazların** doldurduğu kuyruk — bu bilgisayar
+  yalnız kendi trafiğini yavaşlatabilir (bkz. 4.5).
 - Oyunun kendi ağ modeli, interpolasyon ve tick rate'i.

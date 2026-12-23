@@ -67,14 +67,17 @@ public sealed class ThemeManager : IDisposable
             // own Fluent dictionaries into this same collection, and a positional swap
             // would overwrite one of those instead of the palette.
             var index = _palette is null ? -1 : merged.IndexOf(_palette);
-            if (index >= 0)
+            Motion.Paused(() =>
             {
-                merged[index] = replacement;
-            }
-            else
-            {
-                merged.Add(replacement);
-            }
+                if (index >= 0)
+                {
+                    merged[index] = replacement;
+                }
+                else
+                {
+                    merged.Add(replacement);
+                }
+            });
 
             _palette = replacement;
         }

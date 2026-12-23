@@ -1,5 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:system="clr-namespace:System;assembly=mscorlib">
 
     <!-- Own palette rather than the theme's internal keys, so the app looks the same
          on every Windows build and nothing depends on private resource names.
@@ -18,15 +19,19 @@
     <SolidColorBrush x:Key="AppCodeBackgroundBrush" Color="#F0F1F5" />
     <SolidColorBrush x:Key="AppDividerBrush" Color="#E4E6EC" />
 
+    <!-- How solid the four surfaces above stay while Windows draws a material behind
+         the window. See Infrastructure/MaterialSurfaces.cs. -->
+    <system:Double x:Key="AppMaterialSurfaceOpacity">0.7</system:Double>
+
     <!-- Text -->
     <SolidColorBrush x:Key="AppTextPrimaryBrush" Color="#111C2E" />
     <SolidColorBrush x:Key="AppTextSecondaryBrush" Color="#5A6273" />
-    <SolidColorBrush x:Key="AppTextTertiaryBrush" Color="#6C7383" />
+    <SolidColorBrush x:Key="AppTextTertiaryBrush" Color="#5F6777" />
 
     <!-- Accent -->
-    <SolidColorBrush x:Key="AppAccentBrush" Color="#2F7EF0" />
-    <SolidColorBrush x:Key="AppAccentHoverBrush" Color="#4A8CF2" />
-    <SolidColorBrush x:Key="AppAccentPressedBrush" Color="#2768C8" />
+    <SolidColorBrush x:Key="AppAccentBrush" Color="#1D66D2" />
+    <SolidColorBrush x:Key="AppAccentHoverBrush" Color="#1A5CBD" />
+    <SolidColorBrush x:Key="AppAccentPressedBrush" Color="#1650A5" />
     <SolidColorBrush x:Key="AppAccentSoftBrush" Color="#E4EEFE" />
     <!--
       The greeting's background light, as colours rather than brushes: a
@@ -35,19 +40,22 @@
       material is showing rather than over an assumed background.
       On white, the accent at a fifth of its opacity is enough to read as light rather than as a shape.
     -->
-    <Color x:Key="AppAccentGlowColor">#332F7EF0</Color>
-    <Color x:Key="AppAccentGlowFadeColor">#002F7EF0</Color>
+    <Color x:Key="AppAccentGlowColor">#331D66D2</Color>
+    <Color x:Key="AppAccentGlowFadeColor">#001D66D2</Color>
 
-    <SolidColorBrush x:Key="AppFocusStrokeBrush" Color="#2F7EF0" />
+    <SolidColorBrush x:Key="AppFocusStrokeBrush" Color="#1D66D2" />
 
     <!-- Status -->
-    <SolidColorBrush x:Key="AppSuccessBrush" Color="#12894A" />
+    <SolidColorBrush x:Key="AppSuccessBrush" Color="#0F7A41" />
     <SolidColorBrush x:Key="AppSuccessSoftBrush" Color="#E2F4E8" />
-    <SolidColorBrush x:Key="AppWarningBrush" Color="#B4690E" />
+    <SolidColorBrush x:Key="AppWarningBrush" Color="#9C5A0A" />
     <SolidColorBrush x:Key="AppWarningSoftBrush" Color="#FBF0DC" />
     <SolidColorBrush x:Key="AppDangerBrush" Color="#C0392E" />
     <SolidColorBrush x:Key="AppDangerSoftBrush" Color="#FBE9E7" />
     <SolidColorBrush x:Key="AppNeutralBrush" Color="#9AA1AF" />
+
+    <!-- Over the app while a question waits for an answer. -->
+    <SolidColorBrush x:Key="AppScrimBrush" Color="#66111C2E" />
 
     <!-- Controls -->
     <SolidColorBrush x:Key="AppToggleOffBrush" Color="#D4D7DE" />

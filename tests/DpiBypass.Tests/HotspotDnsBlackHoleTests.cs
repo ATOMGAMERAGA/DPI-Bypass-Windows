@@ -233,7 +233,7 @@ public sealed class HotspotDnsBlackHoleTests
     [Fact]
     public void TheServiceRewritesItsResolversWhenTheRuleChangesTheIpv6State()
     {
-        var service = File.ReadAllText(RepoFiles.Find("src", "DpiBypass.Core", "ProtectionService.cs"));
+        var service = RepoFiles.ProtectionServiceSource();
 
         // One definition of "IPv6 is being dropped", used by the proxy's AAAA suppression,
         // by the resolver choice and by the card.
@@ -257,7 +257,7 @@ public sealed class HotspotDnsBlackHoleTests
     [Fact]
     public void BothSidesOfTheRuleRefreshTheResolvers()
     {
-        var service = File.ReadAllText(RepoFiles.Find("src", "DpiBypass.Core", "ProtectionService.cs"));
+        var service = RepoFiles.ProtectionServiceSource();
         var apply = service.IndexOf("private void ApplyVodafoneMode()", StringComparison.Ordinal);
 
         Assert.True(apply >= 0, "ApplyVodafoneMode is where the rule goes up and down");

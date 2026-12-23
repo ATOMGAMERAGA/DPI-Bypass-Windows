@@ -17,6 +17,7 @@ namespace DpiBypass.Tests;
 /// Loads a kernel driver and needs administrator rights, so it runs only where
 /// DPIBYPASS_DRIVER_TESTS says it may - the release pipeline, on a throwaway machine.
 /// </remarks>
+[Collection("driver")]
 public sealed class HotspotDriverTests(ITestOutputHelper output)
 {
     /// <summary>Fewer than the witness can queue, so that every one of them can be asked for.</summary>

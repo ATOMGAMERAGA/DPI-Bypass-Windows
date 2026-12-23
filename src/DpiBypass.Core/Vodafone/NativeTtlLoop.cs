@@ -34,7 +34,7 @@ internal sealed unsafe class NativeTtlLoop
 {
     internal const string FileName = "DpiBypass.Native.dll";
 
-    private const uint Abi = 1;
+    private const uint Abi = 2;
 
     /// <summary>Slots of the counter block, which mirrors <c>Counters</c> in ttl.rs.</summary>
     internal const int Rewritten = 0, IPv6Dropped = 1, IPv6Forwarded = 2, ChecksumFailures = 3, Batches = 4, Stop = 5;
@@ -42,6 +42,7 @@ internal sealed unsafe class NativeTtlLoop
     internal const int CounterSlots = 6;
 
     private readonly delegate* unmanaged<Driver*, nint, Rule*, long*, delegate* unmanaged<nint, uint, void>, nint, int> _run;
+    private readonly nint _queue;
     private readonly Driver _driver;
 
     /// <summary>The WinDivert entry points the loop calls. Handed over so a test can stand in for them.</summary>
@@ -52,6 +53,7 @@ internal sealed unsafe class NativeTtlLoop
         public nint Send;
         public nint Checksums;
         public nint LastError;
+        public nint Shutdown;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -67,8 +69,12 @@ internal sealed unsafe class NativeTtlLoop
     {
         _run = (delegate* unmanaged<Driver*, nint, Rule*, long*, delegate* unmanaged<nint, uint, void>, nint, int>)
             NativeLibrary.GetExport(library, "dpb_ttl_run");
+        _queue = NativeLibrary.GetExport(library, "dpb_queue_run");
         _driver = driver;
     }
+
+    /// <summary>The same library's smart queue, for <c>DriverLineShaper</c>.</summary>
+    internal (nint Entry, Driver Driver) SmartQueue => (_queue, _driver);
 
     private static readonly Lazy<(NativeTtlLoop? Loop, string? Problem)> Installed = new(LoadInstalled);
 
@@ -93,6 +99,7 @@ internal sealed unsafe class NativeTtlLoop
                 Send = NativeLibrary.GetExport(driver, "WinDivertSendEx"),
                 Checksums = NativeLibrary.GetExport(driver, "WinDivertHelperCalcChecksums"),
                 LastError = NativeLibrary.GetExport(kernel, "GetLastError"),
+                Shutdown = NativeLibrary.GetExport(driver, "WinDivertShutdown"),
             }), null);
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)

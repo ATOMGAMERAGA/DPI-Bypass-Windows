@@ -35,12 +35,12 @@ public enum ProbeOutcome
 /// <param name="Connect">
 /// The TCP connect: one round trip plus the server's accept, and the nearest thing this
 /// instrument has to a round trip time. It is not a game's ping and nothing may present
-/// it as one, but it is the part of the cost a bypass recipe actually moves.
+/// it as one, and no bypass recipe changes it: they all act on what is sent after it.
 /// </param>
 /// <param name="Handshake">
 /// The TLS handshake after the connect: several more round trips and the certificate
-/// work. Kept apart from <paramref name="Connect"/> precisely so a comparison of recipes
-/// cannot quietly become a comparison of crypto.
+/// work. It starts with the packet a recipe rewrites, so this is where one recipe costs
+/// more than another.
 /// </param>
 public sealed record ProbeResult(
     ProbeOutcome Outcome,
@@ -71,6 +71,17 @@ public sealed record ProbeResult(
 public interface IConnectivityProbe
 {
     Task<ProbeResult> ProbeAsync(string host, bool fetchHttp = false, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// One attempt that says how it went, for comparing recipes: a handshake the filter
+    /// stopped is not tried again on the site's other address, because that would hide it.
+    /// </summary>
+    Task<ProbeResult> ProbeOnceAsync(
+        string host,
+        bool fetchHttp,
+        TimeSpan timeout,
+        CancellationToken cancellationToken = default)
+        => ProbeAsync(host, fetchHttp, cancellationToken);
 }
 
 /// <summary>
@@ -105,6 +116,13 @@ public sealed class ConnectivityTester : IConnectivityProbe
         CancellationToken cancellationToken = default)
         => ProbeAsync(host, fetchHttp, onLocalPort: null, cancellationToken);
 
+    public Task<ProbeResult> ProbeOnceAsync(
+        string host,
+        bool fetchHttp,
+        TimeSpan timeout,
+        CancellationToken cancellationToken = default)
+        => ProbeAsync(host, fetchHttp, onLocalPort: null, timeout, once: true, cancellationToken);
+
     /// <summary>
     /// Probes a host and reports the local port of each connection as it is opened.
     /// </summary>
@@ -115,11 +133,20 @@ public sealed class ConnectivityTester : IConnectivityProbe
     /// connection to the site that goes out unprotected - and a callback that arrived
     /// after the ClientHello would be useless for that.
     /// </param>
-    public async Task<ProbeResult> ProbeAsync(
+    public Task<ProbeResult> ProbeAsync(
         string host,
         bool fetchHttp,
         Action<int>? onLocalPort,
         CancellationToken cancellationToken = default)
+        => ProbeAsync(host, fetchHttp, onLocalPort, _timeout, once: false, cancellationToken);
+
+    private async Task<ProbeResult> ProbeAsync(
+        string host,
+        bool fetchHttp,
+        Action<int>? onLocalPort,
+        TimeSpan timeout,
+        bool once,
+        CancellationToken cancellationToken)
     {
         var stopwatch = Stopwatch.StartNew();
 
@@ -143,10 +170,12 @@ public sealed class ConnectivityTester : IConnectivityProbe
         ProbeResult? last = null;
         foreach (var address in addresses.Take(2))
         {
-            last = await ProbeAddressAsync(host, address, fetchHttp, onLocalPort, cancellationToken).ConfigureAwait(false);
+            last = await ProbeAddressAsync(host, address, fetchHttp, onLocalPort, timeout, cancellationToken).ConfigureAwait(false);
             last = last with { Dns = dns };
 
-            if (last.Success)
+            // An address nobody answers at says nothing about the recipe, so the next one
+            // is still tried then.
+            if (last.Success || (once && last.LooksBlocked))
             {
                 return last;
             }
@@ -160,11 +189,12 @@ public sealed class ConnectivityTester : IConnectivityProbe
         IPAddress address,
         bool fetchHttp,
         Action<int>? onLocalPort,
+        TimeSpan timeout,
         CancellationToken cancellationToken)
     {
         var stopwatch = Stopwatch.StartNew();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        linked.CancelAfter(_timeout);
+        linked.CancelAfter(timeout);
 
         using var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp)
         {

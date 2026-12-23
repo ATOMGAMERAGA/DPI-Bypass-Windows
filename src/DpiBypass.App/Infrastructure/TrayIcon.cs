@@ -64,6 +64,7 @@ public sealed class TrayIcon : IDisposable
         };
 
         _icon.DoubleClick += (_, _) => OpenRequested?.Invoke();
+        _icon.BalloonTipClicked += (_, _) => OpenRequested?.Invoke();
     }
 
     public event Action? OpenRequested;

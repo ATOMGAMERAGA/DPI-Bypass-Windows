@@ -118,7 +118,7 @@ public sealed class BackgroundFootprintTests
     [Fact]
     public void EveryLatencyRunHandsBackWhatItWasHoldingOnlyForItself()
     {
-        var service = File.ReadAllText(RepoFiles.Find("src", "DpiBypass.Core", "ProtectionService.cs"));
+        var service = RepoFiles.ProtectionServiceSource();
 
         Assert.Contains("ReleaseIdleLatencyResources()", service, StringComparison.Ordinal);
         Assert.Contains("_valorantLatency?.ReleaseIdleResources()", service, StringComparison.Ordinal);

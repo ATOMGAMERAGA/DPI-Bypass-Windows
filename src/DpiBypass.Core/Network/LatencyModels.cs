@@ -482,7 +482,7 @@ public sealed record LatencyPathAnalysis
                 DownloadQueueingMs = downloadQueueing,
                 LocallyImprovable = false,
                 TrafficGuardApplicable = uploadQueueing >= QueueingThresholdMs,
-                Summary = $"Kendi trafiğiniz aktifken gecikme {queue:F0} ms artıyor (kuyruklanma). "
+                Summary = $"Kendi trafiğin aktifken gecikme {queue:F0} ms artıyor (kuyruklanma). "
                     + "Bu, yükleme/gönderim hızını sınırlamakla düzelir; NIC ayarıyla düzelmez.",
             };
         }

@@ -75,7 +75,7 @@ public static class AutomaticLatencyTarget
     public static AutomaticLatencyTargetChoice Reference(string reason) => new()
     {
         Spec = LatencyTargetSpec.Reference,
-        Summary = $"Ölçülen hedef: genel internet referansı ({reason}). Bu, oyun sunucunuzun pingi değildir.",
+        Summary = $"Ölçülen hedef: genel internet referansı ({reason}). Bu, oyun sunucunun pingi değildir.",
         IsApplicationSession = false,
     };
 

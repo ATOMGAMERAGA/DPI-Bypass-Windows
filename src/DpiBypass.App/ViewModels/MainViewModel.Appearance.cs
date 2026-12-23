@@ -29,12 +29,10 @@ public sealed partial class MainViewModel
 
     public ObservableCollection<AppearanceOption> AppearanceOptions { get; } =
     [
-        new(AppearanceMode.System, "Sistem",
-            "Windows'un önerdiği görünüm. Desteklenen sürümlerde Mica, diğerlerinde düz yüzey."),
-        new(AppearanceMode.Mica, "Mica",
-            "Pencere, masaüstü duvar kâğıdının renginden beslenen opak bir malzemeyle çizilir. Arkadaki pencereler görünmez."),
+        new(AppearanceMode.Mica, "Mica (önerilen)",
+            "Pencere rengini masaüstü duvar kâğıdından alır. Windows 11 ister; eski sürümlerde düz görünür."),
         new(AppearanceMode.Acrylic, "Acrylic cam",
-            "Gerçek saydamlık: arkadaki pencereler bulanık biçimde görünür. Büyük yüzeyde Microsoft'un varsayılan önerisi değildir ve daha çok kaynak kullanır."),
+            "Arkadaki pencereler bulanık görünür. Biraz daha çok kaynak kullanır."),
         new(AppearanceMode.Plain, "Düz",
             "Tek renk yüzey. Her makinede aynı görünür ve en az kaynağı kullanır."),
     ];
@@ -112,6 +110,7 @@ public sealed partial class MainViewModel
             _service.Settings.ReduceMotion = value;
             _service.SaveSettings();
             Raise();
+            Raise(nameof(MotionEnabled));
             MotionPreferenceChanged?.Invoke(value);
         }
     }
@@ -137,6 +136,19 @@ public sealed partial class MainViewModel
         // are not getting. A machine that simply has no backdrop to give, on the system
         // setting, is working exactly as intended and says so in plain text.
         AppearanceStatusSeverity = outcome.Downgraded ? "warn" : string.Empty;
+    }
+
+    /// <summary>
+    /// Goes flat for good, because the user cannot see the window. Only they can undo it, by
+    /// picking a material again.
+    /// </summary>
+    public void GiveUpBackdrop()
+    {
+        _selectedAppearance = AppearanceOptions.First(option => option.Mode == AppearanceMode.Plain);
+        Raise(nameof(SelectedAppearance));
+        _service.Settings.Appearance = AppearanceMode.Plain;
+        _service.Settings.DisableWindowBackdrop = true;
+        _service.SaveSettings();
     }
 
     private void InitialiseAppearance()

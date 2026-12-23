@@ -40,6 +40,9 @@
          badge height; at these type sizes that is about 9 DIP, so 8 let the first letter
          sit on the curve. -->
     <Thickness x:Key="Pad.Badge">10,2</Thickness>
+    <Thickness x:Key="Pad.Row">10,8</Thickness>
+    <Thickness x:Key="Pad.SettingRow">0,12</Thickness>
+    <Thickness x:Key="Border.RowDivider">0,1,0,0</Thickness>
     <Thickness x:Key="Pad.Page">18,14,20,14</Thickness>
     <Thickness x:Key="Pad.TopBar">20,12</Thickness>
 
@@ -103,15 +106,22 @@
     <sys:Double x:Key="IconSize.Body">20</sys:Double>
     <sys:Double x:Key="IconSize.Large">24</sys:Double>
     <sys:Double x:Key="IconSize.Hero">32</sys:Double>
+    <sys:Double x:Key="IconSize.Connect">44</sys:Double>
 
     <!-- ======== Typography ========
          The ramp this app actually uses. It is denser than the Windows 11 ramp on
          purpose: this is a settings-shaped utility window with a lot of explanatory
          text per card, and the wider ramp overflowed the cards at 200% text scaling.
-         Segoe UI Variable first, Segoe UI behind it for Windows 10. -->
+         The app brings its own font, Inter, so that it looks the same on Windows 10 and
+         11; Windows' own is behind it for whatever Inter has no letters for. -->
 
-    <FontFamily x:Key="Type.Family">Segoe UI Variable Text, Segoe UI Variable, Segoe UI</FontFamily>
-    <FontFamily x:Key="Type.FamilyDisplay">Segoe UI Variable Display, Segoe UI Variable, Segoe UI</FontFamily>
+    <FontFamily x:Key="Type.Family">/DpiBypass;component/Assets/Fonts/#Inter, Segoe UI Variable Text, Segoe UI</FontFamily>
+
+    <!-- What Windows' own controls ask for: tooltips, menus, drop-down lists. -->
+    <FontFamily x:Key="{x:Static SystemFonts.MessageFontFamilyKey}">/DpiBypass;component/Assets/Fonts/#Inter, Segoe UI Variable Text, Segoe UI</FontFamily>
+    <FontFamily x:Key="{x:Static SystemFonts.MenuFontFamilyKey}">/DpiBypass;component/Assets/Fonts/#Inter, Segoe UI Variable Text, Segoe UI</FontFamily>
+    <FontFamily x:Key="{x:Static SystemFonts.StatusFontFamilyKey}">/DpiBypass;component/Assets/Fonts/#Inter, Segoe UI Variable Text, Segoe UI</FontFamily>
+
     <FontFamily x:Key="Type.FamilyMono">Cascadia Mono, Consolas, Courier New</FontFamily>
 
     <sys:Double x:Key="Type.Hint">11.5</sys:Double>
@@ -120,7 +130,8 @@
     <sys:Double x:Key="Type.Body">13</sys:Double>
     <sys:Double x:Key="Type.BodyLarge">15</sys:Double>
     <sys:Double x:Key="Type.Subtitle">19</sys:Double>
-    <sys:Double x:Key="Type.Title">21</sys:Double>
+    <sys:Double x:Key="Type.Title">23</sys:Double>
+    <sys:Double x:Key="Type.Headline">26</sys:Double>
     <sys:Double x:Key="Type.Display">30</sys:Double>
     <sys:Double x:Key="Type.DisplayLarge">40</sys:Double>
 
@@ -141,6 +152,12 @@
     <Duration x:Key="Motion.ContentSlow">0:0:0.24</Duration>
     <Duration x:Key="Motion.State">0:0:0.3</Duration>
     <Duration x:Key="Motion.StateSlow">0:0:0.35</Duration>
+
+    <Duration x:Key="Motion.Entrance">0:0:0.26</Duration>
+    <Duration x:Key="Motion.Travel">0:0:0.32</Duration>
+    <Duration x:Key="Motion.Draw">0:0:0.5</Duration>
+    <Duration x:Key="Motion.Wave">0:0:0.7</Duration>
+    <Duration x:Key="Motion.Glow">0:0:1.1</Duration>
 
     <!-- One full turn of the progress ring. Long enough not to read as frantic on a
          connection that takes a couple of seconds. -->

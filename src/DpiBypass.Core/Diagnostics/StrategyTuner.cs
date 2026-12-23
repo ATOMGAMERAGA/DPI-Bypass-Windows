@@ -68,9 +68,9 @@ public sealed record TuningResult(
 /// <para>
 /// The sweep runs in two stages because the two questions are different and cost
 /// different amounts. Screening asks "does this get through at all", once per candidate,
-/// against one required host - it is cheap and it is what turns a library of a dozen
-/// recipes into a shortlist of three or four. Measurement then asks "how well", and only
-/// of the shortlist.
+/// against one required host and without waiting long - it is cheap and it is what turns a
+/// library of a dozen recipes into a shortlist of three or four. Measurement then asks "how
+/// well", and only of the shortlist.
 /// </para>
 /// <para>
 /// The measurement stage is round-robin, and that is the point of it. Measuring A five
@@ -128,8 +128,19 @@ public sealed class StrategyTuner : IDisposable
     /// </remarks>
     public int Rounds { get; init; } = 3;
 
+    /// <summary>
+    /// Tries every recipe and shortlists the best of them, instead of the first few that
+    /// get through.
+    /// </summary>
+    /// <remarks>
+    /// For a sweep the user asked for and is watching. One that runs because the network
+    /// changed has somebody waiting for their connection instead, and any recipe that works
+    /// will do until then.
+    /// </remarks>
+    public bool Thorough { get; init; }
+
     /// <summary>How long screening may take before the shortlist is closed early.</summary>
-    public TimeSpan ScreeningBudget { get; init; } = TimeSpan.FromSeconds(25);
+    public TimeSpan ScreeningBudget { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>
     /// How many candidates may fail in a way that does not look like filtering before the
@@ -159,22 +170,37 @@ public sealed class StrategyTuner : IDisposable
     /// </remarks>
     public IThroughputProbe? Throughput { get; init; }
 
-    /// <summary>How much data each candidate's transfer may move.</summary>
+    /// <summary>
+    /// How often each candidate's transfer is repeated, in the opposite order every other
+    /// time. Two transfers over the same line rarely give the same speed, and one of each
+    /// cannot tell that from a difference between the candidates.
+    /// </summary>
+    public int ThroughputPasses { get; init; } = DefaultThroughputPasses;
+
+    public const int DefaultThroughputPasses = 2;
+
+    /// <summary>How many of the best candidates have their speed measured.</summary>
+    public int ThroughputCandidates { get; init; } = DefaultThroughputCandidates;
+
+    public const int DefaultThroughputCandidates = 3;
+
+    /// <summary>The most data one transfer may move.</summary>
     public long ThroughputBytesPerCandidate { get; init; } = DefaultThroughputBytesPerCandidate;
 
-    /// <summary>What one candidate's transfer costs, so the interface can say so first.</summary>
-    public const long DefaultThroughputBytesPerCandidate = 6 * 1024 * 1024;
+    public const long DefaultThroughputBytesPerCandidate = 8 * 1024 * 1024;
 
     /// <summary>
-    /// The whole cost of a throughput-measuring sweep, for the sentence shown before one
-    /// is started. A user finding out what a button spent after pressing it is not a
+    /// The most a throughput-measuring sweep costs, for the sentence shown before one is
+    /// started. A slow line moves less, because each transfer also ends after a time. A user finding out what a button spent after pressing it is not a
     /// choice they made.
     /// </summary>
     public static long DefaultThroughputCostBytes
-        => DefaultThroughputBytesPerCandidate * DefaultShortlistSize;
+        => DefaultThroughputBytesPerCandidate * DefaultThroughputCandidates * DefaultThroughputPasses;
 
     /// <summary>What a throughput run would cost in total, for the confirmation the user sees.</summary>
-    public long EstimatedThroughputBytes => Throughput is null ? 0 : ThroughputBytesPerCandidate * ShortlistSize;
+    public long EstimatedThroughputBytes => Throughput is null
+        ? 0
+        : ThroughputBytesPerCandidate * Math.Min(ShortlistSize, ThroughputCandidates) * ThroughputPasses;
 
     public event Action<string, int, int>? Progress;
 
@@ -206,6 +232,7 @@ public sealed class StrategyTuner : IDisposable
         BypassStrategy? winner = null;
 
         var primary = _targets.FirstOrDefault(target => target.Required) ?? _targets[0];
+        var quickly = TimeSpan.FromSeconds(2.5);
 
         try
         {
@@ -216,12 +243,24 @@ public sealed class StrategyTuner : IDisposable
                     return Superseded(trials);
                 }
 
-                var control = await ProbeAsync(primary.Host, cancellationToken).ConfigureAwait(false);
-                trials.Add(new StrategyTrial(StrategyLibrary.Passthrough, control));
+                // Every required host, because one of them answering does not make the
+                // network open. The first that does not settles it.
+                ProbeResult control = null!;
+                foreach (var target in _targets.Where(target => target.Required).DefaultIfEmpty(primary))
+                {
+                    control = await ProbeAsync(target.Host, cancellationToken).ConfigureAwait(false);
+                    trials.Add(new StrategyTrial(StrategyLibrary.Passthrough, control));
+                    quickly = Patience(control) ?? quickly;
+
+                    if (!control.Success)
+                    {
+                        break;
+                    }
+                }
 
                 if (control.Success)
                 {
-                    _log?.Invoke($"{primary.Host} is reachable without any desync; this network is not filtering it.");
+                    _log?.Invoke($"Every required host is reachable without any desync; this network is not filtering them.");
                     winner = StrategyLibrary.Passthrough;
 
                     return new TuningResult(StrategyLibrary.Passthrough, trials, NetworkWasAlreadyOpen: true)
@@ -236,58 +275,78 @@ public sealed class StrategyTuner : IDisposable
             var candidates = ResolveCandidates(profile);
             var clock = Stopwatch.StartNew();
 
-            // --- Stage one: screening. One probe each, cheapest question first.
-            var shortlist = new List<BypassStrategy>();
-            var index = 0;
+            // --- Stage one: screening. One probe each, cheapest question first. A filter
+            //     that swallows the handshake answers nothing at all, so waiting the full
+            //     time for each of a dozen recipes would use up the budget on two of them.
+            //     Only when nothing got through that way is each asked again with patience.
+            var passed = new List<(BypassStrategy Strategy, ProbeResult Result)>();
             var offlineEvidence = 0;
+            var timeout = TimeSpan.FromSeconds(4);
 
-            foreach (var candidate in candidates)
+            foreach (var patient in new[] { false, true })
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                var index = 0;
+                clock.Restart();
+                timeout = patient ? TimeSpan.FromSeconds(8) : timeout;
 
-                if (shortlist.Count >= ShortlistSize || clock.Elapsed > ScreeningBudget)
+                foreach (var candidate in candidates)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    if ((passed.Count >= ShortlistSize && !Thorough) || clock.Elapsed > ScreeningBudget)
+                    {
+                        break;
+                    }
+
+                    index++;
+                    Progress?.Invoke(candidate.Name, index, candidates.Count);
+
+                    if (!writer.TryWrite(candidate))
+                    {
+                        return Superseded(trials);
+                    }
+
+                    var result = await (patient
+                        ? ProbeAsync(primary.Host, cancellationToken)
+                        : _tester.ProbeOnceAsync(primary.Host, fetchHttp: false, quickly, cancellationToken))
+                        .ConfigureAwait(false);
+                    trials.Add(new StrategyTrial(candidate, result));
+
+                    if (result.Success)
+                    {
+                        passed.Add((candidate, result));
+                        Record(samples, names, candidate, primary.Host, result);
+                        _log?.Invoke($"'{candidate.Id}' got through the screening probe.");
+                        offlineEvidence = 0;
+                        continue;
+                    }
+
+                    // A failure that does not look like filtering is evidence about the link,
+                    // not about the recipe. Enough of them in a row and there is nothing here
+                    // for a sweep to measure.
+                    offlineEvidence = result.LooksBlocked ? 0 : offlineEvidence + 1;
+
+                    if (offlineEvidence >= OfflineEvidenceThreshold)
+                    {
+                        _log?.Invoke(
+                            $"{offlineEvidence} candidates failed without any sign of filtering "
+                            + $"({result.Outcome}); this machine does not appear to have a working connection.");
+
+                        return new TuningResult(null, trials, NetworkWasAlreadyOpen: false)
+                        {
+                            Measurements = Build(samples, names, EmptyThroughput),
+                            Ending = SweepEnding.NetworkUnavailable,
+                        };
+                    }
+                }
+
+                if (passed.Count > 0)
                 {
                     break;
                 }
-
-                index++;
-                Progress?.Invoke(candidate.Name, index, candidates.Count);
-
-                if (!writer.TryWrite(candidate))
-                {
-                    return Superseded(trials);
-                }
-
-                var result = await ProbeAsync(primary.Host, cancellationToken).ConfigureAwait(false);
-                trials.Add(new StrategyTrial(candidate, result));
-                Record(samples, names, candidate, primary.Host, result);
-
-                if (result.Success)
-                {
-                    shortlist.Add(candidate);
-                    _log?.Invoke($"'{candidate.Id}' got through the screening probe.");
-                    offlineEvidence = 0;
-                    continue;
-                }
-
-                // A failure that does not look like filtering is evidence about the link,
-                // not about the recipe. Enough of them in a row and there is nothing here
-                // for a sweep to measure.
-                offlineEvidence = result.LooksBlocked ? 0 : offlineEvidence + 1;
-
-                if (offlineEvidence >= OfflineEvidenceThreshold)
-                {
-                    _log?.Invoke(
-                        $"{offlineEvidence} candidates failed without any sign of filtering "
-                        + $"({result.Outcome}); this machine does not appear to have a working connection.");
-
-                    return new TuningResult(null, trials, NetworkWasAlreadyOpen: false)
-                    {
-                        Measurements = Build(samples, names, EmptyThroughput),
-                        Ending = SweepEnding.NetworkUnavailable,
-                    };
-                }
             }
+
+            var shortlist = Shortlist(passed, previous);
 
             if (shortlist.Count == 0)
             {
@@ -300,15 +359,23 @@ public sealed class StrategyTuner : IDisposable
                 };
             }
 
+            _log?.Invoke($"{passed.Count} of {candidates.Count} got through; measuring {string.Join(", ", shortlist.Select(candidate => candidate.Id))}.");
+
             // --- Stage two: measurement, round-robin so the clock is not attributed to a
             //     candidate. Each round installs every shortlisted recipe once and probes
             //     every target with it.
             var budgetSpent = false;
             clock.Restart();
 
+            // Interleaved with this many rounds, a candidate that keeps failing while another
+            // never does has already lost, and waiting for it only spends the budget.
+            var failures = shortlist.ToDictionary(candidate => candidate.Id, _ => 0, StringComparer.Ordinal);
+            bool Lost(BypassStrategy candidate)
+                => failures[candidate.Id] > Rounds / 2 && failures.Values.Any(count => count == 0);
+
             for (var round = 0; round < Rounds && !budgetSpent; round++)
             {
-                foreach (var candidate in shortlist)
+                foreach (var candidate in shortlist.Where(candidate => !Lost(candidate)).ToArray())
                 {
                     cancellationToken.ThrowIfCancellationRequested();
 
@@ -323,15 +390,27 @@ public sealed class StrategyTuner : IDisposable
                         return Superseded(trials);
                     }
 
-                    Progress?.Invoke(candidate.Name, round + 1, Rounds);
+                    Progress?.Invoke($"{candidate.Name} · ölçülüyor", round + 1, Rounds);
 
-                    foreach (var target in _targets)
+                    // One attempt each and all at once. A second attempt would hide exactly
+                    // the unreliability this stage is here to find. The first host also has
+                    // to answer a request, so a recipe that only gets the handshake across
+                    // is not mistaken for one that works.
+                    var results = await Task.WhenAll(_targets.Select(target => _tester.ProbeOnceAsync(
+                        target.Host,
+                        fetchHttp: target == primary,
+                        timeout,
+                        cancellationToken))).ConfigureAwait(false);
+
+                    foreach (var (target, result) in _targets.Zip(results))
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
-
-                        var result = await ProbeAsync(target.Host, cancellationToken).ConfigureAwait(false);
                         trials.Add(new StrategyTrial(candidate, result));
                         Record(samples, names, candidate, target.Host, result);
+
+                        if (target.Required && !result.Success)
+                        {
+                            failures[candidate.Id]++;
+                        }
                     }
                 }
             }
@@ -339,32 +418,57 @@ public sealed class StrategyTuner : IDisposable
             // --- Stage three, only when the user asked for it: what each candidate does to
             //     the link's throughput. Run after the latency rounds rather than
             //     interleaved with them, because a transfer in progress is exactly the
-            //     load the latency rounds are trying not to measure through.
+            //     load the latency rounds are trying not to measure through. Only the
+            //     candidates that can still win, since each one costs the user's data.
             var throughput = new Dictionary<string, ThroughputResult>(StringComparer.Ordinal);
 
             if (Throughput is not null)
             {
-                foreach (var candidate in shortlist)
+                var transfers = StrategySelectionPolicy
+                    .Rank(Build(samples, names, EmptyThroughput), _targets)
+                    .Take(ThroughputCandidates)
+                    .ToDictionary(id => id, _ => new List<ThroughputResult>(), StringComparer.Ordinal);
+                var racing = shortlist.Where(candidate => transfers.ContainsKey(candidate.Id)).ToList();
+                var done = 0;
+
+                for (var pass = 0; pass < ThroughputPasses; pass++)
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-
-                    if (!writer.TryWrite(candidate))
+                    foreach (var candidate in racing.ToArray())
                     {
-                        return Superseded(trials);
+                        cancellationToken.ThrowIfCancellationRequested();
+
+                        if (!writer.TryWrite(candidate))
+                        {
+                            return Superseded(trials);
+                        }
+
+                        Progress?.Invoke(
+                            $"{candidate.Name} · hız",
+                            ++done,
+                            Math.Max(done, racing.Count * ThroughputPasses));
+
+                        var measured = await Throughput
+                            .MeasureAsync(ThroughputBytesPerCandidate, cancellationToken)
+                            .ConfigureAwait(false);
+
+                        // A transfer that did not complete measured nothing. Leaving the entry
+                        // out is what makes the policy treat it as unknown rather than slow.
+                        if (measured is null)
+                        {
+                            racing.Remove(candidate);
+                            transfers.Remove(candidate.Id);
+                            continue;
+                        }
+
+                        transfers[candidate.Id].Add(measured);
                     }
 
-                    Progress?.Invoke($"{candidate.Name} · hız", 1, 1);
+                    racing.Reverse();
+                }
 
-                    var measured = await Throughput
-                        .MeasureAsync(ThroughputBytesPerCandidate, cancellationToken)
-                        .ConfigureAwait(false);
-
-                    // A transfer that did not complete measured nothing. Leaving the entry
-                    // out is what makes the policy treat it as unknown rather than slow.
-                    if (measured is not null)
-                    {
-                        throughput[candidate.Id] = measured;
-                    }
+                foreach (var (id, results) in transfers.Where(entry => entry.Value.Count > 0))
+                {
+                    throughput[id] = ThroughputResult.Combine(results);
                 }
             }
 
@@ -400,6 +504,43 @@ public sealed class StrategyTuner : IDisposable
             // its way out: that restore belonged to a link nobody is on any more.
             writer.TryWrite(winner ?? previous);
         }
+    }
+
+    /// <summary>
+    /// How long a handshake on this line may take before screening moves on, from how long
+    /// the same line took to connect. A handshake is two or three round trips.
+    /// </summary>
+    private static TimeSpan? Patience(ProbeResult control) => control.Connect is { } connect
+        ? TimeSpan.FromMilliseconds(Math.Clamp(connect.TotalMilliseconds * 10, 1500, 4000))
+        : null;
+
+    /// <summary>
+    /// The candidates worth measuring properly: what is running now, so that it can be
+    /// compared, and then the quickest of the others.
+    /// </summary>
+    /// <remarks>
+    /// Screening took one sample of each, so only a clear difference counts; within it the
+    /// operator profile's order stands.
+    /// </remarks>
+    private List<BypassStrategy> Shortlist(
+        List<(BypassStrategy Strategy, ProbeResult Result)> passed,
+        BypassStrategy current)
+    {
+        if (passed.Count == 0)
+        {
+            return [];
+        }
+
+        static double Cost(ProbeResult result) => (result.Handshake ?? result.Elapsed).TotalMilliseconds;
+        var best = passed.Min(entry => Cost(entry.Result));
+        var close = best + Math.Max(20, best * 0.25);
+
+        return passed
+            .OrderByDescending(entry => entry.Strategy.Id == current.Id)
+            .ThenBy(entry => Cost(entry.Result) <= close ? 0 : Cost(entry.Result))
+            .Select(entry => entry.Strategy)
+            .Take(ShortlistSize)
+            .ToList();
     }
 
     /// <summary>What a sweep returns once it has been superseded mid-flight.</summary>

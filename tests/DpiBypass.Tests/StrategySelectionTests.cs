@@ -1,4 +1,5 @@
 using DpiBypass.Core.Diagnostics;
+using DpiBypass.Core.Engine;
 using Xunit;
 
 namespace DpiBypass.Tests;
@@ -363,6 +364,86 @@ public sealed class StrategySelectionTests
         var selection = Choose([jumpy, steady]);
 
         Assert.Equal("steady", selection.StrategyId);
+    }
+
+    /// <summary>
+    /// A recipe rewrites the packet that starts the handshake, after the connect is over.
+    /// Ranking by the connect picked whichever candidate the line was kind to.
+    /// </summary>
+    [Fact]
+    public void CandidatesAreComparedByTheHandshakeAndNotByTheConnect()
+    {
+        static StrategyMeasurement Of(string id, double connect, double handshake) => Healthy(id, [1, 1, 1, 1]) with
+        {
+            Samples = Healthy(id, [1, 1, 1, 1]).Samples
+                .Select(sample => sample with { Connect = TimeSpan.FromMilliseconds(connect), Handshake = TimeSpan.FromMilliseconds(handshake) })
+                .ToArray(),
+        };
+
+        Assert.Equal("quick", Choose([Of("lucky", 10, 90), Of("quick", 14, 50)]).StrategyId);
+    }
+
+    /// <summary>A far away host does not decide by how often it happened to answer.</summary>
+    [Fact]
+    public void EveryRequiredHostCountsTheSameHoweverOftenItAnswered()
+    {
+        static ProbeSample Sample(ProbeTarget target, double ms) => new(
+            target.Host, ProbeMethod.TlsHandshake, true, ProbeOutcome.Reachable, null, TimeSpan.FromMilliseconds(5), TimeSpan.FromMilliseconds(ms));
+
+        var measurement = Healthy("a", [1]) with
+        {
+            Samples = [Sample(Targets[0], 20), Sample(Targets[0], 20), Sample(Targets[0], 20), Sample(Targets[1], 100)],
+        };
+
+        Assert.Equal(60, measurement.SetupMs(Targets)!.Value, 1);
+    }
+
+    /// <summary>Between equally quick recipes, the one that sends less wins.</summary>
+    [Fact]
+    public void EquallyQuickCandidatesAreSeparatedByHowMuchTheySend()
+    {
+        var selection = Choose(
+        [
+            Healthy(StrategyLibrary.AggressiveCombo.Id, [20, 20, 20, 20]),
+            Healthy(StrategyLibrary.SplitSni.Id, [20.5, 20.5, 20.5, 20.5]),
+        ]);
+
+        Assert.Equal(StrategyLibrary.SplitSni.Id, selection.StrategyId);
+        Assert.Contains("ek paket", Assert.Single(selection.Eliminated).Reason, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Speeds that overlap between the candidates are the line's own ups and downs, and a
+    /// difference larger than those is real.
+    /// </summary>
+    [Fact]
+    public void ACandidateIsOnlySlowerWhenItsBestTransferIsSlowerThanTheOthersWorst()
+    {
+        static ThroughputResult Twice(double one, double two) => ThroughputResult.Combine(
+        [
+            new ThroughputResult(one, null, null, 1, TimeSpan.FromSeconds(1)),
+            new ThroughputResult(two, null, null, 1, TimeSpan.FromSeconds(1)),
+        ]);
+
+        var other = Healthy("other", [40, 41, 39, 42]) with { Throughput = Twice(80, 100) };
+
+        Assert.Equal("quick", Choose([Healthy("quick", [18, 19, 18, 20]) with { Throughput = Twice(60, 85) }, other]).StrategyId);
+        Assert.Equal("other", Choose([Healthy("quick", [18, 19, 18, 20]) with { Throughput = Twice(60, 70) }, other]).StrategyId);
+    }
+
+    /// <summary>
+    /// On a network where everything fails now and then, the recipe that fails least is
+    /// still better than leaving the user with nothing, and the reason says what it is.
+    /// </summary>
+    [Fact]
+    public void WhenNothingIsSteadyTheOneThatFailsLeastIsUsed()
+    {
+        var selection = Choose([Healthy("often", [10, 11, 10], failures: 4), Healthy("sometimes", [30, 31, 29, 30], failures: 2)]);
+
+        Assert.Equal("sometimes", selection.StrategyId);
+        Assert.True(selection.Changed);
+        Assert.Contains("4/6", selection.Reason, StringComparison.Ordinal);
+        Assert.DoesNotContain(selection.Eliminated, rejection => rejection.StrategyId == "sometimes");
     }
 
     /// <summary>

@@ -10,6 +10,8 @@ on:
 
 permissions:
   contents: write
+  # The signing service fetches the files it signs from this run.
+  actions: read
 
 concurrency:
   group: build-${{ github.ref }}
@@ -23,6 +25,12 @@ env:
 jobs:
   build:
     runs-on: windows-latest
+
+    env:
+      # Releases are signed once SignPath is set up (docs/IMZALAMA.md), and built as before
+      # until then. Started by hand, the same steps run with SignPath's trial certificate.
+      SIGN: ${{ secrets.SIGNPATH_API_TOKEN != '' && vars.SIGNPATH_ORGANIZATION_ID != '' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
+      SIGN_POLICY: ${{ github.event_name == 'push' && 'release-signing' || 'test-signing' }}
 
     steps:
       - name: Check out
@@ -55,6 +63,8 @@ jobs:
       - name: Build and test the Rust packet path and recovery process
         shell: pwsh
         working-directory: native
+        env:
+          DPIBYPASS_VERSION: ${{ steps.version.outputs.full }}
         run: |
           rustup target add x86_64-pc-windows-msvc
           cargo test --locked --target x86_64-pc-windows-msvc
@@ -84,10 +94,11 @@ jobs:
           --results-directory artifacts/test-results
 
       - name: Show what the driver test measured
+        if: always()
         shell: pwsh
         run: |
           # The console logger leaves out what a passing test wrote.
-          Select-String -Path artifacts/test-results/tests.trx -Pattern '(rust|c#|no rule): [^<]*' -AllMatches |
+          Select-String -Path artifacts/test-results/tests.trx -Pattern '(rust|c#|no rule|engine|queue): [^<]*' -AllMatches |
             ForEach-Object { $_.Matches.Value }
 
       - name: Run the script and resource tests
@@ -127,11 +138,13 @@ jobs:
           --configuration Release
           --output artifacts/publish/browser-companion/host
           -p:Version=${{ steps.version.outputs.full }}
+          -p:FileVersion=${{ steps.version.outputs.full }}
+          -p:InformationalVersion=${{ steps.version.outputs.full }}
 
       - name: Check the payload is complete
         shell: pwsh
         run: |
-          $required = @('DpiBypass.exe', 'DpiBypass.Recovery.exe', 'DpiBypass.Core.dll', 'DpiBypass.Native.dll', 'WinDivert.dll', 'WinDivert64.sys')
+          $required = @('DpiBypass.exe', 'DpiBypass.Recovery.exe', 'DpiBypass.Updater.exe', 'DpiBypass.Core.dll', 'DpiBypass.Native.dll', 'WinDivert.dll', 'WinDivert64.sys')
           $missing = @()
           foreach ($name in $required) {
             if (-not (Test-Path "artifacts/publish/$name")) { $missing += $name }
@@ -152,6 +165,47 @@ jobs:
             throw "WinDivert64.sys signature is $($signature.Status)"
           }
           Write-Host 'Publish output verified.'
+
+      - name: Take out the files to sign
+        shell: pwsh
+        run: >
+          ./scripts/signing.ps1 -Direction Out -Configuration app-files
+          -Source artifacts/publish -Signing artifacts/unsigned/app
+          -Version ${{ steps.version.outputs.full }}
+
+      - name: Hand the files to SignPath
+        if: env.SIGN == 'true'
+        id: unsigned-app
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-app-${{ steps.version.outputs.full }}
+          path: artifacts/unsigned/app
+          if-no-files-found: error
+          retention-days: 3
+
+      # Waits for a release to be approved on SignPath's page, which is a rule of theirs.
+      - name: Sign the files
+        if: env.SIGN == 'true'
+        uses: SignPath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'DPI-Bypass-Windows' }}
+          signing-policy-slug: ${{ env.SIGN_POLICY }}
+          artifact-configuration-slug: app-files
+          github-artifact-id: ${{ steps.unsigned-app.outputs.artifact-id }}
+          parameters: |
+            version: "${{ steps.version.outputs.full }}"
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: artifacts/signed/app
+
+      - name: Put the signed files back
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: >
+          ./scripts/signing.ps1 -Direction Back -Configuration app-files
+          -Source artifacts/publish -Signing artifacts/signed/app
+          -Version ${{ steps.version.outputs.full }}
 
       - name: Smoke-test the real WPF window
         shell: pwsh
@@ -212,6 +266,56 @@ jobs:
                   installer\DpiBypass.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with $LASTEXITCODE" }
 
+      - name: Take out the setup to sign
+        shell: pwsh
+        run: >
+          ./scripts/signing.ps1 -Direction Out -Configuration setup
+          -Source installer/output -Signing artifacts/unsigned/setup
+          -Version ${{ steps.version.outputs.full }}
+
+      - name: Hand the setup to SignPath
+        if: env.SIGN == 'true'
+        id: unsigned-setup
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-setup-${{ steps.version.outputs.full }}
+          path: artifacts/unsigned/setup
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Sign the setup
+        if: env.SIGN == 'true'
+        uses: SignPath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'DPI-Bypass-Windows' }}
+          signing-policy-slug: ${{ env.SIGN_POLICY }}
+          artifact-configuration-slug: setup
+          github-artifact-id: ${{ steps.unsigned-setup.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: artifacts/signed/setup
+
+      - name: Put the signed setup back
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: >
+          ./scripts/signing.ps1 -Direction Back -Configuration setup
+          -Source installer/output -Signing artifacts/signed/setup
+          -Version ${{ steps.version.outputs.full }}
+
+      # Before anything is published: the setup people download, over the version they have.
+      - name: Install, upgrade and uninstall for real
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $setup = Get-ChildItem installer/output -Filter 'DpiBypass-Setup-*.exe' | Select-Object -First 1
+          $previous = Join-Path $env:RUNNER_TEMP 'previous'
+          gh release download --repo $env:GITHUB_REPOSITORY --pattern 'DpiBypass-Setup-*.exe' --dir $previous
+          if ($LASTEXITCODE -ne 0) { throw 'The previous release could not be downloaded.' }
+          ./scripts/ci-installer.ps1 -Setup $setup.FullName -Previous (Get-ChildItem $previous).FullName
+
       - name: Package the portable build and checksums
         shell: pwsh
         run: |
@@ -223,6 +327,11 @@ jobs:
 
           $zip = "artifacts/release/DpiBypass-Portable-${{ steps.version.outputs.full }}.zip"
           Compress-Archive -Path 'artifacts/publish/*' -DestinationPath $zip -CompressionLevel Optimal
+
+          # What a running app reads to learn that this version exists. Uploaded last, so
+          # nobody is offered a setup that is not there yet.
+          ./scripts/release-notes.ps1 -Setup $setup.FullName -Version '${{ steps.version.outputs.full }}' `
+                                      -Output "$PWD/artifacts/release/update.json"
 
           $lines = foreach ($file in Get-ChildItem artifacts/release -File) {
             "$((Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLower())  $($file.Name)"
@@ -288,30 +397,32 @@ jobs:
           irm https://raw.githubusercontent.com/${{ github.repository }}/main/scripts/install.ps1 | iex
           ```
 
-          Aynı komut güncelleme komutudur: yeni sürüm varsa eski kurulumu kaldırıp
-          yenisini kurar, en güncel sürüm zaten kuruluysa bunu söyleyip çıkar.
+          Uygulama yeni sürümleri kendisi haber verir ve istersen kurar. Yukarıdaki
+          komut da güncelleme için kullanılabilir.
 
           Ya da aşağıdaki `DpiBypass-Setup-${{ steps.version.outputs.full }}.exe`
           dosyasını indirip çalıştırın.
 
           ### Bu sürümde
 
-          - Yönetici izni yalnızca bir kez istenir; bilgisayar her açıldığında yeniden sorulmaz.
-          - İnternet yokken "İnternet bağlantısı bulunamadı" yazar; bağlantı gelince koruma kendiliğinden sürer.
-          - Daha sade arayüz: tek düğme, anlaşılır yazılar, sık karşılaşılan sorunlar için hazır çözümler.
-          - Vodafone Sınırsız Modu'nun paket yolu ve DNS kurtarma bekçisi Rust ile yazıldı; daha az bellek ve işlemci kullanır.
-          - 14 atlatma yöntemi; ağa göre en hızlısı gerçek bağlantı testleriyle ölçülerek seçilir.
-          - Ağ değiştiğinde çalışan yöntem arka planda yeniden bulunur, düzenli denetimle doğrulanır.
-          - Yeni engelli siteler kendiliğinden ölçülüp listeye eklenir; liste arayüzden düzenlenebilir.
-          - Vodafone Sınırsız Modu: ağ tercihleri ile IPv4/IPv6, DNS, RTT, kayıp, MTU ve en iyi çaba VPN tanılaması.
-          - Beta Ping Düşürme: eşli A/B turlarıyla median/p95/p99/jitter ölçer; kazanç tekrarlanmazsa ayarı geri alır.
-          - Şifreli DNS: Cloudflare birincil, Google ve Quad9 yedek.
-          - Kapsam seçimi: yalnızca Discord, engelli site listesi, + tarayıcılar veya tüm sistem.
-          - Her Windows açılışında kullanıcı oturumunda başlar; ağ motoru ayrı yönetici helper'ında çalışır.
-          - Kaldırma sırasında özgün NIC ve DNS ayarları geri yüklenir.
+          @@YENI@@
+
+          ### Neler yapar
+
+          @@YAPAR@@
+
+          ### İmza
+
+          @@IMZA@@ [Code signing policy](https://github.com/${{ github.repository }}#code-signing-policy)
 
           Derleme: `${{ github.sha }}`
           '@
+
+          $list = { param($section) (./scripts/release-notes.ps1 -Section $section | ForEach-Object { "- $_" }) -join "`n" }
+          $notes = $notes.Replace('@@YENI@@', (& $list 'Bu sürümde')).Replace('@@YAPAR@@', (& $list 'Neler yapar'))
+          $notes = $notes.Replace('@@IMZA@@', $(if ($env:SIGN -eq 'true') {
+            'Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).'
+          } else { 'Bu sürümün dosyaları henüz imzalı değildir.' }))
 
           $release = $null
           $releaseJson = gh api "repos/$repo/releases/tags/$tag" 2>$null
@@ -327,7 +438,7 @@ jobs:
             Write-Host "Release $tag already exists; uploading into it."
           }
 
-          $files = Get-ChildItem artifacts/release -File
+          $files = Get-ChildItem artifacts/release -File | Sort-Object { $_.Name -eq 'update.json' }, Name
           foreach ($file in $files) {
             $uploaded = $false
 

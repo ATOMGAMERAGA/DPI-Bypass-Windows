@@ -47,6 +47,12 @@ public sealed record StartupPlan(StartupVisibility Visibility, string Reason)
     /// <summary>Forces the window up even for a launch that would otherwise hide.</summary>
     public const string ShowSwitch = "--show";
 
+    /// <summary>
+    /// Protection was on when an update closed the app, so it comes back on even when the
+    /// user does not want it on at every launch.
+    /// </summary>
+    public const string ResumeSwitch = "--resume";
+
     public bool ShowsWindow => Visibility == StartupVisibility.ShowWindow;
 
     public static bool WantsMinimised(IReadOnlyList<string>? arguments)

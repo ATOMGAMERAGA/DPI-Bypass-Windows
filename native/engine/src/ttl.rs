@@ -21,11 +21,12 @@ pub struct Address {
 
 const _: () = assert!(std::mem::size_of::<Address>() == 80);
 
+pub const OUTBOUND: u32 = 1 << 17;
 const IMPOSTOR: u32 = 1 << 19;
 const IP_CHECKSUM: u32 = 1 << 21;
 
-const BATCH: usize = 64;
-const BUFFER: usize = 256 * 1024;
+pub const BATCH: usize = 64;
+pub const BUFFER: usize = 256 * 1024;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -34,6 +35,8 @@ pub struct Driver {
     pub send: unsafe extern "system" fn(isize, *const u8, u32, *mut u32, u64, *const Address, u32, *mut c_void) -> i32,
     pub checksums: unsafe extern "system" fn(*mut u8, u32, *mut Address, u64) -> i32,
     pub last_error: unsafe extern "system" fn() -> u32,
+    /// Only the smart queue uses it, to end one of its threads from the other.
+    pub shutdown: unsafe extern "system" fn(isize, u32) -> i32,
 }
 
 #[repr(C)]
@@ -137,7 +140,7 @@ impl Rule {
 /// not closed before this returns.
 pub unsafe fn run(driver: &Driver, handle: isize, rule: Rule, counters: &Counters, mut event: impl FnMut(Event)) -> i32 {
     let mut buffer = vec![0u8; BUFFER];
-    let mut addresses = [Address { timestamp: 0, bits: 0, rest: [0; 17] }; BATCH];
+    let mut addresses = [ADDRESS; BATCH];
     let mut lengths = [0usize; BATCH];
     let mut drift = Drift::new(Instant::now());
 
@@ -227,8 +230,10 @@ pub unsafe fn run(driver: &Driver, handle: isize, rule: Rule, counters: &Counter
     0
 }
 
+pub const ADDRESS: Address = Address { timestamp: 0, bits: 0, rest: [0; 17] };
+
 /// Works out where each packet ends. False when the batch cannot be taken apart.
-fn split_lengths(data: &[u8], lengths: &mut [usize]) -> bool {
+pub fn split_lengths(data: &[u8], lengths: &mut [usize]) -> bool {
     if let [only] = lengths {
         *only = data.len();
         return true;
@@ -244,7 +249,7 @@ fn split_lengths(data: &[u8], lengths: &mut [usize]) -> bool {
     at == data.len()
 }
 
-unsafe fn send(driver: &Driver, handle: isize, packets: &[u8], addresses: &[Address]) -> bool {
+pub unsafe fn send(driver: &Driver, handle: isize, packets: &[u8], addresses: &[Address]) -> bool {
     if addresses.is_empty() {
         return true;
     }

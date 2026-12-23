@@ -386,19 +386,19 @@ public sealed class MobileHotspotDiagnostics : IMobileHotspotDiagnostics
     {
         if (!result.HasInternet)
         {
-            return "Telefonda paylaşımı kapatıp açın, ardından bilgisayarda bağdaştırıcıyı devre dışı bırakıp etkinleştirin.";
+            return "Telefonda paylaşımı kapatıp aç, ardından bilgisayarda bağdaştırıcıyı devre dışı bırakıp etkinleştir.";
         }
 
         if (!result.DnsWorks)
         {
             if (result.HasIpv6Dns && !result.Ipv6Works)
             {
-                return "Bağdaştırıcıdaki IPv6 DNS sunucularını kaldırın ya da IPv6'yı yeniden açın. "
-                    + "Şifreli DNS'i açıp bağlantıyı yeniden kontrol edin. Sorun sürerse "
+                return "Bağdaştırıcıdaki IPv6 DNS sunucularını kaldır ya da IPv6'yı yeniden aç. "
+                    + "Şifreli DNS'i açıp bağlantıyı yeniden kontrol et. Sorun sürerse "
                     + "DNS ayarlarının uygulanamadığına ilişkin günlük kaydını inceleyin.";
             }
 
-            return "DNS ayarlarını sistem varsayılanına alın veya şifreli DNS'i kapatıp yeniden deneyin.";
+            return "DNS ayarlarını sistem varsayılanına al veya şifreli DNS'i kapatıp yeniden dene.";
         }
 
         if (result.MtuLooksReduced == true)

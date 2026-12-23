@@ -158,7 +158,7 @@ public sealed class HotspotTtlFix : IHotspotTtlFix
 
         if (interfaceIndex <= 0)
         {
-            throw new TtlFixException("Ağ bağdaştırıcısı belirlenemedi; şu anda bir ağa bağlı değilsiniz.");
+            throw new TtlFixException("Ağ bağdaştırıcısı belirlenemedi; şu anda bir ağa bağlı değilsin.");
         }
 
         lock (_gate)

@@ -63,7 +63,6 @@ public sealed class SeverityToBrushConverter : IValueConverter
             "ok" => "AppSuccessBrush",
             "warn" => "AppDangerBrush",
             "attention" => "AppWarningBrush",
-            "off" => "AppTextTertiaryBrush",
             _ => "AppTextSecondaryBrush",
         };
 

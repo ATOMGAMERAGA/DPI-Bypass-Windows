@@ -460,7 +460,7 @@ public sealed class HotspotFindingsTests
         Assert.Contains(
             MobileHotspotDiagnostics.Findings(result),
             finding => finding.Contains("internet erişimi yok", StringComparison.Ordinal));
-        Assert.Contains("paylaşımı kapatıp açın", MobileHotspotDiagnostics.Remediation(result)!, StringComparison.Ordinal);
+        Assert.Contains("paylaşımı kapatıp aç", MobileHotspotDiagnostics.Remediation(result)!, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -693,7 +693,7 @@ public sealed class VodafoneCompatibilitySurfaceTests
     {
         var root = new DirectoryInfo(RepoFiles.Find("src", "DpiBypass.Core", "ProtectionService.cs")).Parent!;
         var vodafone = Path.Combine(root.FullName, "Vodafone");
-        var service = File.ReadAllText(Path.Combine(root.FullName, "ProtectionService.cs"));
+        var service = RepoFiles.ProtectionServiceSource();
 
         Assert.True(File.Exists(Path.Combine(vodafone, "HotspotTtlFix.cs")));
         Assert.True(File.Exists(Path.Combine(vodafone, "TtlFixSettings.cs")));

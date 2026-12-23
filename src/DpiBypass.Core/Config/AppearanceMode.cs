@@ -7,10 +7,13 @@ namespace DpiBypass.Core.Config;
 /// </remarks>
 public enum AppearanceMode
 {
-    /// <summary>Let Windows decide: Mica where it is supported, a flat surface otherwise.</summary>
+    /// <summary>No longer offered: it always meant <see cref="Mica"/>. Read from older files.</summary>
     System = 0,
 
-    /// <summary>Mica. The desktop wallpaper's colour, sampled and blurred by DWM into the window.</summary>
+    /// <summary>
+    /// The default. The desktop wallpaper's colour, sampled and blurred by DWM into the window,
+    /// and a flat surface on a Windows that has no Mica.
+    /// </summary>
     Mica = 1,
 
     /// <summary>
@@ -151,11 +154,7 @@ public static class BackdropPolicy
         return requested switch
         {
             AppearanceMode.Acrylic => DecideAcrylic(environment),
-            AppearanceMode.Mica => new BackdropDecision(BackdropMaterial.Mica, "Mica uygulandı.", Downgraded: false),
-
-            // "System" means the performant default Microsoft recommends for a main
-            // window, which is Mica - not the glassiest thing the machine will draw.
-            _ => new BackdropDecision(BackdropMaterial.Mica, "Sistem: Mica uygulandı.", Downgraded: false),
+            _ => new BackdropDecision(BackdropMaterial.Mica, "Mica uygulandı.", Downgraded: false),
         };
     }
 
@@ -187,14 +186,14 @@ public static class BackdropPolicy
         => new(
             BackdropMaterial.None,
             $"Düz yüzey kullanılıyor: {why}.",
-            Downgraded: requested != AppearanceMode.System);
+            // Mica is what everybody starts with, so not having it is no broken promise.
+            Downgraded: requested == AppearanceMode.Acrylic);
 
     /// <summary>The label the interface shows for a mode.</summary>
     public static string Describe(AppearanceMode mode) => mode switch
     {
-        AppearanceMode.Mica => "Mica",
         AppearanceMode.Acrylic => "Acrylic cam",
         AppearanceMode.Plain => "Düz",
-        _ => "Sistem",
+        _ => "Mica",
     };
 }

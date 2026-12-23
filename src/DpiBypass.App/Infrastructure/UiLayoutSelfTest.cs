@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
@@ -5,13 +6,19 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using DpiBypass.App.ViewModels;
+using DpiBypass.Core.Connection;
 using DpiBypass.Core.Logging;
+using DpiBypass.Core.Network;
+using DpiBypass.Core.Network.SmartQueue;
 using DpiBypass.Core.Onboarding;
+using DpiBypass.Core.Updates;
 using TabControl = System.Windows.Controls.TabControl;
 using Button = System.Windows.Controls.Button;
 using Point = System.Windows.Point;
 using Size = System.Windows.Size;
 using Brush = System.Windows.Media.Brush;
+using Color = System.Windows.Media.Color;
+using FontFamily = System.Windows.Media.FontFamily;
 using Orientation = System.Windows.Controls.Orientation;
 using HorizontalAlignment = System.Windows.HorizontalAlignment;
 
@@ -24,6 +31,10 @@ internal static class UiLayoutSelfTest
     {
         var tabs = (TabControl)window.FindName("NavigationTabs");
         var originalTab = tabs.SelectedIndex;
+        // Frames are of where things end up. What happens on the way is checked by itself.
+        var (motionWanted, motionOnScreen) = (Motion.Wanted, Motion.OnScreen);
+        Motion.Wanted = false;
+        var originalThemeMode = window.ThemeMode;
         var originalWidth = window.Width;
         var originalHeight = window.Height;
         var deferred = tabs.Items.Cast<TabItem>()
@@ -39,6 +50,9 @@ internal static class UiLayoutSelfTest
             foreach (var theme in new[] { "Light", "Dark" })
             {
                 palette.Source = new Uri($"Theme/{theme}.xaml", UriKind.Relative);
+                // Windows' own controls follow the system theme, not this palette. Without
+                // this a light frame would show their dark-theme text.
+                window.ThemeMode = theme == "Light" ? ThemeMode.Light : ThemeMode.Dark;
                 // 760x560 is the window's own minimum, which is what a 1366x768 laptop
                 // at 125% text scaling has room for: 614 usable DIP of height. The old
                 // minimum of 620 did not fit on that machine at all.
@@ -73,7 +87,9 @@ internal static class UiLayoutSelfTest
                         foreach (var button in Descendants<Button>(window)
                             .Where(b => b.IsVisible && b.Name != "ConnectButton"))
                         {
-                            Require(button.ActualHeight is > 0 and <= 64,
+                            // A help row carries a sentence that wraps in the narrowest window.
+                            var limit = ActionButton.GetDescription(button).Length > 0 ? 84 : 64;
+                            Require(button.ActualHeight > 0 && button.ActualHeight <= limit,
                                 $"Unexpected button height: {button.Content} ({button.ActualHeight})");
                         }
                     }
@@ -89,24 +105,35 @@ internal static class UiLayoutSelfTest
                     window.UpdateLayout();
                     VerifyConnectionControl(window);
                     SaveFrame(window, $"status-{theme}-{width:0}");
+                    VerifySpeedNotice(window, $"{theme}-{width:0}");
 
                     tabs.SelectedIndex = 4;
                     window.UpdateLayout();
                     SaveFrame(window, $"settings-{theme}-{width:0}");
 
+                    VerifyMaterial(window, tabs, theme, width);
                     VerifyWelcome(window, $"{theme}-{width:0}");
+                    VerifyUpdate(window, $"{theme}-{width:0}");
+
+                    VerifyFont(window);
 
                     // Every capsule in the window, against real measured heights rather
                     // than against the markup that asked for them.
                     VerifyBadgeShapes(window, $"{theme}-{width:0}");
                 }
             }
+            VerifyMotion(window, tabs);
+
             // One page of badges on their own, so the shape can be looked at rather than
             // hunted for in a screenshot of the whole window.
             foreach (var theme in new[] { "Light", "Dark" })
             {
                 palette.Source = new Uri($"Theme/{theme}.xaml", UriKind.Relative);
+                // Windows' own controls follow the system theme, not this palette. Without
+                // this a light frame would show their dark-theme text.
+                window.ThemeMode = theme == "Light" ? ThemeMode.Light : ThemeMode.Dark;
                 SaveBadgeGallery(theme);
+                SavePages(window, tabs, theme);
             }
 
             AppLog.Info(
@@ -116,7 +143,10 @@ internal static class UiLayoutSelfTest
         }
         finally
         {
+            Motion.Wanted = motionWanted;
+            Motion.OnScreen = motionOnScreen;
             palettes.Remove(palette);
+            window.ThemeMode = originalThemeMode;
             window.Width = originalWidth;
             window.Height = originalHeight;
             tabs.SelectedIndex = originalTab;
@@ -393,6 +423,168 @@ internal static class UiLayoutSelfTest
         }
     }
 
+    /// <summary>
+    /// The question about a new version, in every stage and size: whole, over the app, and
+    /// with its answers in reach.
+    /// </summary>
+    private static void VerifyUpdate(MainWindow window, string scenario)
+    {
+        var viewModel = (MainViewModel)window.DataContext;
+        var overlay = (FrameworkElement)window.FindName("UpdateOverlay");
+        var card = (FrameworkElement)window.FindName("UpdateCard");
+        var corner = (FrameworkElement)window.FindName("UpdateButton");
+        var update = new AppUpdate(new Version(1, 1, 0, 210), 87_031_808, new string('0', 64),
+        [
+            "Uygulama artık kendini güncelliyor: yeni sürümü sorar, istersen indirip kurar.",
+            "Ping düşürme yeniden yapıldı; hat doluyken yükselen ping'i bütün bilgisayarda düşürür.",
+            "Yenilenen arayüz ve yumuşak animasyonlar.",
+            "Yönetici izni yalnızca bir kez istenir.",
+            "İnternet yokken ne olduğu açıkça yazar; bağlantı gelince koruma kendiliğinden sürer.",
+        ]);
+
+        try
+        {
+            Require(!overlay.IsVisible && !corner.IsVisible, "An update is offered when there is none.");
+            // And once with as much to read as a release can have.
+            var longest = update with { Notes = [.. Enumerable.Repeat(string.Concat(Enumerable.Repeat("uzun bir satır ", 13)), 8)] };
+            var stages = Enum.GetValues<UpdateStage>().Where(stage => stage != UpdateStage.None).Select(stage => (stage, update, stage.ToString()));
+            foreach (var (stage, shown, name) in stages.Append((UpdateStage.Available, longest, "longest")))
+            {
+                viewModel.PreviewUpdate(stage, shown, stage == UpdateStage.Downloading ? 0.42 : 0);
+                window.UpdateLayout();
+                Require(overlay.IsVisible, $"The update question did not appear when {stage}.");
+                Require(corner.IsVisible, $"The update button is missing when {stage}.");
+
+                var place = card.TranslatePoint(new Point(), overlay);
+                Require(place.Y >= 0 && place.Y + card.ActualHeight <= overlay.ActualHeight + 0.5
+                    && place.X >= 0 && place.X + card.ActualWidth <= overlay.ActualWidth + 0.5,
+                    $"The update card does not fit at {scenario} when {stage}.");
+
+                var answers = Descendants<Button>(card).Where(button => button.IsVisible).ToArray();
+                Require(answers.Length == (stage == UpdateStage.Installing ? 0 : 2), $"Unexpected answers when {stage}: {answers.Length}.");
+                foreach (var answer in answers)
+                {
+                    var bottom = answer.TranslatePoint(new Point(answer.ActualWidth, answer.ActualHeight), card);
+                    Require(answer.IsEnabled && bottom.Y <= card.ActualHeight && bottom.X <= card.ActualWidth,
+                        $"'{answer.Content}' is out of reach at {scenario} when {stage}.");
+                }
+
+                SaveVisual(window, new Size(window.ActualWidth, window.ActualHeight), $"update-{name}-{scenario}");
+            }
+
+            // Hidden, the way back is in the corner.
+            viewModel.PreviewUpdate(UpdateStage.Downloading, update, 0.42);
+            viewModel.HideUpdateCommand.Execute(null);
+            window.UpdateLayout();
+            Require(!overlay.IsVisible && corner.IsVisible, "The download cannot be put in the background.");
+            SaveVisual(window, new Size(window.ActualWidth, window.ActualHeight), $"update-hidden-{scenario}");
+            viewModel.ShowUpdateCommand.Execute(null);
+            Require(overlay.IsVisible, "The button in the corner does not open the question.");
+        }
+        finally
+        {
+            viewModel.PreviewUpdate(UpdateStage.None);
+            window.UpdateLayout();
+        }
+    }
+
+    /// <summary>
+    /// With a material behind the window the cards let it through, and without one they are
+    /// solid again. The material itself is painted here: no test machine composes one.
+    /// </summary>
+    private static void VerifyMaterial(MainWindow window, TabControl tabs, string theme, double width)
+    {
+        var background = window.Background;
+        var section = (Border)FindPageElement(window, "AppearanceSection");
+        byte Opacity() => ((SolidColorBrush)section.Background).Color.A;
+        Require(Opacity() == 255, "A card on a flat window is see-through.");
+
+        // Mica is one base colour with the wallpaper's hue in it. Two hues make it visible
+        // whether a surface lets it through.
+        var (from, to) = theme == "Dark"
+            ? (Color.FromRgb(0x2A, 0x1E, 0x2E), Color.FromRgb(0x18, 0x26, 0x24))
+            : (Color.FromRgb(0xF6, 0xEC, 0xF4), Color.FromRgb(0xEA, 0xF4, 0xF2));
+        try
+        {
+            window.Background = new LinearGradientBrush(from, to, 20);
+            MaterialSurfaces.Show(window);
+            window.UpdateLayout();
+            Require(Opacity() is > 100 and < 200, "The cards hide the window's material.");
+
+            if (width == 1080)
+            {
+                SaveFrame(window, $"mica-settings-{theme}");
+                var page = tabs.SelectedIndex;
+                tabs.SelectedIndex = 0;
+                window.UpdateLayout();
+                SaveFrame(window, $"mica-status-{theme}");
+                tabs.SelectedIndex = page;
+            }
+        }
+        finally
+        {
+            MaterialSurfaces.Hide(window);
+            window.Background = background;
+            window.UpdateLayout();
+        }
+
+        Require(Opacity() == 255, "The cards stayed see-through on a flat window.");
+    }
+
+    /// <summary>
+    /// Everything is written in the font the app brings, in a weight it brings. A path that
+    /// is wrong by one letter would show Windows' own font and no error.
+    /// </summary>
+    private static void VerifyFont(MainWindow window)
+    {
+        static void Check(FontFamily family, FontWeight weight, string what)
+        {
+            // Code and logs are monospaced, and Windows draws its own signs from a font.
+            if (family.Source.Contains("Mono") || family.Source.Contains("Icons")) return;
+            Require(
+                new Typeface(family, FontStyles.Normal, weight, FontStretches.Normal).TryGetGlyphTypeface(out var face)
+                    && face.FamilyNames.Values.Contains("Inter")
+                    && face.StyleSimulations == StyleSimulations.None,
+                $"Not in the app's own font: {what} ({family.Source}, {weight})");
+            foreach (var letter in "ğĞşŞıİçÇöÖüÜâîûÂÎÛ₺€–—•·…“”‘’→←↑↓±×%")
+            {
+                Require(face.CharacterToGlyphMap.ContainsKey(letter), $"The app's font has no {letter}.");
+            }
+        }
+
+        foreach (var text in Descendants<TextBlock>(window)) Check(text.FontFamily, text.FontWeight, text.Text);
+        foreach (var control in Descendants<System.Windows.Controls.Control>(window))
+        {
+            Check(control.FontFamily, control.FontWeight, control.GetType().Name);
+        }
+
+        var tip = new System.Windows.Controls.ToolTip { Content = "ipucu", PlacementTarget = window, IsOpen = true };
+        Check(tip.FontFamily, tip.FontWeight, "tooltip");
+        tip.IsOpen = false;
+        var menu = new System.Windows.Controls.ContextMenu { ItemsSource = new[] { "menü" }, PlacementTarget = window, IsOpen = true };
+        Check(menu.FontFamily, menu.FontWeight, "menu");
+        menu.IsOpen = false;
+        var region = new LatencyRegionSelectorWindow();
+        Check(region.FontFamily, region.FontWeight, "region window");
+        region.Close();
+    }
+
+    /// <summary>The offer to undo Windows' own download limit, before and after it is taken.</summary>
+    private static void VerifySpeedNotice(MainWindow window, string scenario)
+    {
+        var viewModel = (MainViewModel)window.DataContext;
+        viewModel.ShowReceiveWindow(Core.Network.ReceiveWindowState.Limited);
+        window.UpdateLayout();
+        var fix = Descendants<Button>(window).SingleOrDefault(button => button.IsVisible && button.Content is "Düzelt");
+        Require(fix is { IsEnabled: true }, "Nothing offers to undo the download limit.");
+        SaveVisual(window, new Size(window.ActualWidth, window.ActualHeight), $"speed-notice-{scenario}");
+
+        viewModel.ShowReceiveWindow(Core.Network.ReceiveWindowState.Normal);
+        viewModel.KeepSpeedCommand.Execute(null);
+        window.UpdateLayout();
+        Require(!fix!.IsVisible, "The download limit is still offered once it is gone.");
+    }
+
     private static FrameworkElement FindPageElement(MainWindow window, string name)
         => Descendants<FrameworkElement>(window).Single(element => element.Name == name);
 
@@ -425,7 +617,7 @@ internal static class UiLayoutSelfTest
                     {
                         Text = text,
                         FontSize = 11.5 * scale,
-                        FontWeight = FontWeights.Bold,
+                        FontWeight = FontWeights.SemiBold,
                         Foreground = (Brush)Application.Current.Resources["AppAccentBrush"],
                     },
                 };
@@ -473,6 +665,243 @@ internal static class UiLayoutSelfTest
         page.UpdateLayout();
 
         SaveVisual(page, page.DesiredSize, $"badges-{theme}");
+    }
+
+    /// <summary>
+    /// Every page from top to bottom, and the main screen in each state it can be in.
+    /// </summary>
+    /// <remarks>
+    /// The other frames are taken mid-entrance, half faded, and stop at the fold. These are
+    /// what a person sees once the window has settled, so a change to the design can be
+    /// judged on all of it - including the states that need a driver or a broken network.
+    /// </remarks>
+    private static void SavePages(MainWindow window, TabControl tabs, string theme)
+    {
+        var viewModel = (MainViewModel)window.DataContext;
+        var shell = (FrameworkElement)window.FindName("AppShell");
+        window.Width = 1080;
+        window.Height = 780;
+        Settle(shell);
+
+        for (var i = 0; i < tabs.Items.Count; i++)
+        {
+            tabs.SelectedIndex = i;
+            window.UpdateLayout();
+            foreach (var viewer in Descendants<ScrollViewer>(shell)) Settle(viewer);
+            window.UpdateLayout();
+            SaveVisual(window, new Size(window.ActualWidth, window.ActualHeight), $"page{i}-{theme}");
+
+            if (((TabItem)tabs.Items[i]).Content is ScrollViewer { Content: FrameworkElement content })
+            {
+                SaveWhole(content, $"page{i}-{theme}-whole");
+            }
+        }
+
+        SavePingStates(window, tabs, viewModel, theme);
+        VerifyShortcuts(window, tabs);
+
+        tabs.SelectedIndex = 0;
+        var help = (FrameworkElement)window.FindName("HelpCard");
+        double? helpTop = null;
+        foreach (var phase in Enum.GetValues<ConnectionPhase>())
+        {
+            viewModel.PreviewConnection(phase);
+            window.UpdateLayout();
+
+            // The user is looking at this card when they press the button. Whatever stage
+            // follows, the page under it stays where it is.
+            var top = help.TranslatePoint(new Point(), window).Y;
+            helpTop ??= top;
+            Require(Math.Abs(top - helpTop.Value) < 1, $"The status page jumped when the connection became {phase}.");
+
+            foreach (var ring in Descendants<System.Windows.Shapes.Ellipse>(shell))
+            {
+                // The completed ring fades in; show where it ends up.
+                if (ring.Name == "ConnectionRingComplete" && phase == ConnectionPhase.Connected) Settle(ring);
+            }
+
+            SaveVisual(window, new Size(window.ActualWidth, window.ActualHeight), $"state-{phase}-{theme}");
+        }
+
+        viewModel.PreviewConnection(ConnectionPhase.Ready);
+        window.UpdateLayout();
+    }
+
+    /// <summary>The ping card in everything the smart queue can have to say.</summary>
+    private static void SavePingStates(MainWindow window, TabControl tabs, MainViewModel viewModel, string theme)
+    {
+        tabs.SelectedIndex = 4;
+        var off = LatencyStatusView.From(false, new LatencyOptimizationResult { Status = LatencyOptimizationStatus.Disabled, StatusLine = string.Empty });
+        foreach (var state in Enum.GetValues<SmartQueueState>())
+        {
+            var measured = state is SmartQueueState.Working or SmartQueueState.Waiting;
+            viewModel.PreviewPing(off.WithQueue(new SmartQueueView
+            {
+                State = state,
+                QuietMs = 18,
+                NowMs = state == SmartQueueState.Unavailable ? null : 24,
+                BusyBeforeMs = measured ? 187 : null,
+                BusyAfterMs = measured ? 24 : null,
+                MeasuredAt = measured ? DateTimeOffset.UtcNow : null,
+            }));
+            window.UpdateLayout();
+            var card = (FrameworkElement)FindPageElement(window, "LatencySection");
+            Settle(card);
+            SaveWhole(card, $"ping-{state}-{theme}");
+        }
+
+        viewModel.PreviewPing(off);
+        window.UpdateLayout();
+    }
+
+    /// <summary>
+    /// Things move on the way and not a moment longer, and stand still when asked to.
+    /// </summary>
+    private static void VerifyMotion(MainWindow window, TabControl tabs)
+    {
+        var viewModel = (MainViewModel)window.DataContext;
+        window.Width = 1080;
+        window.Height = 780;
+        tabs.SelectedIndex = 4;
+        window.UpdateLayout();
+        var toggle = Descendants<System.Windows.Controls.CheckBox>(window).First(box => box is { IsVisible: true, IsEnabled: true });
+        var thumb = Descendants<System.Windows.Shapes.Ellipse>(toggle).Single();
+        double Place()
+        {
+            window.UpdateLayout();
+            return thumb.TranslatePoint(new Point(), toggle).X;
+        }
+
+        // Only the picture of the switch is moved: the setting behind it stays as it was.
+        Motion.OnScreen = true;
+        Motion.SetX(thumb, 0);
+        var start = Place();
+        Motion.SetX(thumb, 20);
+        Require(Math.Abs(Place() - start - 20) < 0.01, "With motion off, the switch did not simply move.");
+
+        Motion.Wanted = true;
+        var places = new HashSet<double>();
+        Motion.SetX(thumb, 0);
+        Pump(400, () => places.Add(Place()));
+        Require(places.Count > 3, "The switch jumped instead of sliding.");
+        Require(Math.Abs(Place() - start) < 0.01, "The switch did not arrive.");
+        thumb.ClearValue(Motion.XProperty);
+
+        // A page arrives, all of it, and nothing is left moving or half visible.
+        tabs.SelectedIndex = 1;
+        window.UpdateLayout();
+        var cards = ((System.Windows.Controls.Panel)((ScrollViewer)((TabItem)tabs.SelectedItem).Content).Content).Children
+            .OfType<FrameworkElement>().ToArray();
+        var faint = 0;
+        Pump(700, () => faint += cards.Count(card => card.Opacity < 0.9));
+        Require(faint > 0, "The page appeared without its entrance.");
+        var arrived = cards.Select(card => card.TranslatePoint(new Point(), window)).ToArray();
+        Motion.Wanted = false;
+        Pump(50, () => { });
+        Require(cards.All(card => card.Opacity == 1), "A card was left half visible.");
+        Require(cards.Select(card => card.TranslatePoint(new Point(), window)).SequenceEqual(arrived), "A card is still arriving.");
+        Motion.Wanted = true;
+
+        // The ring, through a whole evening. After being on once, a failure has to show.
+        tabs.SelectedIndex = 0;
+        window.UpdateLayout();
+        var ring = (UIElement)window.FindName("ConnectionRingComplete");
+        var arc = (UIElement)window.FindName("ConnectionRingArc");
+        double Turned() => ((TransformGroup)arc.RenderTransform).Children.OfType<RotateTransform>().Single().Angle;
+        viewModel.PreviewConnection(ConnectionPhase.Verifying);
+        window.UpdateLayout();
+        var before = Turned();
+        Pump(200, () => { });
+        Require(Turned() != before, "The ring does not turn while it works.");
+        Motion.Wanted = false;
+        before = Turned();
+        Pump(200, () => { });
+        Require(Turned() == before, "The ring kept turning after motion was turned off.");
+        Require(arc.Opacity == 1, "The working ring vanished with motion off.");
+        Motion.Wanted = true;
+
+        var step = 0;
+        foreach (var phase in new[] { ConnectionPhase.Ready, ConnectionPhase.Verifying, ConnectionPhase.Connected, ConnectionPhase.Failed })
+        {
+            viewModel.PreviewConnection(phase);
+            var from = Stopwatch.StartNew();
+            var next = 0L;
+            Pump(900, () =>
+            {
+                if (phase == ConnectionPhase.Ready || from.ElapsedMilliseconds < next) return;
+                next += 100;
+                SaveVisual(window, new Size(window.ActualWidth, window.ActualHeight), $"motion-{step++:00}-{phase}");
+            });
+            var shown = phase is ConnectionPhase.Connected or ConnectionPhase.Failed;
+            Require(Math.Abs(ring.Opacity - (shown ? 1 : 0)) < 0.01, $"The ring is {(shown ? "missing" : "still there")} when the connection is {phase}.");
+        }
+
+        viewModel.PreviewConnection(ConnectionPhase.Ready);
+        Motion.Wanted = false;
+        window.UpdateLayout();
+    }
+
+    /// <summary>Lets the window run for a while, looking at it on every frame.</summary>
+    private static void Pump(int milliseconds, Action look)
+    {
+        var frame = new System.Windows.Threading.DispatcherFrame();
+        var clock = Stopwatch.StartNew();
+        void OnFrame(object? sender, EventArgs e)
+        {
+            look();
+            if (clock.ElapsedMilliseconds >= milliseconds) frame.Continue = false;
+        }
+
+        CompositionTarget.Rendering += OnFrame;
+        try
+        {
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+        }
+        finally
+        {
+            CompositionTarget.Rendering -= OnFrame;
+        }
+    }
+
+    /// <summary>Every shortcut on the main screen opens the page it names.</summary>
+    private static void VerifyShortcuts(MainWindow window, TabControl tabs)
+    {
+        tabs.SelectedIndex = 0;
+        window.UpdateLayout();
+        var shortcuts = Descendants<Button>(window).Where(b => b is { IsVisible: true, Tag: string }).ToArray();
+        Require(shortcuts.Length == 4, $"Expected four shortcuts on the main screen, found {shortcuts.Length}.");
+
+        foreach (var shortcut in shortcuts)
+        {
+            tabs.SelectedIndex = 0;
+            shortcut.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            var page = ((string)shortcut.Tag).Split(':')[0];
+            Require(tabs.SelectedIndex.ToString(System.Globalization.CultureInfo.InvariantCulture) == page,
+                $"A shortcut to page {page} opened page {tabs.SelectedIndex}.");
+        }
+    }
+
+    /// <summary>Puts an element at the end of its entrance.</summary>
+    private static void Settle(UIElement element)
+    {
+        element.BeginAnimation(UIElement.OpacityProperty, null);
+        element.SetCurrentValue(UIElement.OpacityProperty, 1d);
+    }
+
+    private static void SaveWhole(FrameworkElement content, string name)
+    {
+        var size = new Size(content.ActualWidth + 40, content.ActualHeight + 40);
+        var drawing = new DrawingVisual();
+        using (var context = drawing.RenderOpen())
+        {
+            context.DrawRectangle((Brush)Application.Current.Resources["AppWindowBackgroundBrush"], null, new Rect(size));
+            context.DrawRectangle(
+                new VisualBrush(content) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top },
+                null,
+                new Rect(20, 20, content.ActualWidth, content.ActualHeight));
+        }
+
+        SaveVisual(drawing, size, name);
     }
 
     private static void SaveFrame(MainWindow window, string scenario)

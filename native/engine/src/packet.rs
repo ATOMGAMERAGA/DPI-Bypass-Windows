@@ -10,6 +10,7 @@ pub const UDP: u8 = 17;
 pub const FIN: u8 = 0x01;
 pub const SYN: u8 = 0x02;
 pub const RST: u8 = 0x04;
+pub const PSH: u8 = 0x08;
 pub const ACK: u8 = 0x10;
 pub const URG: u8 = 0x20;
 pub const CWR: u8 = 0x80;
@@ -194,6 +195,29 @@ fn segment(b: &[u8], tcp: &Tcp, from: usize, length: usize) -> Vec<u8> {
     // The driver's helper fills both checksums in before anything is sent.
     put16(&mut out, tcp.offset + 16, 0);
     out
+}
+
+/// Cuts a TCP packet larger than the line carries into the ones that would have left the
+/// network card, so that one of them cannot hold the line for as long as forty.
+pub fn split_large(b: &[u8], mtu: usize) -> Option<Vec<Vec<u8>>> {
+    if b.len() <= mtu {
+        return None;
+    }
+    let tcp = tcp(b)?;
+    let room = mtu.checked_sub(tcp.payload).filter(|&room| room > 0)?;
+    let payload = tcp.end - tcp.payload;
+    let count = payload.div_ceil(room);
+    Some((0..count).map(|i| {
+        let from = i * room;
+        let mut part = segment(b, &tcp, from, room.min(payload - from));
+        if !tcp.ipv6 {
+            put16(&mut part, 4, be16(b, 4).wrapping_add(i as u16));
+        }
+        if i + 1 < count {
+            part[tcp.offset + 13] &= !(FIN | PSH);
+        }
+        part
+    }).collect())
 }
 
 /// The handshake's next state when it leads into a login: 2 (login) or 3 (transfer).

@@ -11,6 +11,7 @@ using DpiBypass.Core.Ipc;
 using DpiBypass.Core.Logging;
 using DpiBypass.Core.Onboarding;
 using DpiBypass.Core.Startup;
+using DpiBypass.Core.Updates;
 using Microsoft.Win32;
 
 namespace DpiBypass.App;
@@ -81,6 +82,9 @@ public partial class App : Application
     /// </summary>
     private static readonly TimeSpan RedundantActivationWindow = TimeSpan.FromMinutes(1);
 
+    /// <summary>Launches closer together than this are one impatient double-click.</summary>
+    private static readonly TimeSpan SameLaunch = TimeSpan.FromSeconds(3);
+
     /// <summary>How long the UI self test waits for a window before reporting failure.</summary>
     private static readonly TimeSpan SelfTestBudget = TimeSpan.FromSeconds(40);
 
@@ -146,6 +150,7 @@ public partial class App : Application
     private DateTime _lastRedundantActivation;
 
     private bool _selfTest;
+    private bool _resume;
 
     /// <summary>What this process exits with. Only the self test sets anything else.</summary>
     private int _exitCode;
@@ -228,6 +233,7 @@ public partial class App : Application
             + $"klasör: {AppPaths.InstallDirectory} · komut satırı: {(e.Args.Length == 0 ? "(yok)" : string.Join(' ', e.Args))}");
 
         _selfTest = StartupPlan.HasSwitch(e.Args, SelfTestSwitch);
+        _resume = StartupPlan.HasSwitch(e.Args, StartupPlan.ResumeSwitch);
 
         // The logon task now fires on its own trigger rather than waiting to be started
         // by the Run key, which is what makes autostart survive a registry entry going
@@ -294,6 +300,7 @@ public partial class App : Application
 
         StartupTrace.Mark("MainViewModel kurucusu başladı");
         _viewModel = new MainViewModel(_service, Dispatcher, integrationEnabled: !_selfTest);
+        if (UpdateInstaller.IsAvailable) _viewModel.InstallUpdate = InstallUpdateAsync;
         StartupTrace.Mark("MainViewModel kurucusu bitti");
 
         // The palette is applied before the window is built so the first frame is
@@ -302,6 +309,11 @@ public partial class App : Application
         StartupTrace.Mark("tema başlatılıyor");
         TryApplyTheme();
         ApplyMotionPreference();
+        // Windows' own switch can be flipped while the app is open.
+        SystemParameters.StaticPropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(SystemParameters.ClientAreaAnimation)) ApplyMotionPreference();
+        };
         StartupTrace.Mark($"tema hazır · koyu={_theme?.IsDark}");
 
         StartupTrace.Mark("bildirim alanı simgesi başlatılıyor");
@@ -438,7 +450,9 @@ public partial class App : Application
         // saved hotspot as an unknown network until protection happened to be running.
         Guarded("Ağ takibi", () => _ = StartNetworkAwarenessAsync());
 
-        if (_service!.Settings.StartEngineOnLaunch)
+        Guarded("Güncelleme", () => _ = _viewModel!.WatchForUpdatesAsync());
+
+        if (_service!.Settings.StartEngineOnLaunch || _resume)
         {
             Guarded("Koruma", () => _ = StartEngineAsync());
         }
@@ -499,42 +513,17 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Honours "turn off animations in Windows" before any page style is resolved.
+    /// Honours "turn off animations in Windows", and the app's own switch for less of it.
     /// </summary>
-    /// <remarks>
-    /// A swap rather than an edit, and it has to happen here. The window used to clear
-    /// the entrance trigger from the style after <c>InitializeComponent</c>, which could
-    /// not work twice over: a style is sealed the first time it is applied, so mutating
-    /// its trigger collection throws, and the pages had already resolved the style by
-    /// then anyway. Replacing the resource before the window is built means every page
-    /// simply picks up the version without the animation.
-    /// </remarks>
     private void ApplyMotionPreference()
     {
-        try
+        var wanted = SystemParameters.ClientAreaAnimation && _service?.Settings.ReduceMotion != true;
+        if (Motion.Wanted != wanted)
         {
-            // Windows' own preference wins outright; the app's switch can only turn motion
-            // further down. Somebody who asked Windows for no animation does not then get
-            // some because an application's own default disagreed.
-            var wanted = SystemParameters.ClientAreaAnimation && _service?.Settings.ReduceMotion != true;
-
-            var replacement = wanted ? "PageSurfaceAnimatedStyle" : "PageSurfaceStaticStyle";
-            if (Resources[replacement] is Style style && !ReferenceEquals(Resources["PageSurfaceStyle"], style))
-            {
-                Resources["PageSurfaceStyle"] = style;
-                AppLog.Info(wanted
-                    ? "Sayfa geçiş animasyonu açık."
-                    : "Hareket azaltma etkin; sayfa geçiş animasyonu kullanılmıyor.");
-            }
-
-        }
-        catch (Exception ex)
-        {
-            // A 180ms fade is not worth a failed start.
-            AppLog.Error("Sayfa geçiş animasyonu tercihi uygulanamadı", ex);
+            Motion.Wanted = wanted;
+            AppLog.Info(wanted ? "Animasyonlar açık." : "Hareket azaltma etkin; animasyon kullanılmıyor.");
         }
     }
-
 
     private bool TryCreateWindow()
     {
@@ -638,7 +627,7 @@ public partial class App : Application
         _tray?.Notify(
             AppPaths.ProductName,
             "Koruma çalışmaya devam ediyor. Pencereyi geri getirmek için saatin yanındaki "
-                + "ok (^) altında bulunan simgeye tıklayın ya da kısayolu yeniden çalıştırın.");
+                + "ok (^) altında bulunan simgeye tıkla ya da kısayolu yeniden çalıştır.");
     }
 
     /// <summary>
@@ -1036,7 +1025,7 @@ public partial class App : Application
             return;
         }
 
-        _window.ApplyAppearance(_service?.Settings.Appearance ?? AppearanceMode.System);
+        _window.ApplyAppearance(_service?.Settings.Appearance ?? AppearanceMode.Mica);
     }
 
     /// <summary>
@@ -1046,16 +1035,6 @@ public partial class App : Application
     /// Marked as the user's own request, which is what lets it clear a suppression an
     /// earlier watchdog put in place. Somebody opening Settings and choosing Mica has told
     /// us more directly than any heuristic could that they can see their window.
-    /// </remarks>
-    /// <summary>
-    /// Re-picks the page surface style after the user changed the motion preference.
-    /// </summary>
-    /// <remarks>
-    /// The connection ring reacts immediately, because it reads the preference through a
-    /// binding. The page entrance cannot: it is an EventTrigger in a Style, and a Style is
-    /// sealed the first time it is applied, so an already-built page keeps the animation it
-    /// was created with. Swapping the resource covers every page not yet visited - the rail
-    /// builds them on first use - and the rest follow on the next launch.
     /// </remarks>
     private void OnMotionPreferenceChanged(bool _) => ApplyMotionPreference();
 
@@ -1145,7 +1124,7 @@ public partial class App : Application
             MessageBox.Show(
                 $"{AppPaths.ProductName} bu bilgisayarda başka bir kullanıcı oturumunda çalışıyor.\n\n"
                     + "Koruma tüm bilgisayar için tek bir kopyadan yürütülür. Uygulamayı burada "
-                    + "kullanmak için diğer oturumdan kapatın ya da o oturumu kapatın.",
+                    + "kullanmak için diğer oturumdan kapat ya da o oturumu kapat.",
                 AppPaths.ProductName,
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
@@ -1206,7 +1185,7 @@ public partial class App : Application
         MessageBox.Show(
             $"{AppPaths.ProductName} uygulamasının yanıt vermeyen bir kopyası kapatılamadı.\n\n"
                 + "İkinci bir ağ motoru başlatılmadı. Görev Yöneticisi'nden DPI Bypass işlemini "
-                + "sonlandırıp uygulamayı yeniden açın.",
+                + "sonlandırıp uygulamayı yeniden aç.",
             AppPaths.ProductName,
             MessageBoxButton.OK,
             MessageBoxImage.Warning);
@@ -1291,6 +1270,7 @@ public partial class App : Application
             tray.ToggleRequested += () => _viewModel?.ToggleCommand.Execute(null);
             tray.TestRequested += () => _viewModel?.TestCommand.Execute(null);
             tray.ExitRequested += () => _ = ShutdownAsync();
+            _viewModel!.UpdateNotice += (title, message) => _tray?.Notify(title, message);
 
             _tray = tray;
             _viewModel!.StateChanged += () =>
@@ -1361,7 +1341,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             AppLog.Error("Bağımsız ağ özellikleri başlatılamadı", ex);
-            _tray?.Notify(AppPaths.ProductName, "Ping düşürme başlatılamadı; NIC ayarları değiştirilmedi.", warning: true);
+            _tray?.Notify(AppPaths.ProductName, "Ping düşürme başlatılamadı. İnternetin çalışmaya devam ediyor.", warning: true);
         }
     }
 
@@ -1501,10 +1481,15 @@ public partial class App : Application
     /// perfectly. Someone launching the application again, twice, while this process
     /// says its window is already up and not minimised, is telling us the one thing we
     /// cannot measure. So the material goes, on this machine, permanently.
+    /// <para>
+    /// Which is a lot to conclude, so two innocent explanations are left out: a shortcut
+    /// clicked too often in one go, and somebody who has pressed a button in this window
+    /// and can therefore see it.
+    /// </para>
     /// </remarks>
     private void NoteRedundantActivation(WindowObservation before)
     {
-        if (_window is not { BackdropActive: true }
+        if (_window is not { BackdropActive: true, UsedOnBackdrop: false }
             || before.Minimised
             || !WindowHealthEvaluator.Evaluate(before).IsReachable)
         {
@@ -1513,6 +1498,11 @@ public partial class App : Application
         }
 
         var now = DateTime.UtcNow;
+        if (now - _lastRedundantActivation < SameLaunch)
+        {
+            return;
+        }
+
         _redundantActivations = now - _lastRedundantActivation <= RedundantActivationWindow
             ? _redundantActivations + 1
             : 1;
@@ -1535,16 +1525,9 @@ public partial class App : Application
     /// <summary>Remembers that this machine must never be offered the material again.</summary>
     private void PersistBackdropOptOut()
     {
-        var service = _service;
-        if (service is null || service.Settings.DisableWindowBackdrop)
-        {
-            return;
-        }
-
         try
         {
-            service.Settings.DisableWindowBackdrop = true;
-            service.SaveSettings();
+            _viewModel?.GiveUpBackdrop();
         }
         catch (Exception ex)
         {
@@ -1719,6 +1702,17 @@ public partial class App : Application
         {
             AppLog.Error("Koruma durdurulamadı", ex);
         }
+    }
+
+    /// <summary>Gives an update to Setup, and closes this app once Setup has its permission.</summary>
+    private async Task<UpdateStart> InstallUpdateAsync(string setup, AppUpdate update)
+    {
+        var resume = _service!.State is ProtectionState.Starting or ProtectionState.Running or ProtectionState.Degraded;
+        var outcome = await UpdateInstaller.StartAsync(setup, update, resume, light: _theme?.IsDark == false, still: !Motion.Wanted)
+            .ConfigureAwait(true);
+        AppLog.Info($"Güncelleme {update.Version}: {outcome}.");
+        if (outcome == UpdateStart.Started) _ = ShutdownAsync();
+        return outcome;
     }
 
     private async Task ShutdownAsync()

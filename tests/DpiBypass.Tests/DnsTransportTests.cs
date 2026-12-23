@@ -247,13 +247,6 @@ public sealed class DnsProxyWireTests
         }
     }
 
-    private static int FreePort()
-    {
-        using var probe = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
-        probe.Bind(new IPEndPoint(IPAddress.Loopback, 0));
-        return ((IPEndPoint)probe.LocalEndPoint!).Port;
-    }
-
     /// <summary>
     /// Two questions down one TCP connection, both answered in full.
     /// </summary>
@@ -265,7 +258,7 @@ public sealed class DnsProxyWireTests
     [Fact]
     public async Task SuccessiveQueriesOnOneTcpConnectionAreEachAnsweredInFull()
     {
-        var port = FreePort();
+        var port = LoopbackPort.Free();
         using var resolver = new DohResolver(
             chain: [DohResolver.Cloudflare],
             transport: new ScriptedDoh(answers: 16));
@@ -296,7 +289,7 @@ public sealed class DnsProxyWireTests
     [Fact]
     public async Task ALargeUdpAnswerComesBackTruncatedRatherThanCutInHalf()
     {
-        var port = FreePort();
+        var port = LoopbackPort.Free();
         using var resolver = new DohResolver(
             chain: [DohResolver.Cloudflare],
             transport: new ScriptedDoh(answers: 40));
@@ -326,7 +319,7 @@ public sealed class DnsProxyWireTests
     [Fact]
     public async Task AnEdnsClientReceivesTheWholeAnswerInOneDatagram()
     {
-        var port = FreePort();
+        var port = LoopbackPort.Free();
         using var resolver = new DohResolver(
             chain: [DohResolver.Cloudflare],
             transport: new ScriptedDoh(answers: 40));
@@ -356,7 +349,7 @@ public sealed class DnsProxyWireTests
     [Fact]
     public async Task AClientThatDisappearsDoesNotLeaveTheProxyHoldingTheConnection()
     {
-        var port = FreePort();
+        var port = LoopbackPort.Free();
         using var resolver = new DohResolver(
             chain: [DohResolver.Cloudflare],
             transport: new ScriptedDoh(answers: 8));
@@ -390,7 +383,7 @@ public sealed class DnsProxyWireTests
     [Fact]
     public async Task AConnectionThatSendsNothingIsClosedRatherThanHeld()
     {
-        var port = FreePort();
+        var port = LoopbackPort.Free();
         using var resolver = new DohResolver(
             chain: [DohResolver.Cloudflare],
             transport: new ScriptedDoh(answers: 2));

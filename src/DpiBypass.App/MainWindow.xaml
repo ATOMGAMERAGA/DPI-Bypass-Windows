@@ -14,7 +14,7 @@
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
         Icon="Assets/dpibypass.ico"
-        FontFamily="Segoe UI Variable Display, Segoe UI Variable, Segoe UI">
+        FontFamily="{StaticResource Type.Family}">
 
     <!-- The converters live in Theme/Shared.xaml, not here: styles in that file use them,
          and a StaticResource in a merged dictionary cannot see a window's own resources. -->
@@ -51,6 +51,7 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
@@ -73,12 +74,26 @@
                                Foreground="{DynamicResource AppTextPrimaryBrush}" />
                 </StackPanel>
 
+                <!-- There for as long as there is a newer version, on every page. It opens the
+                     question again; nothing is downloaded by accident. -->
+                <Button Grid.Column="2"
+                        x:Name="UpdateButton"
+                        Margin="0,0,12,0"
+                        VerticalAlignment="Center"
+                        Visibility="{Binding HasUpdate, Converter={StaticResource BoolToVisibilityConverter}}"
+                        Style="{StaticResource SecondaryActionButtonStyle}"
+                        infra:ActionButton.Symbol="ArrowDownload"
+                        infra:Motion.Reveal="-8"
+                        Command="{Binding ShowUpdateCommand}"
+                        Content="{Binding UpdateButtonCaption}" />
+
                 <!-- Live protection status. Shape and colour both react to the
                      severity; the detail rides on the tooltip. -->
-                <Border Grid.Column="2"
+                <Border Grid.Column="3"
                         Style="{StaticResource StatusPillBorderStyle}"
                         Visibility="{Binding ElementName=NavigationTabs, Path=SelectedIndex, Converter={StaticResource FirstPageToHiddenConverter}}"
                         Margin="0,0,12,0"
+                        infra:Motion.Reveal="0"
                         VerticalAlignment="Center"
                         ToolTip="{Binding StatusDetail}"
                         AutomationProperties.Name="Koruma durumu">
@@ -97,12 +112,13 @@
                 <!-- The primary action is reachable from every page. On the status page it is
                      the ring itself, so there the bar keeps the space but not a second
                      button that does the same thing under another shape. -->
-                <Button Grid.Column="3"
+                <Button Grid.Column="4"
                         Style="{StaticResource PrimaryActionButtonStyle}"
                         Width="190"
                         VerticalAlignment="Center"
                         Visibility="{Binding ElementName=NavigationTabs, Path=SelectedIndex, Converter={StaticResource FirstPageToHiddenConverter}}"
                         infra:ActionButton.Symbol="Shield"
+                        infra:Motion.Reveal="0"
                         Command="{Binding ToggleCommand}"
                         Content="{Binding ToggleCaption}" />
             </Grid>
@@ -132,26 +148,25 @@
                              and what the engine is doing cannot disagree: there is no
                              timer here, no percentage, and no state the screen can invent
                              for itself. -->
-                        <Border Style="{StaticResource HeroCardStyle}" Margin="0,0,0,12" Padding="20,16,20,10">
-                            <StackPanel HorizontalAlignment="Center">
+                        <Border Style="{StaticResource HeroCardStyle}" Margin="{StaticResource Gap.Stack}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
 
-                                <Grid Width="196" Height="196" HorizontalAlignment="Center">
-                                    <Ellipse Style="{StaticResource ConnectionRingTrackStyle}"
-                                             Width="176" Height="176" />
+                                <!-- The ring decides the card's height, so nothing the words
+                                     beside it do - a longer sentence, a cancel button -
+                                     moves the rest of the page while it is being watched. -->
+                                <Grid Grid.Column="0" Width="168" Height="168" Margin="4,4,28,4">
+                                    <Ellipse Style="{StaticResource ConnectionHaloStyle}" Width="164" Height="164" />
+                                    <Ellipse Style="{StaticResource ConnectionRingTrackStyle}" Width="164" Height="164" />
+                                    <Ellipse Style="{StaticResource ConnectionWaveStyle}" Width="164" Height="164" />
+                                    <Ellipse x:Name="ConnectionRingArc" Style="{StaticResource ConnectionRingArcStyle}" Width="164" Height="164" />
 
-                                    <!-- The RotateTransform is declared here rather than in
-                                         the style: a Freezable in a Style setter is frozen
-                                         and shared, and animating one throws. -->
-                                    <Ellipse Style="{StaticResource ConnectionRingArcStyle}"
-                                             Width="176" Height="176"
-                                             RenderTransformOrigin="0.5,0.5">
-                                        <Ellipse.RenderTransform>
-                                            <RotateTransform Angle="0" />
-                                        </Ellipse.RenderTransform>
-                                    </Ellipse>
-
-                                    <Ellipse Style="{StaticResource ConnectionRingCompleteStyle}"
-                                             Width="176" Height="176" />
+                                    <Ellipse x:Name="ConnectionRingComplete"
+                                             Style="{StaticResource ConnectionRingCompleteStyle}"
+                                             Width="164" Height="164" />
 
                                     <Button x:Name="ConnectButton"
                                             Style="{StaticResource ConnectButtonStyle}"
@@ -160,53 +175,61 @@
                                             ToolTip="{Binding ConnectionAction}" />
                                 </Grid>
 
-                                <TextBlock Text="{Binding ConnectionTitle}"
-                                           Style="{StaticResource ConnectionTitleStyle}"
-                                           Margin="0,20,0,0"
-                                           AutomationProperties.LiveSetting="Polite"
-                                           AutomationProperties.Name="Bağlantı durumu" />
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding ConnectionTitle}"
+                                               Style="{StaticResource ConnectionTitleStyle}"
+                                               AutomationProperties.LiveSetting="Polite"
+                                               AutomationProperties.Name="Bağlantı durumu" />
 
-                                <TextBlock Text="{Binding ConnectionDetail}"
-                                           Style="{StaticResource ConnectionDetailStyle}" />
+                                    <TextBlock Text="{Binding ConnectionDetail}"
+                                               Style="{StaticResource ConnectionDetailStyle}" />
 
-                                <!-- Its own line, because "the engine is running" and "the
-                                     site actually answers" are two different facts, and one
-                                     green headline for both is how a reassuring window ends
-                                     up in front of a connection that is not working. -->
-                                <TextBlock Text="{Binding VerificationSummary, Mode=OneWay}"
-                                           Tag="{Binding VerificationSeverity, Mode=OneWay}"
-                                           Style="{StaticResource SeverityStatusLineStyle}"
-                                           Margin="0,10,0,0"
-                                           HorizontalAlignment="Center"
-                                           TextAlignment="Center"
-                                           MaxWidth="420"
-                                           Visibility="{Binding VerificationSummary, Mode=OneWay, Converter={StaticResource EmptyToCollapsedConverter}}"
-                                           AutomationProperties.Name="Hedef site doğrulaması"
-                                           AutomationProperties.LiveSetting="Polite" />
+                                    <!-- Its own line, because "the engine is running" and "the
+                                         site actually answers" are two different facts, and one
+                                         green headline for both is how a reassuring window ends
+                                         up in front of a connection that is not working. -->
+                                    <TextBlock Text="{Binding VerificationSummary, Mode=OneWay}"
+                                               Tag="{Binding VerificationSeverity, Mode=OneWay}"
+                                               Style="{StaticResource SeverityStatusLineStyle}"
+                                               infra:Motion.Words="{Binding VerificationSummary, Mode=OneWay}"
+                                               infra:Motion.Reveal="4"
+                                               Margin="0,8,0,0"
+                                               HorizontalAlignment="Left"
+                                               MaxWidth="460"
+                                               Visibility="{Binding VerificationSummary, Mode=OneWay, Converter={StaticResource EmptyToCollapsedConverter}}"
+                                               AutomationProperties.Name="Hedef site doğrulaması"
+                                               AutomationProperties.LiveSetting="Polite" />
 
-                                <TextBlock Style="{StaticResource CaptionStyle}"
-                                           Margin="0,14,0,0"
-                                           HorizontalAlignment="Center"
-                                           TextAlignment="Center">
-                                    <Run Text="Korunan:" />
-                                    <Run Text="{Binding SelectedScope.Title, Mode=OneWay}" FontWeight="SemiBold" />
-                                </TextBlock>
-
-                                <!-- Cancel is only there while there is something to
-                                     cancel, but its space always is: Hidden rather than
-                                     Collapsed, so pressing connect does not push the rest
-                                     of the card down by 50 DIP at the exact moment the
-                                     user is watching it. -->
-                                <Button Content="İptal et"
-                                        Margin="0,10,0,0"
-                                        MinWidth="120"
-                                        HorizontalAlignment="Center"
-                                        Style="{StaticResource SecondaryActionButtonStyle}"
-                                        infra:ActionButton.Symbol="Dismiss"
-                                        IsTabStop="{Binding CanCancelConnection}"
-                                        Command="{Binding CancelConnectionCommand}"
-                                        Visibility="{Binding CanCancelConnection, Converter={StaticResource BoolToHiddenConverter}}" />
-                            </StackPanel>
+                                    <!-- One slot, two contents: what is protected while the app
+                                         is at rest, and the way out while it is working. They
+                                         are never needed together, so neither reserves an empty
+                                         gap for the other. -->
+                                    <Grid Margin="0,16,0,0" MinHeight="36">
+                                        <Button Style="{StaticResource SecondaryActionButtonStyle}"
+                                                infra:ActionButton.Symbol="Target"
+                                                infra:Motion.Reveal="4"
+                                                HorizontalAlignment="Left"
+                                                Tag="1"
+                                                Click="OnHelpTopic"
+                                                ToolTip="{Binding SelectedScope.Title, Mode=OneWay}"
+                                                AutomationProperties.Name="{Binding SelectedScope.Title, Mode=OneWay, StringFormat='Korunan: {0}. Değiştir'}"
+                                                Visibility="{Binding CanCancelConnection, Converter={StaticResource InverseBoolToVisibilityConverter}}">
+                                            <TextBlock TextTrimming="CharacterEllipsis">
+                                                <Run Text="Korunan:" Foreground="{DynamicResource AppTextSecondaryBrush}" />
+                                                <Run Text="{Binding SelectedScope.Title, Mode=OneWay}" />
+                                            </TextBlock>
+                                        </Button>
+                                        <Button Content="İptal et"
+                                                MinWidth="120"
+                                                HorizontalAlignment="Left"
+                                                Style="{StaticResource SecondaryActionButtonStyle}"
+                                                infra:ActionButton.Symbol="Dismiss"
+                                                infra:Motion.Reveal="4"
+                                                Command="{Binding CancelConnectionCommand}"
+                                                Visibility="{Binding CanCancelConnection, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                    </Grid>
+                                </StackPanel>
+                            </Grid>
                         </Border>
 
                         <!-- Applied, but not written down. The setting is doing what the
@@ -215,6 +238,7 @@
                              carries the meaning as well as the colour. -->
                         <Border Style="{StaticResource NoticeCardStyle}"
                                 Margin="0,0,0,12"
+                                infra:Motion.Reveal="-8"
                                 AutomationProperties.Name="Ayar kaydetme uyarısı"
                                 Visibility="{Binding SettingsSaveFailed, Converter={StaticResource BoolToVisibilityConverter}}">
                             <Grid>
@@ -244,120 +268,86 @@
                             </Grid>
                         </Border>
 
+                        <!-- Windows itself is what slows downloads down here. Only shown on a
+                             machine where that is so. -->
+                        <Border Style="{StaticResource NoticeCardStyle}"
+                                Margin="0,0,0,12"
+                                infra:Motion.Reveal="-8"
+                                AutomationProperties.Name="İndirme hızı"
+                                Visibility="{Binding IsSpeedNoticeVisible, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <infra:FluentIcon Symbol="TopSpeed"
+                                                  Size="{StaticResource IconSize.Body}"
+                                                  Margin="0,2,12,0"
+                                                  VerticalAlignment="Top"
+                                                  Foreground="{DynamicResource AppAccentBrush}" />
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Style="{StaticResource NoticeTextStyle}"
+                                               TextWrapping="Wrap"
+                                               AutomationProperties.LiveSetting="Polite"
+                                               Text="{Binding SpeedNotice, Mode=OneWay}" />
+                                    <WrapPanel Margin="0,10,0,0">
+                                        <Button Content="Düzelt"
+                                                MinWidth="110"
+                                                Margin="0,0,8,0"
+                                                Style="{StaticResource PrimaryActionButtonStyle}"
+                                                Command="{Binding RepairSpeedCommand}"
+                                                Visibility="{Binding CanRepairSpeed, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                        <Button Content="{Binding KeepSpeedLabel, Mode=OneWay}"
+                                                MinWidth="110"
+                                                Style="{StaticResource SecondaryActionButtonStyle}"
+                                                Command="{Binding KeepSpeedCommand}" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
                         <!-- ===== What people come here for =====
                              Named after the problem, not after the feature: somebody whose
                              site does not open has no reason to know that the answer is
                              called a method, or which page it is on. -->
-                        <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12" AutomationProperties.Name="Sık karşılaşılan durumlar">
+                        <Border x:Name="HelpCard" Style="{StaticResource CardStyle}" Margin="0,0,0,12" Padding="10" AutomationProperties.Name="Sık karşılaşılan durumlar">
                             <StackPanel>
-                                <TextBlock Text="Bir sorun mu var?" Style="{StaticResource SectionTitleStyle}" Margin="0" />
+                                <TextBlock Text="Bir sorun mu var?" Style="{StaticResource SectionTitleStyle}" Margin="10,4,10,8" />
 
-                                <Grid Margin="0,14,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <infra:FluentIcon Grid.Column="0"
-                                                      Symbol="ArrowClockwise"
-                                                      Size="{StaticResource IconSize.Body}"
-                                                      Margin="2,0,14,0"
-                                                      VerticalAlignment="Center"
-                                                      Foreground="{DynamicResource AppAccentBrush}" />
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                        <TextBlock Text="Discord ya da bir site hâlâ açılmıyor" Style="{StaticResource BodyStyle}" FontWeight="SemiBold" />
-                                        <TextBlock Text="Koruma açıkken bu ağda çalışan başka bir yöntem arar." Style="{StaticResource HintStyle}" Margin="0,2,0,0" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                    <Button Grid.Column="2"
-                                            Content="Yeniden dene"
-                                            Width="150"
-                                            Margin="12,0,0,0"
-                                            VerticalAlignment="Center"
-                                            Style="{StaticResource SecondaryActionButtonStyle}"
-                                            AutomationProperties.Name="Discord ya da bir site hâlâ açılmıyor: Yeniden dene"
-                                            Command="{Binding RetuneCommand}" />
-                                </Grid>
+                                <Button Content="Discord ya da bir site hâlâ açılmıyor"
+                                        infra:ActionButton.Description="Bu ağda çalışan başka bir yöntem arar. Koruma açıkken çalışır."
+                                        infra:ActionButton.Symbol="ArrowClockwise"
+                                        infra:ActionButton.Verb="Yeniden dene"
+                                        Style="{StaticResource HelpRowStyle}"
+                                        AutomationProperties.Name="Discord ya da bir site hâlâ açılmıyor: Yeniden dene"
+                                        Command="{Binding RetuneCommand}" />
 
-                                <Grid Margin="0,14,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <infra:FluentIcon Grid.Column="0"
-                                                      Symbol="Globe"
-                                                      Size="{StaticResource IconSize.Body}"
-                                                      Margin="2,0,14,0"
-                                                      VerticalAlignment="Center"
-                                                      Foreground="{DynamicResource AppAccentBrush}" />
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                        <TextBlock Text="Açılmayan site listede yok" Style="{StaticResource BodyStyle}" FontWeight="SemiBold" />
-                                        <TextBlock Text="Adresini yazıp korunan sitelere eklersin." Style="{StaticResource HintStyle}" Margin="0,2,0,0" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                    <Button Grid.Column="2"
-                                            Content="Site ekle"
-                                            Width="150"
-                                            Margin="12,0,0,0"
-                                            VerticalAlignment="Center"
-                                            Style="{StaticResource SecondaryActionButtonStyle}"
-                                            AutomationProperties.Name="Açılmayan site listede yok: Site ekle"
-                                            Tag="2"
-                                            Click="OnHelpTopic" />
-                                </Grid>
+                                <Button Content="Açılmayan site listede yok"
+                                        infra:ActionButton.Description="Adresini yazıp korunan sitelere eklersin."
+                                        infra:ActionButton.Symbol="Globe"
+                                        infra:ActionButton.Verb="Site ekle"
+                                        Style="{StaticResource HelpRowStyle}"
+                                        AutomationProperties.Name="Açılmayan site listede yok: Site ekle"
+                                        Tag="2"
+                                        Click="OnHelpTopic" />
 
-                                <Grid Margin="0,14,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <infra:FluentIcon Grid.Column="0"
-                                                      Symbol="Wifi"
-                                                      Size="{StaticResource IconSize.Body}"
-                                                      Margin="2,0,14,0"
-                                                      VerticalAlignment="Center"
-                                                      Foreground="{DynamicResource AppAccentBrush}" />
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                        <TextBlock Text="Telefonumun internetini kullanıyorum" Style="{StaticResource BodyStyle}" FontWeight="SemiBold" />
-                                        <TextBlock Text="Vodafone Sınırsız Modu, paylaşılan internetin ayrı kotadan düşmesini önlemeye çalışır." Style="{StaticResource HintStyle}" Margin="0,2,0,0" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                    <Button Grid.Column="2"
-                                            Content="Modu göster"
-                                            Width="150"
-                                            Margin="12,0,0,0"
-                                            VerticalAlignment="Center"
-                                            Style="{StaticResource SecondaryActionButtonStyle}"
-                                            AutomationProperties.Name="Telefonumun internetini kullanıyorum: Modu göster"
-                                            Tag="4:VodafoneSection"
-                                            Click="OnHelpTopic" />
-                                </Grid>
+                                <Button Content="Telefonumun internetini kullanıyorum"
+                                        infra:ActionButton.Description="Vodafone Sınırsız Modu, internetin ayrı kotadan düşmesini önlemeye çalışır."
+                                        infra:ActionButton.Symbol="Wifi"
+                                        infra:ActionButton.Verb="Modu göster"
+                                        Style="{StaticResource HelpRowStyle}"
+                                        AutomationProperties.Name="Telefonumun internetini kullanıyorum: Modu göster"
+                                        Tag="4:VodafoneSection"
+                                        Click="OnHelpTopic" />
 
-                                <Grid Margin="0,14,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <infra:FluentIcon Grid.Column="0"
-                                                      Symbol="TopSpeed"
-                                                      Size="{StaticResource IconSize.Body}"
-                                                      Margin="2,0,14,0"
-                                                      VerticalAlignment="Center"
-                                                      Foreground="{DynamicResource AppAccentBrush}" />
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                        <TextBlock Text="Oyunda ping yüksek" Style="{StaticResource BodyStyle}" FontWeight="SemiBold" />
-                                        <TextBlock Text="Ayarları tek tek dener, yalnızca gerçekten işe yarayanı bırakır." Style="{StaticResource HintStyle}" Margin="0,2,0,0" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                    <Button Grid.Column="2"
-                                            Content="Pingi düşür"
-                                            Width="150"
-                                            Margin="12,0,0,0"
-                                            VerticalAlignment="Center"
-                                            Style="{StaticResource SecondaryActionButtonStyle}"
-                                            AutomationProperties.Name="Oyunda ping yüksek: Pingi düşür"
-                                            Tag="4:LatencySection"
-                                            Click="OnHelpTopic" />
-                                </Grid>
+                                <Button Content="Oyunda ping yüksek"
+                                        infra:ActionButton.Description="Bir şey inerken ya da yüklenirken yükselen ping'i düşürür."
+                                        infra:ActionButton.Symbol="TopSpeed"
+                                        infra:ActionButton.Verb="Pingi düşür"
+                                        Style="{StaticResource HelpRowStyle}"
+                                        AutomationProperties.Name="Oyunda ping yüksek: Pingi düşür"
+                                        Tag="4:LatencySection"
+                                        Click="OnHelpTopic" />
                             </StackPanel>
                         </Border>
 
@@ -457,7 +447,7 @@
                                         <TextBlock Text="{Binding DnsSummary}" Style="{StaticResource MonospaceStyle}" Margin="0,8,0,0" />
                                         <TextBlock Style="{StaticResource CaptionStyle}"
                                                    Margin="0,12,0,0"
-                                                   Text="Yalnızca bağlantının ilk veri paketi işlenir. Ping, ses trafiği ve indirme hızı çekirdek süzgecine hiç girmediği için etkilenmez." />
+                                                   Text="Yalnızca bağlantının ilk mesajı işlenir. Ping, ses trafiği ve indirmeler buraya hiç girmez. Ping düşürme ayrı çalışır; açıksa ve hattın doluysa büyük aktarımları biraz yavaşlatır." />
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
@@ -528,7 +518,8 @@
                                            Text="Tarayıcılar bazen QUIC denen ayrı bir bağlantı türü kullanır ve koruma ona uygulanamaz. Bu seçenek açıkken tarayıcı normal bağlantıya döner. Açık bırakman önerilir." />
                                 <CheckBox Content="QUIC'i engelle (önerilen)"
                                           Margin="0,12,0,0"
-                                          Style="{StaticResource SwitchStyle}"
+                                          Padding="0,12,0,0"
+                                          Style="{StaticResource SettingSwitchStyle}"
                                           IsChecked="{Binding BlockQuic, Mode=TwoWay}" />
                             </StackPanel>
                         </Border>
@@ -549,7 +540,7 @@
                 </TabItem.Header>
                 <infra:DeferredTabContent.Template>
                     <DataTemplate>
-                <Grid>
+                <Grid infra:Motion.Entrance="True">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
@@ -559,7 +550,7 @@
                     <StackPanel Grid.Row="0">
                         <TextBlock Text="Korunan siteler" Style="{StaticResource PageTitleStyle}" />
                         <TextBlock Style="{StaticResource CaptionStyle}"
-                                   Text="Bu listedeki alan adlarına giden bağlantılarda atlatma uygulanır. Alt alan adları kendiliğinden kapsanır." />
+                                   Text="Bu listedeki siteler korunur. Alt alan adları da kendiliğinden korunur." />
                         <TextBlock Text="{Binding DomainSummary}" Style="{StaticResource CaptionStyle}" Margin="0,6,0,0" />
                     </StackPanel>
 
@@ -579,6 +570,11 @@
                                          Padding="10,7"
                                          AutomationProperties.Name="Eklenecek alan adı"
                                          Text="{Binding NewDomain, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Grid.Column="0"
+                                           Text="Örneğin: ornek.com"
+                                           Margin="12,0,0,0"
+                                           Tag="{Binding NewDomain}"
+                                           Style="{StaticResource PlaceholderStyle}" />
                                 <Button Grid.Column="1"
                                         Content="Ekle"
                                         MinWidth="100"
@@ -599,12 +595,11 @@
                                        Margin="0,8,0,0" />
 
                             <CheckBox Content="Yeni engelli siteleri kendiliğinden bul (önerilen)"
-                                      Margin="0,14,0,0"
-                                      Style="{StaticResource SwitchStyle}"
+                                      Margin="0,12,0,0"
+                                      Padding="0,12,0,0"
+                                      infra:ActionButton.Description="Yeni açtığın bir site yalnızca korumayla açılıyorsa sınanır ve listeye kalıcı olarak eklenir."
+                                      Style="{StaticResource SettingSwitchStyle}"
                                       IsChecked="{Binding AutoDiscover, Mode=TwoWay}" />
-                            <TextBlock Style="{StaticResource CaptionStyle}"
-                                       Margin="52,4,0,0"
-                                       Text="Açtığınız yeni bir alan adı atlatmasız açılmayıp atlatmayla açılıyorsa sessizce sınanır ve kalıcı olarak listeye eklenir." />
                         </StackPanel>
                     </Border>
 
@@ -626,6 +621,10 @@
                                              Padding="30,6,8,6"
                                              AutomationProperties.Name="Alan adı ara"
                                              Text="{Binding DomainFilter, UpdateSourceTrigger=PropertyChanged}" />
+                                    <TextBlock Text="Listede ara"
+                                               Margin="34,0,0,0"
+                                               Tag="{Binding DomainFilter}"
+                                               Style="{StaticResource PlaceholderStyle}" />
                                     <infra:FluentIcon Symbol="Search"
                                                       Size="{StaticResource IconSize.Small}"
                                                       HorizontalAlignment="Left"
@@ -681,7 +680,7 @@
                                         <TextBlock Text="Gösterilecek alan adı yok."
                                                    Style="{StaticResource BodyStyle}"
                                                    HorizontalAlignment="Center" />
-                                        <TextBlock Text="Aramayı temizleyin ya da yukarıdaki alandan yeni bir alan adı ekleyin."
+                                        <TextBlock Text="Aramayı temizle ya da yukarıdan yeni bir alan adı ekle."
                                                    Style="{StaticResource CaptionStyle}"
                                                    Margin="0,4,0,0"
                                                    HorizontalAlignment="Center" />
@@ -715,7 +714,7 @@
 
                         <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
                             <StackPanel>
-                                <TextBlock Text="Bulunduğunuz ağ" Style="{StaticResource SectionTitleStyle}" />
+                                <TextBlock Text="Bulunduğun ağ" Style="{StaticResource SectionTitleStyle}" />
                                 <Grid Margin="0,0,0,14">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -737,11 +736,11 @@
                                 </Grid>
 
                                 <TextBlock Style="{StaticResource CaptionStyle}"
-                                           Text="Ağ değiştiğinde (örneğin başka bir Wi-Fi adına geçtiğinizde) yeni ağ için yöntem arka planda yeniden bulunur. Daha önce çalışan yöntem hatırlanır ve önce o denenir." />
+                                           Text="Ağ değiştiğinde (örneğin başka bir Wi-Fi ağına geçtiğinde) yeni ağ için yöntem arka planda yeniden bulunur. Daha önce çalışan yöntem hatırlanır ve önce o denenir." />
 
                                 <CheckBox Content="Ağ değişince yöntemi kendiliğinden yeniden ara"
-                                          Margin="0,10,0,0"
-                                          Style="{StaticResource SwitchStyle}"
+                                          Margin="0,12,0,0"
+                                          Style="{StaticResource SettingSwitchStyle}"
                                           IsChecked="{Binding AutoTuneOnNetworkChange, Mode=TwoWay}" />
 
                                 <TextBlock Text="Operatör" Style="{StaticResource FieldLabelStyle}" Margin="0,14,0,4" />
@@ -778,10 +777,12 @@
                                                    AutomationProperties.Name="Seçim gerekçesi"
                                                    AutomationProperties.LiveSetting="Polite" />
                                         <TextBlock Text="{Binding SelectionConfidenceLabel, Mode=OneWay}"
+                                                   Visibility="{Binding SelectionConfidenceLabel, Mode=OneWay, Converter={StaticResource EmptyToCollapsedConverter}}"
                                                    Style="{StaticResource HintStyle}"
                                                    Margin="0,6,0,0"
                                                    TextWrapping="Wrap" />
-                                        <TextBlock Style="{StaticResource HintStyle}" Margin="0,2,0,0">
+                                        <TextBlock Style="{StaticResource HintStyle}" Margin="0,2,0,0"
+                                                   Visibility="{Binding SelectionMeasuredAt, Mode=OneWay, Converter={StaticResource EmptyToCollapsedConverter}}">
                                             <Run Text="Ölçüm zamanı:" />
                                             <Run Text="{Binding SelectionMeasuredAt, Mode=OneWay}" />
                                         </TextBlock>
@@ -859,14 +860,11 @@
                                 </TextBlock>
 
                                 <CheckBox Content="Her otomatik taramada hızı da ölç"
-                                          Margin="0,0,0,10"
-                                          Style="{StaticResource SwitchStyle}"
+                                          Margin="0,12,0,0"
+                                          infra:ActionButton.Description="Kapalıyken tarama erişim, kararlılık ve gecikmeyi ölçer; hız ölçülmez ve sonuçta &quot;hız testi yapılmadı&quot; yazar. Ağ her değiştiğinde tarama çalıştığı için bu seçenek mobil veri kullanımını artırabilir."
+                                          Style="{StaticResource SettingSwitchStyle}"
                                           AutomationProperties.Name="Her otomatik taramada hızı da ölç"
                                           IsChecked="{Binding MeasureThroughputDuringTuning, Mode=TwoWay}" />
-                                <TextBlock Style="{StaticResource HintStyle}"
-                                           Margin="52,0,0,10"
-                                           TextWrapping="Wrap"
-                                           Text="Kapalıyken tarama erişim, kararlılık ve gecikmeyi ölçer; hız ölçülmez ve sonuçta &quot;hız testi yapılmadı&quot; yazar. Ağ her değiştiğinde tarama çalıştığı için bu seçenek mobil veri kullanımını artırabilir." />
 
                                 <StackPanel Orientation="Horizontal">
                                     <!-- Real tuning progress: only while the sweep runs. -->
@@ -888,6 +886,18 @@
                         <Border Style="{StaticResource CardStyle}">
                             <StackPanel>
                                 <TextBlock Text="Son korunan adresler" Style="{StaticResource SectionTitleStyle}" />
+                                <TextBlock Text="Koruma açıkken ziyaret ettiğin korunan siteler burada görünür.">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock" BasedOn="{StaticResource CaptionStyle}">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding ProtectedHosts.Count}" Value="0">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
                                 <ListBox Style="{StaticResource MonospaceListStyle}"
                                          ItemContainerStyle="{StaticResource DomainRowStyle}"
                                          ItemsSource="{Binding ProtectedHosts}"
@@ -963,36 +973,45 @@
                             <StackPanel>
                                 <TextBlock Text="Başlangıç ve pencere" Style="{StaticResource SectionTitleStyle}" />
                                 <CheckBox Content="Windows açılışında başlat"
-                                          Margin="0,0,0,4"
-                                          Style="{StaticResource SwitchStyle}"
+                                          BorderThickness="0"
+                                          infra:ActionButton.Description="Bilgisayar açıldığında uygulama da açılır. Yönetici izni yalnızca ilk kez sorulur."
+                                          Style="{StaticResource SettingSwitchStyle}"
                                           IsChecked="{Binding StartWithWindows, Mode=TwoWay}" />
-                                <TextBlock Style="{StaticResource CaptionStyle}"
-                                           Margin="52,0,0,10"
-                                           Text="Bilgisayar açıldığında uygulama da açılır. Yönetici izni yalnızca ilk kez sorulur." />
                                 <CheckBox Content="Açılışta pencere gösterme"
-                                          Margin="0,0,0,4"
-                                          Style="{StaticResource SwitchStyle}"
+                                          infra:ActionButton.Description="Uygulama saatin yanındaki simgede çalışır. Pencereyi açmak için o simgeye çift tıkla."
+                                          Style="{StaticResource SettingSwitchStyle}"
                                           IsChecked="{Binding StartMinimised, Mode=TwoWay}" />
-                                <TextBlock Style="{StaticResource CaptionStyle}"
-                                           Margin="52,0,0,10"
-                                           Text="Uygulama saatin yanındaki simgede çalışır. Pencereyi açmak için o simgeye çift tıkla." />
                                 <CheckBox Content="Uygulama açılınca korumayı da aç"
-                                          Margin="0,0,0,0"
-                                          Style="{StaticResource SwitchStyle}"
+                                          Style="{StaticResource SettingSwitchStyle}"
                                           IsChecked="{Binding StartEngineOnLaunch, Mode=TwoWay}" />
                                 <CheckBox Content="Pencereyi kapatınca arka planda çalışmaya devam et"
-                                          Margin="0,10,0,0"
-                                          Style="{StaticResource SwitchStyle}"
+                                          Style="{StaticResource SettingSwitchStyle}"
                                           IsChecked="{Binding MinimiseToTrayOnClose, Mode=TwoWay}" />
 
                                 <CheckBox Content="Açılışta karşılamayı göster"
-                                          Margin="0,10,0,0"
-                                          Style="{StaticResource SwitchStyle}"
+                                          infra:ActionButton.Description="Uygulamayı elle açtığında kısa bir karşılama görürsün. Windows ile sessiz başlangıçta ve tepsiden geri dönüşte gösterilmez."
+                                          Style="{StaticResource SettingSwitchStyle}"
                                           AutomationProperties.Name="Açılışta karşılamayı göster"
                                           IsChecked="{Binding ShowWelcomeOnStartup, Mode=TwoWay}" />
-                                <TextBlock Style="{StaticResource CaptionStyle}"
-                                           Margin="52,4,0,0"
-                                           Text="Uygulamayı elle açtığınızda kısa bir karşılama görürsünüz. Windows ile sessiz başlangıçta ve tepsiden geri dönüşte gösterilmez." />
+
+                                <CheckBox Content="Yeni sürümleri kendiliğinden denetle"
+                                          infra:ActionButton.Description="Yeni sürüm çıkınca haber verir. Sen istemeden hiçbir şey indirmez ve kurmaz."
+                                          Style="{StaticResource SettingSwitchStyle}"
+                                          AutomationProperties.Name="Yeni sürümleri kendiliğinden denetle"
+                                          IsChecked="{Binding CheckForUpdates, Mode=TwoWay}" />
+
+                                <WrapPanel Margin="0,12,0,0">
+                                    <Button Content="Güncellemeleri denetle"
+                                            MinWidth="200"
+                                            Style="{StaticResource SecondaryActionButtonStyle}"
+                                            infra:ActionButton.Symbol="ArrowSync"
+                                            Command="{Binding CheckForUpdatesCommand}" />
+                                    <TextBlock Text="{Binding UpdateCheckLine}"
+                                               Margin="14,0,0,0"
+                                               VerticalAlignment="Center"
+                                               AutomationProperties.LiveSetting="Polite"
+                                               Style="{StaticResource CaptionStyle}" />
+                                </WrapPanel>
 
                                 <Button Content="Tanıtımı yeniden göster"
                                         MinWidth="200"
@@ -1142,7 +1161,7 @@
                                                 <TextBlock Style="{StaticResource HintStyle}"
                                                            Margin="0,2,0,0"
                                                            TextWrapping="Wrap"
-                                                           Text="Şu anda bağlı olduğunuz ağı listeye ekler. Modu kapatıp açmanız gerekmez." />
+                                                           Text="Şu anda bağlı olduğun ağı listeye ekler. Modu kapatıp açman gerekmez." />
                                             </StackPanel>
                                             <Button Grid.Column="1"
                                                     Content="Bu ağı kaydet"
@@ -1154,23 +1173,17 @@
                                         </Grid>
 
                                         <CheckBox Content="Kayıtlı ağlarda otomatik kontrol"
-                                                  Margin="0,14,0,0"
-                                                  Style="{StaticResource SwitchStyle}"
+                                                  Margin="0,12,0,0"
+                                                  infra:ActionButton.Description="Kayıtlı bir ağa geçtiğinde kontrolü kendiliğinden çalıştırır. Kapalıyken yukarıdaki düğme yine kullanılabilir."
+                                                  Style="{StaticResource SettingSwitchStyle}"
                                                   IsChecked="{Binding HotspotDiagnostics, Mode=TwoWay}" />
-                                        <TextBlock Style="{StaticResource HintStyle}"
-                                                   Margin="52,2,0,0"
-                                                   TextWrapping="Wrap"
-                                                   Text="Kayıtlı bir ağa geçtiğinizde kontrolü kendiliğinden çalıştırır. Kapalıyken yukarıdaki düğme yine kullanılabilir." />
 
                                         <CheckBox Content="Giden IPv6 trafiğini kapat"
-                                                  Margin="0,14,0,0"
-                                                  Style="{StaticResource SwitchStyle}"
+                                                  Padding="0,12,0,4"
+                                                  infra:ActionButton.Description="Telefon paylaşımı sırasında bilgisayara ayrı bir IPv6 adresi verilir; TTL ne olursa olsun bu tek başına paylaşımı belli eder. Ad çözümleme ve komşu keşfi geçmeye devam eder, bağlantın kopmaz. Kapalı bırakmak yalnızca IPv6 gerektiren bir işin varsa mantıklıdır."
+                                                  Style="{StaticResource SettingSwitchStyle}"
                                                   AutomationProperties.Name="Paylaşılan bağdaştırıcıda giden IPv6 trafiğini kapat"
                                                   IsChecked="{Binding VodafoneDropIPv6, Mode=TwoWay}" />
-                                        <TextBlock Style="{StaticResource HintStyle}"
-                                                   Margin="52,2,0,0"
-                                                   TextWrapping="Wrap"
-                                                   Text="Telefon paylaşımı sırasında bilgisayara ayrı bir IPv6 adresi verilir; TTL ne olursa olsun bu tek başına paylaşımı belli eder. Ad çözümleme ve komşu keşfi geçmeye devam eder, bağlantınız kopmaz. Kapalı bırakmak yalnızca IPv6 gerektiren bir işiniz varsa mantıklıdır." />
                                     </StackPanel>
                                 </Border>
 
@@ -1181,7 +1194,7 @@
                                 <TextBlock Style="{StaticResource HintStyle}"
                                            TextWrapping="Wrap"
                                            Visibility="{Binding HasVodafoneNetworks, Converter={StaticResource InverseBoolToVisibilityConverter}}"
-                                           Text="Henüz kayıtlı ağ yok. Telefonunuzun paylaşımına bağlıyken “Bu ağı kaydet” ile ekleyebilirsiniz." />
+                                           Text="Henüz kayıtlı ağ yok. Telefonunun paylaşımına bağlıyken “Bu ağı kaydet” ile ekleyebilirsin." />
 
                                 <StackPanel Visibility="{Binding HasVodafoneNetworks, Converter={StaticResource BoolToVisibilityConverter}}">
                                     <Border Style="{StaticResource MonoPanelStyle}" Padding="6">
@@ -1212,7 +1225,7 @@
                                     <TextBlock Style="{StaticResource HintStyle}"
                                                Margin="0,6,0,0"
                                                TextWrapping="Wrap"
-                                               Text="Modu kapatmak kayıtlı ağları silmez; bir ağı listeden çıkarmak için seçip “Seçili ağı unut” deyin." />
+                                               Text="Modu kapatmak kayıtlı ağları silmez; bir ağı listeden çıkarmak için seçip “Seçili ağı unut” de." />
                                     <Button Content="Seçili ağı unut"
                                             MinWidth="150"
                                             Margin="0,8,0,0"
@@ -1230,7 +1243,7 @@
                                     <StackPanel>
                                         <TextBlock Style="{StaticResource CaptionStyle}"
                                                    TextWrapping="Wrap"
-                                                   Text="Mod açıkken yalnızca kaydettiğiniz ağın bağdaştırıcısında, giden paketlerin TTL değeri yeniden yazılır; kalıcı bir sistem ayarı değiştirilmez ve mod kapandığında kural kaldırılır. “Bağlantıyı kontrol et” ise sıradan tanılama paketleri gönderir, hiçbir şeyi değiştirmez. Tarife ve hotspot hakkı ölçümle belirlenemediği için “Bilinmiyor” olarak kalır." />
+                                                   Text="Mod açıkken yalnızca kaydettiğin ağın bağdaştırıcısında, giden paketlerin TTL değeri yeniden yazılır; kalıcı bir sistem ayarı değiştirilmez ve mod kapandığında kural kaldırılır. “Bağlantıyı kontrol et” ise sıradan tanılama paketleri gönderir, hiçbir şeyi değiştirmez. Tarife ve hotspot hakkı ölçümle belirlenemediği için “Bilinmiyor” olarak kalır." />
 
                                         <ItemsControl ItemsSource="{Binding HotspotDetails}" Margin="0,12,0,0">
                                             <ItemsControl.ItemTemplate>
@@ -1281,7 +1294,7 @@
                                                     Visibility="{Binding IsLegacyCleanupAvailable, Converter={StaticResource BoolToVisibilityConverter}}">
                                             <TextBlock Style="{StaticResource CaptionStyle}"
                                                        TextWrapping="Wrap"
-                                                       Text="Bu bilgisayarda eski sürümden kalan hotspot ayarları bulundu. Kaldırmak güvenlidir ve kayıtlı ağlarınızı silmez." />
+                                                       Text="Bu bilgisayarda eski sürümden kalan hotspot ayarları bulundu. Kaldırmak güvenlidir ve kayıtlı ağlarını silmez." />
                                             <Button Content="Eski kalıntıları temizle"
                                                     MinWidth="190"
                                                     Margin="0,8,0,0"
@@ -1295,10 +1308,11 @@
                         </Border>
 
                         <!-- ===== Ping optimizasyonu =====
-                             One switch, three numbers, one sentence. Turning it on picks
-                             the target, measures, tries the settings that apply and keeps
-                             only what it could verify; there is no mode to choose first
-                             and no test to run afterwards. Everything technical - which
+                             One switch, three numbers, one sentence. Turning it on starts
+                             the smart queue: whenever a transfer fills the line it holds
+                             the ping down for the whole computer, and the figures are the
+                             round trip measured on the full line before and after. Nothing
+                             to choose first and no test to run afterwards. Everything technical - which
                              endpoint, which candidates, p95, the lanes - is behind the
                              expander at the bottom, because a person turning this on is
                              asking one question and the three figures are its answer. -->
@@ -1327,6 +1341,7 @@
                                         </StackPanel>
                                         <TextBlock x:Name="PingStatusWord"
                                                    Text="{Binding PingCard.Status}"
+                                                   infra:Motion.Words="{Binding PingCard.Status}"
                                                    Style="{StaticResource PingStatusWordStyle}"
                                                    Margin="0,4,0,0"
                                                    AutomationProperties.LiveSetting="Polite" />
@@ -1345,10 +1360,10 @@
                                               IsChecked="{Binding LowLatencyMode, Mode=TwoWay}" />
                                 </Grid>
 
-                                <!-- 2. Önce / Sonra / Kazanç. The same statistic of the
-                                     same comparison on both sides, so the difference is
-                                     the difference the settings made. A value nobody
-                                     measured is an em dash and never a zero. -->
+                                <!-- 2. Önce / Sonra / Kazanç. Both measured while the line
+                                     was full, so the difference is the wait that was taken
+                                     away. A value nobody measured is an em dash and never a
+                                     zero. -->
                                 <Grid x:Name="PingFigures" Margin="0,16,0,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -1360,6 +1375,7 @@
                                         <StackPanel>
                                             <TextBlock Text="Önce" Style="{StaticResource PingFigureLabelStyle}" />
                                             <TextBlock Text="{Binding PingCard.Before}"
+                                                       infra:Motion.Words="{Binding PingCard.Before}"
                                                        Style="{StaticResource PingFigureStyle}"
                                                        AutomationProperties.Name="Önceki ping" />
                                         </StackPanel>
@@ -1369,6 +1385,7 @@
                                         <StackPanel>
                                             <TextBlock Text="Sonra" Style="{StaticResource PingFigureLabelStyle}" />
                                             <TextBlock Text="{Binding PingCard.After}"
+                                                       infra:Motion.Words="{Binding PingCard.After}"
                                                        Style="{StaticResource PingFigureStyle}"
                                                        AutomationProperties.Name="Sonraki ping" />
                                         </StackPanel>
@@ -1378,6 +1395,7 @@
                                         <StackPanel>
                                             <TextBlock Text="Kazanç" Style="{StaticResource PingFigureLabelStyle}" />
                                             <TextBlock Text="{Binding PingCard.Gain}"
+                                                       infra:Motion.Words="{Binding PingCard.Gain}"
                                                        Style="{StaticResource PingGainStyle}"
                                                        AutomationProperties.Name="Kazanç" />
                                             <TextBlock Text="{Binding PingCard.Percent}"
@@ -1386,19 +1404,9 @@
                                     </Border>
                                 </Grid>
 
-                                <!-- 3. What was measured and when, labelled so a past
-                                     comparison is never read as a live ping. -->
-                                <TextBlock Text="{Binding PingCard.TargetLine}"
-                                           Style="{StaticResource HintStyle}"
-                                           Margin="0,10,0,0"
-                                           TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding PingCard.MeasuredAtLine}"
-                                           Style="{StaticResource HintStyle}"
-                                           Margin="0,2,0,0"
-                                           TextWrapping="Wrap" />
-
-                                <!-- 4. One sentence about what happened. -->
+                                <!-- 3. One sentence about what happened. -->
                                 <TextBlock Text="{Binding PingCard.Explanation}"
+                                           infra:Motion.Words="{Binding PingCard.Explanation}"
                                            Style="{StaticResource BodyStyle}"
                                            Margin="0,12,0,0"
                                            TextWrapping="Wrap"
@@ -1412,17 +1420,12 @@
                                            TextWrapping="Wrap"
                                            Visibility="{Binding PingCard.StabilityNote, Converter={StaticResource EmptyToCollapsedConverter}}" />
 
-                                <!-- The current idle ping, labelled apart from the pair
-                                     above it: that is the history of one comparison, this
-                                     is what the connection reads now. -->
-                                <TextBlock Margin="0,10,0,0" Style="{StaticResource CaptionStyle}" TextWrapping="Wrap">
-                                    <Run Text="Şu anki ping:" />
-                                    <Run Text="{Binding PingCard.CurrentPing, Mode=OneWay}" FontWeight="SemiBold" />
-                                </TextBlock>
-
-                                <!-- This slot stays in the layout while idle: starting a run
-                                     must not push the results and actions out of view. -->
-                                <Grid x:Name="LatencyProgressSlot" Height="80" Margin="0,8,0,0">
+                                <!-- 4. One slot of fixed height. While a run is going it shows
+                                     the run; the rest of the time it says what was measured
+                                     and when, labelled so a past comparison is never read as
+                                     a live ping, and apart from it what the connection reads
+                                     now. Starting a run therefore moves nothing. -->
+                                <Grid x:Name="LatencyProgressSlot" Height="76" Margin="0,12,0,0">
                                     <Border x:Name="LatencyProgressPanel" Style="{StaticResource StatusPanelStyle}"
                                             Padding="12,8"
                                             Visibility="{Binding IsLatencyProgressVisible, Converter={StaticResource BoolToHiddenConverter}}">
@@ -1458,10 +1461,21 @@
                                                          Foreground="{DynamicResource AppAccentBrush}" />
                                         </Grid>
                                     </Border>
-                                    <TextBlock x:Name="LatencyIdleHint" Text="Açtığınızda hedefi kendisi seçer, ölçer ve yalnız doğruladığı iyileştirmeleri uygular."
-                                               Style="{StaticResource HintStyle}" TextWrapping="Wrap"
-                                               VerticalAlignment="Center"
-                                               Visibility="{Binding IsLatencyProgressVisible, Converter={StaticResource InverseBoolToVisibilityConverter}}" />
+                                    <StackPanel x:Name="LatencyIdleHint"
+                                                Visibility="{Binding IsLatencyProgressVisible, Converter={StaticResource InverseBoolToVisibilityConverter}}">
+                                        <TextBlock Style="{StaticResource CaptionStyle}">
+                                            <Run Text="Şu anki ping:" />
+                                            <Run Text="{Binding PingCard.CurrentPing, Mode=OneWay}" FontWeight="SemiBold" />
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding PingCard.TargetLine}"
+                                                   Visibility="{Binding PingCard.TargetLine, Converter={StaticResource EmptyToCollapsedConverter}}"
+                                                   Style="{StaticResource HintStyle}"
+                                                   Margin="0,4,0,0"
+                                                   ToolTip="{Binding PingCard.TargetLine}" />
+                                        <TextBlock Text="{Binding PingCard.MeasuredAtLine}"
+                                                   Style="{StaticResource HintStyle}"
+                                                   Margin="0,2,0,0" />
+                                    </StackPanel>
                                 </Grid>
 
                                 <Expander Style="{StaticResource AdvancedExpanderStyle}" Margin="0,12,0,0">
@@ -1729,17 +1743,14 @@
                                                    Text="Her ayar tek tek, dönüşümlü A/B turlarıyla ölçülür: ayarsız ölç, ayarı uygula, bekle, tekrar ölç, geri al — ve sıra her turda değişir. Bir ayar yalnızca kazanç turlar boyunca tekrarlandığında ve güven aralığı sıfırı dışladığında kalır. Kabul edilenlerin tamamı en sonda birlikte yeniden ölçülür; kazanç yoksa özgün değerler anında geri yüklenir." />
 
                                         <CheckBox Content="Ölçüm sırasında ağ kartının yeniden başlatılmasına izin ver"
-                                                  Margin="0,14,0,0"
-                                                  Style="{StaticResource SwitchStyle}"
+                                                  Margin="0,12,0,0"
+                                                  infra:ActionButton.Description="Çoğu ağ kartı ayarı yalnız kart yeniden başlatıldığında etkinleşir. İzin verilmezse bu ayarlar hiç ölçülmez. İzin verirsen bağlantın işlem sırasında birkaç saniye kesilir; uzak masaüstü oturumlarında hiçbir koşulda yapılmaz."
+                                                  Style="{StaticResource SettingSwitchStyle}"
                                                   IsChecked="{Binding AllowAdapterRestart, Mode=TwoWay}" />
-                                        <TextBlock Style="{StaticResource HintStyle}"
-                                                   Margin="52,4,0,0"
-                                                   TextWrapping="Wrap"
-                                                   Text="Çoğu ağ kartı ayarı yalnız kart yeniden başlatıldığında etkinleşir. İzin verilmezse bu ayarlar hiç ölçülmez. İzin verirseniz bağlantınız işlem sırasında birkaç saniye kesilir; uzak masaüstü oturumlarında hiçbir koşulda yapılmaz." />
 
                                         <StackPanel Margin="0,14,0,0"
                                                     Visibility="{Binding HasLatencyEndpointChoice, Converter={StaticResource BoolToVisibilityConverter}}">
-                                            <TextBlock Text="Bulunan uç noktalar (ölçülecek olanı seçin)"
+                                            <TextBlock Text="Bulunan uç noktalar (ölçülecek olanı seç)"
                                                        Style="{StaticResource FieldLabelStyle}"
                                                        Margin="0,0,0,4" />
                                             <ComboBox infra:NestedScrolling.IgnoreWheel="True"
@@ -1852,11 +1863,11 @@
                                                    Margin="0,16,0,6" />
                                         <TextBlock Style="{StaticResource CaptionStyle}"
                                                    TextWrapping="Wrap"
-                                                   Text="Ev bağlantılarında en büyük gecikme artışı boştaki ping değil, siz bir şey gönderirken oluşan kuyruklanmadır. Bu seçenek, seçtiğiniz uygulamanın giden trafiğini sınırlamak için bir Windows QoS ilkesi oluşturur; birkaç aday sınır ölçülür ve en iyisi ayrı bir turda doğrulanır. Kuyruklanma ölçülerek azalmazsa ilke silinir. Yalnız bu uygulamanın oluşturduğu ilkeler yönetilir; oyununuz sınırlanmaz. İndirme yönündeki kuyruk operatörün ekipmanında oluşur ve buradan uygulanan bir sınır ona ulaşamaz." />
+                                                   Text="Ev bağlantılarında en büyük gecikme artışı boştaki ping değil, sen bir şey gönderirken oluşan kuyruklanmadır. Bu seçenek, seçtiğin uygulamanın giden trafiğini sınırlamak için bir Windows QoS ilkesi oluşturur; birkaç aday sınır ölçülür ve en iyisi ayrı bir turda doğrulanır. Kuyruklanma ölçülerek azalmazsa ilke silinir. Yalnız bu uygulamanın oluşturduğu ilkeler yönetilir; oyunun sınırlanmaz. İndirme yönündeki kuyruk operatörün ekipmanında oluşur ve buradan uygulanan bir sınır ona ulaşamaz." />
 
                                         <CheckBox Content="Yük altında testte gönderim sınırını dene"
                                                   Margin="0,12,0,0"
-                                                  Style="{StaticResource SwitchStyle}"
+                                                  Style="{StaticResource SettingSwitchStyle}"
                                                   IsChecked="{Binding TrafficGuardEnabled, Mode=TwoWay}" />
 
                                         <TextBlock Text="Tercih"
@@ -1896,7 +1907,7 @@
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Grid.Column="0" Margin="0,0,16,0">
-                                                <TextBlock Text="Gönderim hızınız (Mbit/s)"
+                                                <TextBlock Text="Gönderim hızın (Mbit/s)"
                                                            Style="{StaticResource FieldLabelStyle}"
                                                            Margin="0,0,0,4" />
                                                 <TextBox MinHeight="34"
@@ -1906,7 +1917,7 @@
                                                          Text="{Binding ManualUplinkMbps, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" />
                                             </StackPanel>
                                             <StackPanel Grid.Column="1">
-                                                <TextBlock Text="İndirme hızınız (Mbit/s)"
+                                                <TextBlock Text="İndirme hızın (Mbit/s)"
                                                            Style="{StaticResource FieldLabelStyle}"
                                                            Margin="0,0,0,4" />
                                                 <TextBox MinHeight="34"
@@ -1984,7 +1995,7 @@
                                 <TextBlock Text="Görünüm" Style="{StaticResource SectionTitleStyle}" />
                                 <TextBlock Style="{StaticResource CaptionStyle}"
                                            Margin="0,0,0,10"
-                                           Text="Pencere arka planının nasıl çizileceğini seçin. Okunabilirlik her seçenekte aynıdır; değişen yalnızca arka plandır." />
+                                           Text="Pencere arka planının nasıl çizileceğini seç. Okunabilirlik her seçenekte aynıdır; değişen yalnızca arka plandır." />
 
                                 <ListBox Style="{StaticResource ChoiceListStyle}"
                                          ItemsSource="{Binding AppearanceOptions}"
@@ -2015,13 +2026,11 @@
                                            AutomationProperties.LiveSetting="Polite" />
 
                                 <CheckBox Content="Uygulama içi hareketi azalt"
-                                          Margin="0,14,0,0"
-                                          Style="{StaticResource SwitchStyle}"
+                                          Margin="0,12,0,0"
+                                          infra:ActionButton.Description="Bağlantı halkası ve sayfa geçişleri gibi animasyonlar kapanır. Windows'un kendi animasyon tercihi kapalıysa bu ayardan bağımsız olarak zaten uygulanır."
+                                          Style="{StaticResource SettingSwitchStyle}"
                                           AutomationProperties.Name="Uygulama içi hareketi azalt"
                                           IsChecked="{Binding ReduceMotion, Mode=TwoWay}" />
-                                <TextBlock Style="{StaticResource CaptionStyle}"
-                                           Margin="52,4,0,0"
-                                           Text="Bağlantı halkası ve sayfa geçişleri gibi animasyonlar kapanır. Windows'un kendi animasyon tercihi kapalıysa bu ayardan bağımsız olarak zaten uygulanır." />
 
                                 <Expander Style="{StaticResource AdvancedExpanderStyle}" Margin="0,14,0,0">
                                     <Expander.Header>
@@ -2055,7 +2064,7 @@
                                 </Border>
                                 <TextBlock Style="{StaticResource CaptionStyle}"
                                            Margin="0,12,0,0"
-                                           Text="Çözümleyicilere IP adresiyle bağlanılır; böylece TLS içinde alan adı hiç gönderilmez ve DNS trafiği alan adına göre süzülemez. Koruma kapatıldığında özgün DNS ayarlarınız geri yüklenir." />
+                                           Text="Çözümleyicilere IP adresiyle bağlanılır; böylece TLS içinde alan adı hiç gönderilmez ve DNS trafiği alan adına göre süzülemez. Koruma kapatıldığında özgün DNS ayarların geri yüklenir." />
                             </StackPanel>
                         </Border>
 
@@ -2089,7 +2098,7 @@
                         <AccessText Text="_Günlük" Margin="{StaticResource Nav.LabelOffset}" VerticalAlignment="Center" />
                     </StackPanel>
                 </TabItem.Header>
-                <Grid>
+                <Grid infra:Motion.Entrance="True">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
@@ -2211,7 +2220,6 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Ellipse Width="7" Height="7" Margin="0,0,8,0" Fill="{DynamicResource AppAccentBrush}" />
                     <TextBlock Style="{StaticResource CaptionStyle}" VerticalAlignment="Center">
                         <Run Text="{Binding VersionLine, Mode=OneWay}" />
                         <Run Text=" · VPN değildir, trafiğin başka yere gitmez" />
@@ -2222,6 +2230,143 @@
                         MinWidth="110"
                         Style="{StaticResource SecondaryActionButtonStyle}"
                         Click="OnExitClicked" />
+            </Grid>
+        </Border>
+    </Grid>
+
+    <!-- ======================= Güncelleme =======================
+         What is new, and two answers. Saying no costs nothing: the button in the top bar
+         stays, and the question is not asked again for this version. -->
+    <Grid x:Name="UpdateOverlay"
+          Style="{StaticResource UpdateOverlayStyle}"
+          IsVisibleChanged="OnUpdatePromptVisibleChanged"
+          AutomationProperties.Name="Güncelleme">
+        <Border x:Name="UpdateCard" Style="{StaticResource UpdateCardStyle}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Width="48" Height="48"
+                            Background="{DynamicResource AppAccentSoftBrush}"
+                            CornerRadius="{StaticResource Radius.Tile}">
+                        <Image Width="36" Height="36"
+                               RenderOptions.BitmapScalingMode="HighQuality"
+                               Source="Assets/dpibypass-256.png" />
+                    </Border>
+                    <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding UpdateHeading}"
+                                   FontSize="{StaticResource Type.Subtitle}"
+                                   FontWeight="SemiBold"
+                                   TextWrapping="Wrap"
+                                   AutomationProperties.LiveSetting="Polite"
+                                   Foreground="{DynamicResource AppTextPrimaryBrush}" />
+                        <TextBlock Text="{Binding UpdateSummary}"
+                                   Margin="0,3,0,0"
+                                   Style="{StaticResource CaptionStyle}" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- The list scrolls in a short window; the answers below it never leave. -->
+                <ScrollViewer Grid.Row="1"
+                              Margin="0,20,0,0"
+                              Focusable="False"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              Visibility="{Binding ShowsUpdateNotes, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <StackPanel>
+                        <TextBlock Text="Şunlar eklendi" Style="{StaticResource SectionTitleStyle}" />
+                        <ItemsControl ItemsSource="{Binding UpdateNotes}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,0,8,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <infra:FluentIcon Symbol="Checkmark"
+                                                          Size="{StaticResource IconSize.Body}"
+                                                          Margin="0,2,10,0"
+                                                          VerticalAlignment="Top"
+                                                          Foreground="{DynamicResource AppAccentBrush}" />
+                                        <TextBlock Grid.Column="1" Text="{Binding}" Style="{StaticResource BodyStyle}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <Grid Grid.Row="2"
+                      Margin="0,22,0,0"
+                      Visibility="{Binding IsUpdateDownloading, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <ProgressBar Value="{Binding UpdateProgress, Mode=OneWay}"
+                                 Style="{StaticResource UpdateProgressStyle}"
+                                 AutomationProperties.Name="Güncelleme indiriliyor" />
+                    <TextBlock Grid.Row="1" Margin="0,8,0,0"
+                               Text="{Binding UpdateProgressText}"
+                               Style="{StaticResource CaptionStyle}" />
+                    <TextBlock Grid.Row="1" Margin="0,8,0,0"
+                               HorizontalAlignment="Right"
+                               FontWeight="SemiBold"
+                               Text="{Binding UpdatePercentText}"
+                               Style="{StaticResource CaptionStyle}" />
+                </Grid>
+
+                <TextBlock Grid.Row="3"
+                           Margin="0,14,0,0"
+                           Text="{Binding UpdateMessage}"
+                           Style="{StaticResource BodyStyle}"
+                           Foreground="{DynamicResource AppTextSecondaryBrush}" />
+
+                <StackPanel Grid.Row="4"
+                            Margin="0,22,0,0"
+                            Orientation="Horizontal"
+                            HorizontalAlignment="Right">
+                    <Button Content="Şimdi _değil"
+                            MinWidth="130"
+                            IsCancel="True"
+                            Style="{StaticResource SecondaryActionButtonStyle}"
+                            AutomationProperties.Name="Şimdi değil"
+                            Command="{Binding PostponeUpdateCommand}"
+                            Visibility="{Binding IsUpdateAsking, Converter={StaticResource BoolToVisibilityConverter}}" />
+                    <Button x:Name="UpdateAcceptButton"
+                            Content="{Binding UpdateAction}"
+                            MinWidth="160"
+                            Margin="10,0,0,0"
+                            IsDefault="True"
+                            Style="{StaticResource PrimaryActionButtonStyle}"
+                            infra:ActionButton.Symbol="ArrowDownload"
+                            Command="{Binding AcceptUpdateCommand}"
+                            Visibility="{Binding IsUpdateAsking, Converter={StaticResource BoolToVisibilityConverter}}" />
+                    <Button Content="İ_ptal"
+                            MinWidth="110"
+                            Style="{StaticResource SecondaryActionButtonStyle}"
+                            AutomationProperties.Name="İndirmeyi iptal et"
+                            Command="{Binding CancelUpdateCommand}"
+                            Visibility="{Binding IsUpdateDownloading, Converter={StaticResource BoolToVisibilityConverter}}" />
+                    <Button Content="A_rka planda indir"
+                            MinWidth="160"
+                            Margin="10,0,0,0"
+                            IsCancel="True"
+                            Style="{StaticResource SecondaryActionButtonStyle}"
+                            AutomationProperties.Name="Arka planda indir"
+                            Command="{Binding HideUpdateCommand}"
+                            Visibility="{Binding IsUpdateDownloading, Converter={StaticResource BoolToVisibilityConverter}}" />
+                </StackPanel>
             </Grid>
         </Border>
     </Grid>

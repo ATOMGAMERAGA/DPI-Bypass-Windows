@@ -52,12 +52,12 @@ public sealed class StrategyCoordinationTests
         }
     }
 
-    private static StrategyCoordinator Coordinator(FakeEngine engine, List<string>? log = null)
+    private static StrategyCoordinator Coordinator(FakeEngine engine, List<string>? log = null, TimeSpan? handover = null)
         => new(
             () => engine.Strategy,
             engine.Write,
             log is null ? null : line => { lock (log) { log.Add(line); } },
-            handoverTimeout: Handover);
+            handoverTimeout: handover ?? Handover);
 
     /// <summary>
     /// The headline race: a sweep started on network A finishes after the machine has
@@ -375,7 +375,10 @@ public sealed class StrategyCoordinationTests
     public async Task RunsThatHonourTheirCancellationNeverOverlap()
     {
         var engine = new FakeEngine();
-        using var coordinator = Coordinator(engine, log: null);
+        // As patient as the test itself. With the short grace the other tests use, a busy
+        // machine can take longer than that to let a cancelled run leave, and the next one
+        // then rightly goes ahead - which is the case below, not this one.
+        using var coordinator = Coordinator(engine, handover: Patience);
         coordinator.BeginSession("network-a");
 
         var inside = 0;

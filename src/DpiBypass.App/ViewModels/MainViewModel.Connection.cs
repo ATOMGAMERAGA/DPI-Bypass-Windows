@@ -36,7 +36,7 @@ public sealed partial class MainViewModel
     /// </remarks>
     public string ConnectionDetail => _connectionSnapshot switch
     {
-        { Phase: Core.Connection.ConnectionPhase.Ready, Detail: "" } => "Açmak için yukarıdaki düğmeye bas.",
+        { Phase: Core.Connection.ConnectionPhase.Ready, Detail: "" } => "Açmak için soldaki düğmeye bas.",
         { Phase: Core.Connection.ConnectionPhase.CheckingNetwork, Detail: "" } => "Windows izin isterse “Evet”e bas. Bu yalnızca bir kez sorulur.",
         var current => current.Detail,
     };
@@ -142,6 +142,10 @@ public sealed partial class MainViewModel
         ConnectCommand.RaiseCanExecuteChanged();
         CancelConnectionCommand.RaiseCanExecuteChanged();
     }
+
+    /// <summary>Shows a stage without anything having happened. Only the layout check uses it.</summary>
+    internal void PreviewConnection(ConnectionPhase phase)
+        => _connection.Adopt(phase, phase == ConnectionPhase.Connected ? ProtectedDetail : string.Empty);
 
     /// <summary>Stops the attempt on screen. The work behind it unwinds at its own pace.</summary>
     private void CancelConnection()

@@ -103,6 +103,7 @@ public sealed partial class RemoteProtectionClient : IProtectionController
     public Task<IReadOnlyList<(string Host, ProbeResult Result)>> VerifyAllAsync(CancellationToken cancellationToken = default) => CallAsync<IReadOnlyList<(string Host, ProbeResult Result)>>(nameof(VerifyAllAsync), [], cancellationToken);
     public Task<TuningResult?> RetuneAsync(bool measureThroughput, CancellationToken cancellationToken = default) => CallAsync<TuningResult?>(nameof(RetuneAsync), [measureThroughput], cancellationToken);
     public Task<TuningResult?> RetuneAsync(CancellationToken cancellationToken = default) => CallAsync<TuningResult?>(nameof(RetuneAsync), [], cancellationToken);
+    public Task<ReceiveWindowState> RepairReceiveWindowAsync(CancellationToken cancellationToken = default) => CallAsync<ReceiveWindowState>(nameof(RepairReceiveWindowAsync), [], cancellationToken);
     public void ApplyScope(ProtectionScope scope) => Post(nameof(ApplyScope), [scope], s => s.Scope = scope, nameof(AppSettings.Scope));
     public void ApplyManualStrategy(string? strategyId) => Post(nameof(ApplyManualStrategy), [strategyId], s => s.ManualStrategyId = strategyId, nameof(AppSettings.ManualStrategyId));
     public void ApplyManualIsp(string? ispProfileId) => Post(nameof(ApplyManualIsp), [ispProfileId], s => s.ManualIspProfileId = ispProfileId, nameof(AppSettings.ManualIspProfileId));

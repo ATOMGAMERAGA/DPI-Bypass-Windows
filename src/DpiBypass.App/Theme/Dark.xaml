@@ -1,5 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:system="clr-namespace:System;assembly=mscorlib">
 
     <!-- Own palette rather than the theme's internal keys, so the app looks the same
          on every Windows build and nothing depends on private resource names.
@@ -18,16 +19,20 @@
     <SolidColorBrush x:Key="AppCodeBackgroundBrush" Color="#0E1626" />
     <SolidColorBrush x:Key="AppDividerBrush" Color="#26304A" />
 
+    <!-- How solid the four surfaces above stay while Windows draws a material behind
+         the window. See Infrastructure/MaterialSurfaces.cs. -->
+    <system:Double x:Key="AppMaterialSurfaceOpacity">0.55</system:Double>
+
     <!-- Text -->
     <SolidColorBrush x:Key="AppTextPrimaryBrush" Color="#F2F5FA" />
     <SolidColorBrush x:Key="AppTextSecondaryBrush" Color="#9FAAC0" />
-    <SolidColorBrush x:Key="AppTextTertiaryBrush" Color="#7C87A0" />
+    <SolidColorBrush x:Key="AppTextTertiaryBrush" Color="#8E99B1" />
 
     <!-- Accent -->
     <SolidColorBrush x:Key="AppAccentBrush" Color="#4E9BFF" />
     <SolidColorBrush x:Key="AppAccentHoverBrush" Color="#66A9FF" />
     <SolidColorBrush x:Key="AppAccentPressedBrush" Color="#3B87E6" />
-    <SolidColorBrush x:Key="AppAccentSoftBrush" Color="#1E3357" />
+    <SolidColorBrush x:Key="AppAccentSoftBrush" Color="#1A2D4F" />
     <!--
       The greeting's background light, as colours rather than brushes: a
       RadialGradientBrush needs its stops given a Color, and a GradientStop cannot take a
@@ -49,10 +54,15 @@
     <SolidColorBrush x:Key="AppDangerSoftBrush" Color="#3C2326" />
     <SolidColorBrush x:Key="AppNeutralBrush" Color="#6C7891" />
 
+    <!-- Over the app while a question waits for an answer. -->
+    <SolidColorBrush x:Key="AppScrimBrush" Color="#B3070D18" />
+
     <!-- Controls -->
     <SolidColorBrush x:Key="AppToggleOffBrush" Color="#303A50" />
     <SolidColorBrush x:Key="AppToggleThumbBrush" Color="#F7F9FC" />
-    <SolidColorBrush x:Key="AppOnAccentTextBrush" Color="#FFFFFF" />
+    <!-- Dark ink, as Windows itself does on a dark theme's lighter accent. White on these
+         fills measured 1.8 to 2.8 to one, which is a tick nobody could see. -->
+    <SolidColorBrush x:Key="AppOnAccentTextBrush" Color="#0B1526" />
 
     <LinearGradientBrush x:Key="AppBrandBrush" StartPoint="0,0" EndPoint="1,0">
         <GradientStop Offset="0" Color="#25CBEF" />

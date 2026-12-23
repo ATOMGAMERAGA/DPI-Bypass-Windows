@@ -558,7 +558,7 @@ public sealed class TrafficGuard
             request,
             LoadedLaneStage.AwaitingFreshUpload,
             LoadedLaneStage.MeasuringUploadCandidate,
-            "Yeni bir gönderim başlatın. Windows QoS ilkesi yalnız ilke oluşturulduktan sonra açılan "
+            "Yeni bir gönderim başlat. Windows QoS ilkesi yalnız ilke oluşturulduktan sonra açılan "
                 + "bağlantılara uygulanır, bu yüzden önceki aktarımın devamı ölçülemez.",
             cancellationToken).ConfigureAwait(false);
 
@@ -636,7 +636,7 @@ public sealed class TrafficGuard
             _stages.Report(Stage(
                 request,
                 LoadedLaneStage.AwaitingFreshUpload,
-                $"{request.BulkApplication.ExecutableName} için yeni bir gönderim başlatın. "
+                $"{request.BulkApplication.ExecutableName} için yeni bir gönderim başlat. "
                     + "İlke yalnız yeni açılan bağlantılara uygulanır.",
                 0,
                 request.NewFlowTimeout - elapsed.Elapsed));
