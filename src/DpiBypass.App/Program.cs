@@ -36,7 +36,16 @@ internal static class Program
     {
         var app = new App();
         app.InitializeComponent();
-        return app.Run();
+        try
+        {
+            return app.Run();
+        }
+        finally
+        {
+            // A launch that ends early - handed to another copy, or to the user's own
+            // session - is the one whose reason matters, and the file writer batches.
+            AppLog.Shutdown();
+        }
     }
 
     private static int RunEngine(string[] args)

@@ -75,6 +75,7 @@ try {
     Copy-Item $Setup $copy
     $said = Join-Path $folder 'said.txt'
     $before = Get-Date
+    function Get-AppLog { @(Get-ChildItem (Join-Path $env:ProgramData 'DPI Bypass\logs') -Filter *.log | Sort-Object Name | Get-Content -Encoding utf8) }
 
     function Start-Update([string] $hash) {
         $process = Start-Process -FilePath $updater -PassThru -WorkingDirectory $folder -RedirectStandardOutput $said -ArgumentList @(
@@ -88,6 +89,7 @@ try {
     if ((Start-Update ('0' * 64)) -ne 4) { throw 'A setup with another hash was not refused.' }
     if (Get-Process DpiBypass -ErrorAction SilentlyContinue) { throw 'A refused update still did something.' }
 
+    $logged = (Get-AppLog).Count
     $code = Start-Update (Get-FileHash $Setup -Algorithm SHA256).Hash
     $log = Get-ChildItem $env:TEMP -Filter 'Setup Log*.txt' | Where-Object LastWriteTime -ge $before | Sort-Object LastWriteTime | Select-Object -Last 1
     if ($log) { Copy-Item $log.FullName (Join-Path $logs 'update.log') }
@@ -98,9 +100,16 @@ try {
     if (Get-ScheduledTask -TaskName 'DpiBypass-Autostart' -ErrorAction SilentlyContinue) { throw 'The update turned autostart back on.' }
     if (-not (Get-EngineTask)) { throw 'The update lost the recorded permission.' }
 
+    # Everything on this machine runs with administrator rights, and with those the app opens
+    # no window: it says so in its log and leaves. So the log is where it shows up, started
+    # from the new installation and asked for its window.
     $limit = [Diagnostics.Stopwatch]::StartNew()
-    while (-not (Get-Process DpiBypass -ErrorAction SilentlyContinue) -and $limit.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Milliseconds 500 }
-    if (-not (Get-Process DpiBypass -ErrorAction SilentlyContinue)) { throw 'The app was not opened again after the update.' }
+    do {
+        Start-Sleep -Milliseconds 500
+        $opened = @(Get-AppLog | Select-Object -Skip $logged | Where-Object { $_ -match 'klasör: (.+?)\\? · komut satırı: --show$' -and $Matches[1] -eq $app })
+    } while ($opened.Count -eq 0 -and $limit.Elapsed.TotalSeconds -lt 30)
+    if ($opened.Count -ne 1) { throw "The app was opened $($opened.Count) times after the update, not once." }
+    Write-Host "Opened again: $($opened[0])"
     Remove-Item $folder -Recurse -Force
     Invoke-Bounded $exe @('--install-autostart') 'Turning autostart on' | Out-Null
 
