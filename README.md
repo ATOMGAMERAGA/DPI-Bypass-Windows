@@ -48,6 +48,24 @@ Kurulum dosyasını elle indirmeyi tercih ederseniz
 `DpiBypass-Setup-<sürüm>.exe` dosyasını çalıştırın. Kurulum istemeyenler için
 aynı sayfada `DpiBypass-Portable-<sürüm>.zip` de bulunur.
 
+## Güncelleme
+
+Uygulama açılışta ve açık kaldıkça altı saatte bir GitHub'daki son sürüme bakar. Yenisi
+varsa "Yeni güncelleme geldi" penceresi neler eklendiğini gösterir:
+
+- **İndir ve kur** — dosya indirilir, yayındaki SHA256 özetiyle doğrulanır. Windows bir kez
+  izin ister; "Evet" denince uygulama kapanır, küçük bir pencere kurulumun ilerlemesini
+  gösterir ve yeni sürüm kendiliğinden açılır. Koruma açıksa yeniden açılır.
+- **Şimdi değil** — aynı sürüm için bir daha sorulmaz. Üst çubuktaki "Güncellemeyi indir"
+  düğmesi, istediğinizde kurabilmeniz için kalır.
+
+Sormadan hiçbir şey indirilmez ve kurulmaz. Denetim **Ayarlar → Başlangıç ve pencere**
+altından kapatılabilir; "Güncellemeleri denetle" düğmesi hemen bakar. Denetim, yayın
+sayfasındaki küçük `update.json` dosyasını indirmekten ibarettir; bilgisayarınız hakkında
+bir şey gönderilmez. Taşınabilir (zip) kopya kendini kurmaz, indirme sayfasını açar.
+
+v1.1.0.178 ve öncesinde bu özellik yoktur; o sürümlerden bir kez elle güncellemek gerekir.
+
 ## Ne yapıyor?
 
 Türkiye'de Discord gibi servisler DNS seviyesinde **ve** DPI seviyesinde
@@ -1087,7 +1105,7 @@ kaldırılır.
 
 ## Rust ile yazılan parçalar
 
-`native/` altında, dış bağımlılığı olmayan iki küçük Rust programı vardır:
+`native/` altında, dış bağımlılığı olmayan üç küçük Rust programı vardır:
 
 - **`DpiBypass.Native.dll`** — Vodafone Sınırsız Modu'nun paket yolu. Açık
   bağlantıların *her* paketi buradan geçtiği için tek ağır döngü budur. Paketleri
@@ -1096,6 +1114,8 @@ kaldırılır.
 - **`DpiBypass.Recovery.exe`** — motor beklenmedik biçimde kapanırsa DNS'i geri
   yükleyen bekçi. Koruma açık kaldığı sürece bellekte durur; .NET sürümüne göre
   yaklaşık 50 MB daha az özel bellek kullanır.
+- **`DpiBypass.Updater.exe`** — uygulama güncellenirken ekranda kalan pencere. Kurulum
+  dosyasını yeniden doğrular, izin ister, ilerlemeyi gösterir ve uygulamayı yeniden açar.
 
 DPI atlatma motoru C#'ta kaldı: sürücü ona bağlantı başına yalnızca ilk el sıkışma
 paketini verir, dolayısıyla taşımanın ölçülebilir bir kazancı olmazdı.
@@ -1186,6 +1206,9 @@ src/DpiBypass.Core/
 `Directory.Build.props` içindeki `VersionPrefix` ana sürümü belirler; `main`
 dalına yapılan her birleştirme, sonuna CI çalışma numarası eklenmiş yeni bir
 sürüm (`1.0.0.42` gibi) olarak otomatik yayınlanır.
+
+"Yeni güncelleme geldi" penceresinde ve yayın sayfasında görünen yenilikler
+`YENILIKLER.md` dosyasından okunur; `main`'e birleştirmeden önce o listeyi güncelleyin.
 
 ## Sorun giderme
 

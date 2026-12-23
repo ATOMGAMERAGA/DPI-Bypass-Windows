@@ -268,6 +268,7 @@ public sealed partial class MainViewModel
         }
 
         Raise(nameof(IsWelcomeVisible));
+        Raise(nameof(IsUpdatePromptVisible));
         Raise(nameof(IsWelcomeTour));
         Raise(nameof(WelcomeTitle));
         Raise(nameof(WelcomeBody));

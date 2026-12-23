@@ -46,7 +46,7 @@ try {
 
     $exe = Join-Path $app 'DpiBypass.exe'
     Write-Host "Installed: $((Get-Item $exe).VersionInfo.FileVersion)"
-    foreach ($name in 'DpiBypass.exe', 'DpiBypass.Recovery.exe', 'DpiBypass.Native.dll', 'WinDivert.dll', 'WinDivert64.sys') {
+    foreach ($name in 'DpiBypass.exe', 'DpiBypass.Recovery.exe', 'DpiBypass.Updater.exe', 'DpiBypass.Native.dll', 'WinDivert.dll', 'WinDivert64.sys') {
         if (-not (Test-Path (Join-Path $app $name))) { throw "$name was not installed." }
     }
 
@@ -63,6 +63,47 @@ try {
         throw 'The logon task was not registered.'
     }
 
+    # The way the app updates itself: the small window is started, asks, runs Setup and
+    # opens the app again. The user has turned autostart off since, and that has to last.
+    Get-Process DpiBypass -ErrorAction SilentlyContinue | Stop-Process -Force
+    Invoke-Bounded $exe @('--uninstall-autostart') 'Turning autostart off' | Out-Null
+    $folder = Join-Path $env:RUNNER_TEMP "DpiBypass-Update-$([guid]::NewGuid().ToString('N'))"
+    New-Item -ItemType Directory -Path $folder | Out-Null
+    $updater = Join-Path $folder 'DpiBypass.Updater.exe'
+    $copy = Join-Path $folder (Split-Path $Setup -Leaf)
+    Copy-Item (Join-Path $app 'DpiBypass.Updater.exe') $updater
+    Copy-Item $Setup $copy
+    $said = Join-Path $folder 'said.txt'
+    $before = Get-Date
+
+    function Start-Update([string] $hash) {
+        $process = Start-Process -FilePath $updater -PassThru -WorkingDirectory $folder -RedirectStandardOutput $said -ArgumentList @(
+            '--setup', "`"$copy`"", '--sha256', $hash, '--app', "`"$exe`"", '--version', '1.2.3.4')
+        $null = $process.Handle
+        if (-not $process.WaitForExit(240000)) { $process.Kill(); throw 'The update did not finish in four minutes.' }
+        Write-Host "The update finished with $($process.ExitCode) and said '$((Get-Content $said -Raw) -replace '\s')'."
+        return $process.ExitCode
+    }
+
+    if ((Start-Update ('0' * 64)) -ne 4) { throw 'A setup with another hash was not refused.' }
+    if (Get-Process DpiBypass -ErrorAction SilentlyContinue) { throw 'A refused update still did something.' }
+
+    $code = Start-Update (Get-FileHash $Setup -Algorithm SHA256).Hash
+    $log = Get-ChildItem $env:TEMP -Filter 'Setup Log*.txt' | Where-Object LastWriteTime -ge $before | Sort-Object LastWriteTime | Select-Object -Last 1
+    if ($log) { Copy-Item $log.FullName (Join-Path $logs 'update.log') }
+    if ($code -ne 0) { throw "The update failed with $code." }
+    if ((Get-Content $said -Raw).Trim() -ne 'started') { throw 'The app would not have known when to close.' }
+    if (-not $log) { throw 'Setup left no log of the update.' }
+    if (-not (Select-String -Path $log.FullName -SimpleMatch 'every file is in place' -Quiet)) { throw 'The window was not told how far Setup was.' }
+    if (Get-ScheduledTask -TaskName 'DpiBypass-Autostart' -ErrorAction SilentlyContinue) { throw 'The update turned autostart back on.' }
+    if (-not (Get-EngineTask)) { throw 'The update lost the recorded permission.' }
+
+    $limit = [Diagnostics.Stopwatch]::StartNew()
+    while (-not (Get-Process DpiBypass -ErrorAction SilentlyContinue) -and $limit.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Milliseconds 500 }
+    if (-not (Get-Process DpiBypass -ErrorAction SilentlyContinue)) { throw 'The app was not opened again after the update.' }
+    Remove-Item $folder -Recurse -Force
+    Invoke-Bounded $exe @('--install-autostart') 'Turning autostart on' | Out-Null
+
     $code = Invoke-Bounded (Join-Path $app 'unins000.exe') @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') 'Uninstall'
     if ($code -ne 0) { throw "Uninstall failed with $code." }
 
@@ -74,7 +115,7 @@ try {
     if (Get-EngineTask) { throw 'The recorded permission outlived the program.' }
     if (Get-ScheduledTask -TaskName 'DpiBypass-Autostart' -ErrorAction SilentlyContinue) { throw 'The logon task outlived the program.' }
 
-    Write-Host 'Installed over the previous release, permission recorded, removed without a trace.'
+    Write-Host 'Installed over the previous release, updated from the app, permission recorded, removed without a trace.'
 }
 finally {
     Get-ChildItem $logs -Filter *.log | ForEach-Object {

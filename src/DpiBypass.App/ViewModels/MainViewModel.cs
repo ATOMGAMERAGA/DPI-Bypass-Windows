@@ -423,6 +423,7 @@ public sealed partial class MainViewModel : ObservableObject
 
         InitialiseAppearance();
         InitialiseWelcome();
+        InitialiseUpdates();
 
         _service.SaveStatusChanged += OnSaveStatusChanged;
         _service.Changed += OnServiceChanged;
@@ -675,7 +676,7 @@ public sealed partial class MainViewModel : ObservableObject
         get
         {
             var version = typeof(MainViewModel).Assembly.GetName().Version;
-            return version is null ? "Sürüm -" : $"Sürüm {version.ToString(3)}";
+            return version is null ? "Sürüm -" : $"Sürüm {version.ToString(version.Revision > 0 ? 4 : 3)}";
         }
     }
 
@@ -3317,6 +3318,7 @@ public sealed partial class MainViewModel : ObservableObject
         _refreshTimer.Start();
         RefreshPresentation();
         RefreshFromService();
+        OfferUpdate();
 
         // Everything that was queued rather than posted while the window was away now
         // has somewhere to go.
@@ -3780,5 +3782,6 @@ public sealed partial class MainViewModel : ObservableObject
         _service.DomainLearned -= OnDomainLearned;
         AppLog.Written -= OnLogWritten;
         DisposeConnection();
+        StopUpdates();
     }
 }

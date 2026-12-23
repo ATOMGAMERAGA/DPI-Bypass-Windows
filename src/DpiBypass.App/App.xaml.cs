@@ -11,6 +11,7 @@ using DpiBypass.Core.Ipc;
 using DpiBypass.Core.Logging;
 using DpiBypass.Core.Onboarding;
 using DpiBypass.Core.Startup;
+using DpiBypass.Core.Updates;
 using Microsoft.Win32;
 
 namespace DpiBypass.App;
@@ -146,6 +147,7 @@ public partial class App : Application
     private DateTime _lastRedundantActivation;
 
     private bool _selfTest;
+    private bool _resume;
 
     /// <summary>What this process exits with. Only the self test sets anything else.</summary>
     private int _exitCode;
@@ -228,6 +230,7 @@ public partial class App : Application
             + $"klasör: {AppPaths.InstallDirectory} · komut satırı: {(e.Args.Length == 0 ? "(yok)" : string.Join(' ', e.Args))}");
 
         _selfTest = StartupPlan.HasSwitch(e.Args, SelfTestSwitch);
+        _resume = StartupPlan.HasSwitch(e.Args, StartupPlan.ResumeSwitch);
 
         // The logon task now fires on its own trigger rather than waiting to be started
         // by the Run key, which is what makes autostart survive a registry entry going
@@ -294,6 +297,7 @@ public partial class App : Application
 
         StartupTrace.Mark("MainViewModel kurucusu başladı");
         _viewModel = new MainViewModel(_service, Dispatcher, integrationEnabled: !_selfTest);
+        if (UpdateInstaller.IsAvailable) _viewModel.InstallUpdate = InstallUpdateAsync;
         StartupTrace.Mark("MainViewModel kurucusu bitti");
 
         // The palette is applied before the window is built so the first frame is
@@ -443,7 +447,9 @@ public partial class App : Application
         // saved hotspot as an unknown network until protection happened to be running.
         Guarded("Ağ takibi", () => _ = StartNetworkAwarenessAsync());
 
-        if (_service!.Settings.StartEngineOnLaunch)
+        Guarded("Güncelleme", () => _ = _viewModel!.WatchForUpdatesAsync());
+
+        if (_service!.Settings.StartEngineOnLaunch || _resume)
         {
             Guarded("Koruma", () => _ = StartEngineAsync());
         }
@@ -1261,6 +1267,7 @@ public partial class App : Application
             tray.ToggleRequested += () => _viewModel?.ToggleCommand.Execute(null);
             tray.TestRequested += () => _viewModel?.TestCommand.Execute(null);
             tray.ExitRequested += () => _ = ShutdownAsync();
+            _viewModel!.UpdateNotice += (title, message) => _tray?.Notify(title, message);
 
             _tray = tray;
             _viewModel!.StateChanged += () =>
@@ -1689,6 +1696,17 @@ public partial class App : Application
         {
             AppLog.Error("Koruma durdurulamadı", ex);
         }
+    }
+
+    /// <summary>Gives an update to Setup, and closes this app once Setup has its permission.</summary>
+    private async Task<UpdateStart> InstallUpdateAsync(string setup, AppUpdate update)
+    {
+        var resume = _service!.State is ProtectionState.Starting or ProtectionState.Running or ProtectionState.Degraded;
+        var outcome = await UpdateInstaller.StartAsync(setup, update, resume, light: _theme?.IsDark == false, still: !Motion.Wanted)
+            .ConfigureAwait(true);
+        AppLog.Info($"Güncelleme {update.Version}: {outcome}.");
+        if (outcome == UpdateStart.Started) _ = ShutdownAsync();
+        return outcome;
     }
 
     private async Task ShutdownAsync()

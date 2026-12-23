@@ -101,6 +101,11 @@
     <Copy SourceFiles="$(RecoveryHost)"
           DestinationFiles="$(PublishDir)DpiBypass.Recovery.exe"
           Condition="Exists('$(RecoveryHost)')" />
+    <!-- The window that is there while an update replaces everything else. Without a Rust
+         build there is none, and the app offers the download page instead. -->
+    <Copy SourceFiles="$(NativeOutput)dpibypass-updater.exe"
+          DestinationFiles="$(PublishDir)DpiBypass.Updater.exe"
+          Condition="Exists('$(NativeOutput)dpibypass-updater.exe')" />
   </Target>
 
 </Project>

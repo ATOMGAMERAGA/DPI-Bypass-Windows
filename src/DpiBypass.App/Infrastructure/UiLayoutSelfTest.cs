@@ -11,6 +11,7 @@ using DpiBypass.Core.Logging;
 using DpiBypass.Core.Network;
 using DpiBypass.Core.Network.SmartQueue;
 using DpiBypass.Core.Onboarding;
+using DpiBypass.Core.Updates;
 using TabControl = System.Windows.Controls.TabControl;
 using Button = System.Windows.Controls.Button;
 using Point = System.Windows.Point;
@@ -108,6 +109,7 @@ internal static class UiLayoutSelfTest
                     SaveFrame(window, $"settings-{theme}-{width:0}");
 
                     VerifyWelcome(window, $"{theme}-{width:0}");
+                    VerifyUpdate(window, $"{theme}-{width:0}");
 
                     // Every capsule in the window, against real measured heights rather
                     // than against the markup that asked for them.
@@ -412,6 +414,71 @@ internal static class UiLayoutSelfTest
             // was dismissed, or a window that went to the notification area, must not leave
             // anything animating behind it.
             Require(!overlay.IsVisible, "The greeting is still visible after being dismissed.");
+        }
+    }
+
+    /// <summary>
+    /// The question about a new version, in every stage and size: whole, over the app, and
+    /// with its answers in reach.
+    /// </summary>
+    private static void VerifyUpdate(MainWindow window, string scenario)
+    {
+        var viewModel = (MainViewModel)window.DataContext;
+        var overlay = (FrameworkElement)window.FindName("UpdateOverlay");
+        var card = (FrameworkElement)window.FindName("UpdateCard");
+        var corner = (FrameworkElement)window.FindName("UpdateButton");
+        var update = new AppUpdate(new Version(1, 1, 0, 210), 87_031_808, new string('0', 64),
+        [
+            "Uygulama artık kendini güncelliyor: yeni sürümü sorar, istersen indirip kurar.",
+            "Ping düşürme yeniden yapıldı; hat doluyken yükselen ping'i bütün bilgisayarda düşürür.",
+            "Yenilenen arayüz ve yumuşak animasyonlar.",
+            "Yönetici izni yalnızca bir kez istenir.",
+            "İnternet yokken ne olduğu açıkça yazar; bağlantı gelince koruma kendiliğinden sürer.",
+        ]);
+
+        try
+        {
+            Require(!overlay.IsVisible && !corner.IsVisible, "An update is offered when there is none.");
+            // And once with as much to read as a release can have.
+            var longest = update with { Notes = [.. Enumerable.Repeat(string.Concat(Enumerable.Repeat("uzun bir satır ", 13)), 8)] };
+            var stages = Enum.GetValues<UpdateStage>().Where(stage => stage != UpdateStage.None).Select(stage => (stage, update, stage.ToString()));
+            foreach (var (stage, shown, name) in stages.Append((UpdateStage.Available, longest, "longest")))
+            {
+                viewModel.PreviewUpdate(stage, shown, stage == UpdateStage.Downloading ? 0.42 : 0);
+                window.UpdateLayout();
+                Require(overlay.IsVisible, $"The update question did not appear when {stage}.");
+                Require(corner.IsVisible, $"The update button is missing when {stage}.");
+
+                var place = card.TranslatePoint(new Point(), overlay);
+                Require(place.Y >= 0 && place.Y + card.ActualHeight <= overlay.ActualHeight + 0.5
+                    && place.X >= 0 && place.X + card.ActualWidth <= overlay.ActualWidth + 0.5,
+                    $"The update card does not fit at {scenario} when {stage}.");
+
+                var answers = Descendants<Button>(card).Where(button => button.IsVisible).ToArray();
+                Require(answers.Length == (stage == UpdateStage.Installing ? 0 : 2), $"Unexpected answers when {stage}: {answers.Length}.");
+                foreach (var answer in answers)
+                {
+                    var bottom = answer.TranslatePoint(new Point(answer.ActualWidth, answer.ActualHeight), card);
+                    Require(answer.IsEnabled && bottom.Y <= card.ActualHeight && bottom.X <= card.ActualWidth,
+                        $"'{answer.Content}' is out of reach at {scenario} when {stage}.");
+                }
+
+                SaveVisual(window, new Size(window.ActualWidth, window.ActualHeight), $"update-{name}-{scenario}");
+            }
+
+            // Hidden, the way back is in the corner.
+            viewModel.PreviewUpdate(UpdateStage.Downloading, update, 0.42);
+            viewModel.HideUpdateCommand.Execute(null);
+            window.UpdateLayout();
+            Require(!overlay.IsVisible && corner.IsVisible, "The download cannot be put in the background.");
+            SaveVisual(window, new Size(window.ActualWidth, window.ActualHeight), $"update-hidden-{scenario}");
+            viewModel.ShowUpdateCommand.Execute(null);
+            Require(overlay.IsVisible, "The button in the corner does not open the question.");
+        }
+        finally
+        {
+            viewModel.PreviewUpdate(UpdateStage.None);
+            window.UpdateLayout();
         }
     }
 

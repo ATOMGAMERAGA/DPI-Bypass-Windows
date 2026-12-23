@@ -506,6 +506,18 @@ public partial class MainWindow : Window
             NavigationTabs.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
         }));
 
+    /// <summary>
+    /// The keyboard goes to the question when it appears and back to the app after it.
+    /// Behind the greeting's own hand-over, which may be moving it at the same moment.
+    /// </summary>
+    private void OnUpdatePromptVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+        => Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+        {
+            if (_detached) return;
+            var target = UpdateOverlay.IsVisible ? (FrameworkElement)UpdateCard : NavigationTabs;
+            target.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+        }));
+
     private void OnThemeChanged(bool isDark)
     {
         WindowBackdrop.UpdateTitleBarTheme(this, isDark);

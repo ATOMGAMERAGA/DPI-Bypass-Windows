@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["engine", "recovery"]
+members = ["engine", "recovery", "updater"]
 
 [workspace.package]
 version = "1.0.0"

@@ -21,7 +21,7 @@ public static class DesktopUrlLauncher
             {
                 var executable = Environment.ProcessPath!;
                 // Only window-startup flags cross from an old elevated logon task.
-                var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "--minimized", "--autostart", "--ui-selftest", "--show" };
+                var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "--minimized", "--autostart", "--ui-selftest", "--show", "--resume" };
                 var command = new StringBuilder("\"" + executable + "\" " + string.Join(' ', arguments.Where(allowed.Contains)));
                 var startup = new StartupInfo { Size = Marshal.SizeOf<StartupInfo>(), Desktop = @"winsta0\default" };
                 if (!CreateProcessWithTokenW(primary, 1, executable, command, 0, nint.Zero,

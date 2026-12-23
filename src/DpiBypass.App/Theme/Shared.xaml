@@ -1415,6 +1415,49 @@
         </Style.Triggers>
     </Style>
 
+    <!-- The question about a new version, over the app: the page stays where it was. -->
+    <Style x:Key="UpdateOverlayStyle" TargetType="Grid">
+        <Setter Property="Visibility" Value="Collapsed" />
+        <Setter Property="Background" Value="{DynamicResource AppScrimBrush}" />
+        <Setter Property="KeyboardNavigation.TabNavigation" Value="Cycle" />
+        <Setter Property="KeyboardNavigation.ControlTabNavigation" Value="Cycle" />
+        <Setter Property="infra:Motion.Reveal" Value="0" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsUpdatePromptVisible}" Value="True">
+                <Setter Property="Visibility" Value="Visible" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="UpdateCardStyle" TargetType="Border" BasedOn="{StaticResource CardStyle}">
+        <Setter Property="Background" Value="{DynamicResource AppElevatedBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AppHeroBorderBrush}" />
+        <Setter Property="CornerRadius" Value="{StaticResource Radius.Surface}" />
+        <Setter Property="Padding" Value="28,26,28,24" />
+        <Setter Property="Margin" Value="24" />
+        <Setter Property="Width" Value="520" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="infra:Motion.Reveal" Value="18" />
+    </Style>
+
+    <Style x:Key="UpdateProgressStyle" TargetType="ProgressBar">
+        <Setter Property="Height" Value="6" />
+        <Setter Property="Maximum" Value="1" />
+        <Setter Property="Background" Value="{DynamicResource AppToggleOffBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AppAccentBrush}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ProgressBar">
+                    <Grid>
+                        <Border x:Name="PART_Track" Background="{TemplateBinding Background}" CornerRadius="3" />
+                        <Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}" CornerRadius="3" HorizontalAlignment="Left" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!--
       The light behind the greeting.
 

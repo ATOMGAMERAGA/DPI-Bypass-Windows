@@ -9,3 +9,7 @@ version = "1.0.0"
 [[package]]
 name = "dpibypass-recovery"
 version = "1.0.0"
+
+[[package]]
+name = "dpibypass-updater"
+version = "1.0.0"

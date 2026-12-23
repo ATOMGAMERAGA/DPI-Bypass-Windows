@@ -240,6 +240,15 @@ public sealed record AppSettings : IHotspotLegacyState
     /// </remarks>
     public bool ReduceMotion { get; set; }
 
+    /// <summary>Whether the app looks for a new version by itself. It never installs one unasked.</summary>
+    public bool CheckForUpdates { get; set; } = true;
+
+    /// <summary>
+    /// The version the user answered "Şimdi değil" to. The button for it stays; the
+    /// question is not asked again until there is a newer one.
+    /// </summary>
+    public string? DismissedUpdate { get; set; }
+
     public DnsMode DnsMode { get; set; } = DnsMode.EncryptedLoopback;
 
     public bool BlockQuicHandshakes { get; set; } = true;

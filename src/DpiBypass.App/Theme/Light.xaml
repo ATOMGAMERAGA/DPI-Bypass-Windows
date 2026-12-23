@@ -49,6 +49,9 @@
     <SolidColorBrush x:Key="AppDangerSoftBrush" Color="#FBE9E7" />
     <SolidColorBrush x:Key="AppNeutralBrush" Color="#9AA1AF" />
 
+    <!-- Over the app while a question waits for an answer. -->
+    <SolidColorBrush x:Key="AppScrimBrush" Color="#66111C2E" />
+
     <!-- Controls -->
     <SolidColorBrush x:Key="AppToggleOffBrush" Color="#D4D7DE" />
     <SolidColorBrush x:Key="AppToggleThumbBrush" Color="#FFFFFF" />

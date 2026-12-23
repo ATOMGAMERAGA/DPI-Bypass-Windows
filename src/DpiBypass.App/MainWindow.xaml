@@ -51,6 +51,7 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
@@ -73,9 +74,22 @@
                                Foreground="{DynamicResource AppTextPrimaryBrush}" />
                 </StackPanel>
 
+                <!-- There for as long as there is a newer version, on every page. It opens the
+                     question again; nothing is downloaded by accident. -->
+                <Button Grid.Column="2"
+                        x:Name="UpdateButton"
+                        Margin="0,0,12,0"
+                        VerticalAlignment="Center"
+                        Visibility="{Binding HasUpdate, Converter={StaticResource BoolToVisibilityConverter}}"
+                        Style="{StaticResource SecondaryActionButtonStyle}"
+                        infra:ActionButton.Symbol="ArrowDownload"
+                        infra:Motion.Reveal="-8"
+                        Command="{Binding ShowUpdateCommand}"
+                        Content="{Binding UpdateButtonCaption}" />
+
                 <!-- Live protection status. Shape and colour both react to the
                      severity; the detail rides on the tooltip. -->
-                <Border Grid.Column="2"
+                <Border Grid.Column="3"
                         Style="{StaticResource StatusPillBorderStyle}"
                         Visibility="{Binding ElementName=NavigationTabs, Path=SelectedIndex, Converter={StaticResource FirstPageToHiddenConverter}}"
                         Margin="0,0,12,0"
@@ -98,7 +112,7 @@
                 <!-- The primary action is reachable from every page. On the status page it is
                      the ring itself, so there the bar keeps the space but not a second
                      button that does the same thing under another shape. -->
-                <Button Grid.Column="3"
+                <Button Grid.Column="4"
                         Style="{StaticResource PrimaryActionButtonStyle}"
                         Width="190"
                         VerticalAlignment="Center"
@@ -941,6 +955,25 @@
                                           Style="{StaticResource SettingSwitchStyle}"
                                           AutomationProperties.Name="Açılışta karşılamayı göster"
                                           IsChecked="{Binding ShowWelcomeOnStartup, Mode=TwoWay}" />
+
+                                <CheckBox Content="Yeni sürümleri kendiliğinden denetle"
+                                          infra:ActionButton.Description="Yeni sürüm çıkınca haber verir. Sen istemeden hiçbir şey indirmez ve kurmaz."
+                                          Style="{StaticResource SettingSwitchStyle}"
+                                          AutomationProperties.Name="Yeni sürümleri kendiliğinden denetle"
+                                          IsChecked="{Binding CheckForUpdates, Mode=TwoWay}" />
+
+                                <WrapPanel Margin="0,12,0,0">
+                                    <Button Content="Güncellemeleri denetle"
+                                            MinWidth="200"
+                                            Style="{StaticResource SecondaryActionButtonStyle}"
+                                            infra:ActionButton.Symbol="ArrowSync"
+                                            Command="{Binding CheckForUpdatesCommand}" />
+                                    <TextBlock Text="{Binding UpdateCheckLine}"
+                                               Margin="14,0,0,0"
+                                               VerticalAlignment="Center"
+                                               AutomationProperties.LiveSetting="Polite"
+                                               Style="{StaticResource CaptionStyle}" />
+                                </WrapPanel>
 
                                 <Button Content="Tanıtımı yeniden göster"
                                         MinWidth="200"
@@ -2159,6 +2192,143 @@
                         MinWidth="110"
                         Style="{StaticResource SecondaryActionButtonStyle}"
                         Click="OnExitClicked" />
+            </Grid>
+        </Border>
+    </Grid>
+
+    <!-- ======================= Güncelleme =======================
+         What is new, and two answers. Saying no costs nothing: the button in the top bar
+         stays, and the question is not asked again for this version. -->
+    <Grid x:Name="UpdateOverlay"
+          Style="{StaticResource UpdateOverlayStyle}"
+          IsVisibleChanged="OnUpdatePromptVisibleChanged"
+          AutomationProperties.Name="Güncelleme">
+        <Border x:Name="UpdateCard" Style="{StaticResource UpdateCardStyle}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Width="48" Height="48"
+                            Background="{DynamicResource AppAccentSoftBrush}"
+                            CornerRadius="{StaticResource Radius.Tile}">
+                        <Image Width="36" Height="36"
+                               RenderOptions.BitmapScalingMode="HighQuality"
+                               Source="Assets/dpibypass-256.png" />
+                    </Border>
+                    <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding UpdateHeading}"
+                                   FontSize="{StaticResource Type.Subtitle}"
+                                   FontWeight="SemiBold"
+                                   TextWrapping="Wrap"
+                                   AutomationProperties.LiveSetting="Polite"
+                                   Foreground="{DynamicResource AppTextPrimaryBrush}" />
+                        <TextBlock Text="{Binding UpdateSummary}"
+                                   Margin="0,3,0,0"
+                                   Style="{StaticResource CaptionStyle}" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- The list scrolls in a short window; the answers below it never leave. -->
+                <ScrollViewer Grid.Row="1"
+                              Margin="0,20,0,0"
+                              Focusable="False"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              Visibility="{Binding ShowsUpdateNotes, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <StackPanel>
+                        <TextBlock Text="Şunlar eklendi" Style="{StaticResource SectionTitleStyle}" />
+                        <ItemsControl ItemsSource="{Binding UpdateNotes}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,0,8,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <infra:FluentIcon Symbol="Checkmark"
+                                                          Size="{StaticResource IconSize.Body}"
+                                                          Margin="0,2,10,0"
+                                                          VerticalAlignment="Top"
+                                                          Foreground="{DynamicResource AppAccentBrush}" />
+                                        <TextBlock Grid.Column="1" Text="{Binding}" Style="{StaticResource BodyStyle}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <Grid Grid.Row="2"
+                      Margin="0,22,0,0"
+                      Visibility="{Binding IsUpdateDownloading, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <ProgressBar Value="{Binding UpdateProgress, Mode=OneWay}"
+                                 Style="{StaticResource UpdateProgressStyle}"
+                                 AutomationProperties.Name="Güncelleme indiriliyor" />
+                    <TextBlock Grid.Row="1" Margin="0,8,0,0"
+                               Text="{Binding UpdateProgressText}"
+                               Style="{StaticResource CaptionStyle}" />
+                    <TextBlock Grid.Row="1" Margin="0,8,0,0"
+                               HorizontalAlignment="Right"
+                               FontWeight="SemiBold"
+                               Text="{Binding UpdatePercentText}"
+                               Style="{StaticResource CaptionStyle}" />
+                </Grid>
+
+                <TextBlock Grid.Row="3"
+                           Margin="0,14,0,0"
+                           Text="{Binding UpdateMessage}"
+                           Style="{StaticResource BodyStyle}"
+                           Foreground="{DynamicResource AppTextSecondaryBrush}" />
+
+                <StackPanel Grid.Row="4"
+                            Margin="0,22,0,0"
+                            Orientation="Horizontal"
+                            HorizontalAlignment="Right">
+                    <Button Content="Şimdi _değil"
+                            MinWidth="130"
+                            IsCancel="True"
+                            Style="{StaticResource SecondaryActionButtonStyle}"
+                            AutomationProperties.Name="Şimdi değil"
+                            Command="{Binding PostponeUpdateCommand}"
+                            Visibility="{Binding IsUpdateAsking, Converter={StaticResource BoolToVisibilityConverter}}" />
+                    <Button x:Name="UpdateAcceptButton"
+                            Content="{Binding UpdateAction}"
+                            MinWidth="160"
+                            Margin="10,0,0,0"
+                            IsDefault="True"
+                            Style="{StaticResource PrimaryActionButtonStyle}"
+                            infra:ActionButton.Symbol="ArrowDownload"
+                            Command="{Binding AcceptUpdateCommand}"
+                            Visibility="{Binding IsUpdateAsking, Converter={StaticResource BoolToVisibilityConverter}}" />
+                    <Button Content="İ_ptal"
+                            MinWidth="110"
+                            Style="{StaticResource SecondaryActionButtonStyle}"
+                            AutomationProperties.Name="İndirmeyi iptal et"
+                            Command="{Binding CancelUpdateCommand}"
+                            Visibility="{Binding IsUpdateDownloading, Converter={StaticResource BoolToVisibilityConverter}}" />
+                    <Button Content="A_rka planda indir"
+                            MinWidth="160"
+                            Margin="10,0,0,0"
+                            IsCancel="True"
+                            Style="{StaticResource SecondaryActionButtonStyle}"
+                            AutomationProperties.Name="Arka planda indir"
+                            Command="{Binding HideUpdateCommand}"
+                            Visibility="{Binding IsUpdateDownloading, Converter={StaticResource BoolToVisibilityConverter}}" />
+                </StackPanel>
             </Grid>
         </Border>
     </Grid>
