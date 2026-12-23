@@ -35,6 +35,7 @@
     <infra:BooleanToHiddenConverter x:Key="BoolToHiddenConverter" />
     <infra:InverseBooleanToVisibilityConverter x:Key="InverseBoolToVisibilityConverter" />
     <infra:EmptyStringToCollapsedConverter x:Key="EmptyToCollapsedConverter" />
+    <infra:FirstPageToHiddenConverter x:Key="FirstPageToHiddenConverter" />
     <infra:SeverityToBrushConverter x:Key="SeverityBrushConverter" />
     <infra:HotspotCheckStateToBrushConverter x:Key="CheckStateBrushConverter" />
     <infra:MeasuredToOpacityConverter x:Key="MeasuredOpacityConverter" />

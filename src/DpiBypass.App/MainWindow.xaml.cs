@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Windows;
@@ -553,13 +554,42 @@ public partial class MainWindow : Window
     /// that opening it causes - otherwise the position is measured against a page that has
     /// not grown yet.
     /// </remarks>
-    private void OnJumpToSection(object sender, RoutedEventArgs e)
+    /// <summary>Opens the page a status-page suggestion is about: "page" or "page:section".</summary>
+    private void OnHelpTopic(object sender, RoutedEventArgs e)
     {
-        if (sender is not FrameworkElement { Tag: FrameworkElement target })
+        if (sender is not FrameworkElement { Tag: string destination }) return;
+
+        var parts = destination.Split(':');
+        NavigationTabs.SelectedIndex = int.Parse(parts[0], CultureInfo.InvariantCulture);
+        if (parts.Length == 1) return;
+
+        // The page is built when it is first opened, so its sections exist only once the
+        // layout that follows has run.
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
         {
-            return;
+            if (FindNamed(this, parts[1]) is { } section) JumpTo(section);
+        }));
+    }
+
+    private static FrameworkElement? FindNamed(DependencyObject parent, string name)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is FrameworkElement element && element.Name == name) return element;
+            if (FindNamed(child, name) is { } found) return found;
         }
 
+        return null;
+    }
+
+    private void OnJumpToSection(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: FrameworkElement target }) JumpTo(target);
+    }
+
+    private void JumpTo(FrameworkElement target)
+    {
         for (var ancestor = VisualTreeHelper.GetParent(target); ancestor is not null; ancestor = VisualTreeHelper.GetParent(ancestor))
         {
             if (ancestor is Expander { IsExpanded: false } expander)

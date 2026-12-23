@@ -43,7 +43,7 @@ public enum ConnectionPhase
 
 /// <summary>One observable moment of the connection flow.</summary>
 /// <param name="Phase">Which stage.</param>
-/// <param name="Title">The headline, e.g. "Profiller deneniyor".</param>
+/// <param name="Title">The headline, e.g. "Çalışan yöntem aranıyor".</param>
 /// <param name="Detail">One line under it, or empty. Never a percentage.</param>
 /// <param name="Generation">
 /// Which attempt this belongs to. Everything the UI shows carries it, so a screen can be
@@ -112,7 +112,7 @@ public sealed class ConnectionFlow
     private ConnectionSnapshot _current = new(ConnectionPhase.Ready, ReadyTitle, string.Empty, 0);
     private int _generation;
 
-    private const string ReadyTitle = "Hazır";
+    private const string ReadyTitle = "Koruma kapalı";
 
     public ConnectionSnapshot Current
     {
@@ -320,13 +320,13 @@ public sealed class ConnectionFlow
     /// <summary>The Turkish headline for each stage, in the app's voice.</summary>
     public static string TitleOf(ConnectionPhase phase) => phase switch
     {
-        ConnectionPhase.CheckingNetwork => "Ağ kontrol ediliyor",
+        ConnectionPhase.CheckingNetwork => "Koruma açılıyor",
         ConnectionPhase.TryingProfiles => "Profiller deneniyor",
-        ConnectionPhase.Verifying => "Bağlantı doğrulanıyor",
-        ConnectionPhase.Connected => "Bağlı",
+        ConnectionPhase.Verifying => "Siteler deneniyor",
+        ConnectionPhase.Connected => "Koruma açık",
         ConnectionPhase.Cancelling => "İptal ediliyor",
-        ConnectionPhase.Disconnecting => "Bağlantı kesiliyor",
-        ConnectionPhase.Failed => "Bağlanamadı",
+        ConnectionPhase.Disconnecting => "Koruma kapatılıyor",
+        ConnectionPhase.Failed => "Koruma açılamadı",
         ConnectionPhase.WaitingForInternet => Network.InternetCheck.NoNetworkTitle,
         _ => ReadyTitle,
     };

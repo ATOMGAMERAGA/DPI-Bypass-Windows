@@ -206,15 +206,15 @@ public sealed class ScrollingTests
         var viewModel = File.ReadAllText(RepoFiles.MainViewModel);
         var connection = string.Concat(RepoFiles.ViewModelFiles.Select(File.ReadAllText));
 
-        Assert.Contains("ProtectionState.Starting => \"Başlatılıyor…\"", viewModel, StringComparison.Ordinal);
-        Assert.Contains("ProtectionState.Stopping => \"Durduruluyor…\"", viewModel, StringComparison.Ordinal);
+        Assert.Contains("ProtectionState.Starting => \"Açılıyor…\"", viewModel, StringComparison.Ordinal);
+        Assert.Contains("ProtectionState.Stopping => \"Kapatılıyor…\"", viewModel, StringComparison.Ordinal);
 
         // The button's own wording now comes from the connection flow's stage, and the
         // guard that stops a second press is the flow's rather than a bool in the view
         // model - which is what also makes a late result from an abandoned attempt
         // unable to re-enable it. Both are pinned by ConnectionFlowTests; what matters
         // here is that the button is still wired to them.
-        Assert.Contains("_ when _connectionSnapshot.IsWorking => \"Bağlanıyor…\"", connection, StringComparison.Ordinal);
+        Assert.Contains("_ when _connectionSnapshot.IsWorking => \"Açılıyor…\"", connection, StringComparison.Ordinal);
         Assert.Contains("() => !_connectionSnapshot.IsWorking", connection, StringComparison.Ordinal);
         Assert.Contains("ToggleCommand = ConnectCommand;", viewModel, StringComparison.Ordinal);
     }

@@ -66,13 +66,17 @@ public sealed class HotspotDriverTests(ITestOutputHelper output)
 
         var packet = new byte[2048];
         var address = default(WinDivertAddress);
-        for (var i = 0; i < 500; i++)
+        var next = -1;
+        for (var i = 0; i < 2000; i++)
         {
             Assert.True(witness.Receive(packet, out var length, ref address));
             Assert.Equal(65, packet[8]);
             // Unchanged apart from that byte and the checksum that covers it, in order.
             Assert.Equal(228, length);
-            Assert.Equal(i, BinaryPrimitives.ReadInt32LittleEndian(packet.AsSpan(28)));
+            // The witness keeps the newest 16384, so the first one it has is not the first sent.
+            var number = BinaryPrimitives.ReadInt32LittleEndian(packet.AsSpan(28));
+            if (next >= 0) Assert.Equal(next, number);
+            next = number + 1;
         }
 
         Assert.InRange(fix.RewrittenPackets, Packets * 95 / 100, Packets);
