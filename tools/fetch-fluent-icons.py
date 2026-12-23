@@ -43,6 +43,7 @@ ICONS: list[tuple[str, str, str, str]] = [
     ("TextBulletList",    "Text Bullet List LTR",  "text_bullet_list_ltr",  "both"),
     ("TopSpeed",          "Top Speed",             "top_speed",             "both"),
     ("Wifi",              "WiFi 1",                "wifi_1",                "both"),
+    ("WifiOff",           "WiFi Off",              "wifi_off",              "regular"),
     ("Router",            "Router",                "router",                "both"),
     ("CellularData",      "Cellular Data 1",       "cellular_data_1",       "both"),
 

@@ -33,6 +33,12 @@ public enum ConnectionPhase
 
     /// <summary>The attempt ended without a working connection.</summary>
     Failed = 7,
+
+    /// <summary>
+    /// Protection is on and there is no internet for it to work with. Not a failure and
+    /// not something to press a button about: it carries on by itself.
+    /// </summary>
+    WaitingForInternet = 8,
 }
 
 /// <summary>One observable moment of the connection flow.</summary>
@@ -321,6 +327,7 @@ public sealed class ConnectionFlow
         ConnectionPhase.Cancelling => "İptal ediliyor",
         ConnectionPhase.Disconnecting => "Bağlantı kesiliyor",
         ConnectionPhase.Failed => "Bağlanamadı",
+        ConnectionPhase.WaitingForInternet => Network.InternetCheck.NoNetworkTitle,
         _ => ReadyTitle,
     };
 
@@ -338,8 +345,15 @@ public sealed class ConnectionFlow
     /// </remarks>
     private static bool MayMoveTo(ConnectionPhase from, ConnectionPhase to)
     {
-        if (to is ConnectionPhase.Cancelling or ConnectionPhase.Failed or ConnectionPhase.Connected)
+        if (to is ConnectionPhase.Cancelling or ConnectionPhase.Failed or ConnectionPhase.Connected
+            or ConnectionPhase.WaitingForInternet)
         {
+            return true;
+        }
+
+        if (from is ConnectionPhase.WaitingForInternet)
+        {
+            // The connection came back: the same attempt picks up from the beginning.
             return true;
         }
 

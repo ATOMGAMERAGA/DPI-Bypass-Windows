@@ -31,6 +31,8 @@ public sealed class ProtectionBrokerDispatcher : IDisposable
     private readonly Lock _settingsGate = new();
     private readonly Queue<ProtectionEvent> _events = new();
     private long _sequence;
+    private long _lastNews;
+    private TaskCompletionSource _news = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _disposed;
 
     public ProtectionBrokerDispatcher(IProtectionController service)
@@ -79,6 +81,8 @@ public sealed class ProtectionBrokerDispatcher : IDisposable
         if (request.Method == "__snapshot")
             return request.Arguments.Length == 0
                 ? Respond(true, null, NullResult, request.AfterEvent) : Failure("INVALID_ARGUMENTS");
+
+        if (request.Method == "__watch") return await WatchAsync(request, cancellationToken).ConfigureAwait(false);
 
         if (!Operations.TryGetValue(request.Method, out var candidates)) return Failure("UNKNOWN_OPERATION");
         var matches = candidates.Where(method => method.GetParameters().Count(parameter =>
@@ -150,6 +154,37 @@ public sealed class ProtectionBrokerDispatcher : IDisposable
         }
     }
 
+    /// <summary>
+    /// Answers when there is something to say, or when the caller's patience runs out.
+    /// </summary>
+    /// <remarks>
+    /// The window used to ask for a full snapshot every second for as long as it lived,
+    /// including the hours it spends in the notification area. Each answer copies the
+    /// settings, rebuilds the protected-host list and crosses a new pipe, in both
+    /// processes. Waiting here instead costs nothing while nothing happens, and the
+    /// answer still arrives the moment something does.
+    /// </remarks>
+    private async Task<ProtectionResponse> WatchAsync(ProtectionRequest request, CancellationToken cancellationToken)
+    {
+        if (request.Arguments.Length != 1 || request.Arguments[0].ValueKind != JsonValueKind.Number
+            || !request.Arguments[0].TryGetInt32(out var patience) || patience is < 0 or > 60_000)
+            return Failure("INVALID_ARGUMENTS");
+
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _stopping.Token);
+        if (!_running.TryAdd(request.Id, lifetime)) return Failure("DUPLICATE_REQUEST");
+        try
+        {
+            Task news;
+            lock (_eventGate) news = _lastNews > request.AfterEvent ? Task.CompletedTask : _news.Task;
+            await news.WaitAsync(TimeSpan.FromMilliseconds(patience), lifetime.Token).ConfigureAwait(false);
+        }
+        catch (TimeoutException) { }
+        catch (OperationCanceledException) { if (_stopping.IsCancellationRequested) return Failure("HELPER_STOPPED"); }
+        finally { _running.TryRemove(request.Id, out _); }
+
+        return Respond(true, null, NullResult, request.AfterEvent);
+    }
+
     private static void CopySettings(AppSettings source, AppSettings destination)
     {
         var clone = JsonSerializer.Deserialize<AppSettings>(
@@ -199,6 +234,13 @@ public sealed class ProtectionBrokerDispatcher : IDisposable
         {
             _events.Enqueue(new ProtectionEvent(Interlocked.Increment(ref _sequence), name, values));
             while (_events.Count > EventCapacity) _events.Dequeue();
+
+            // One per protected connection, so while browsing there is always another. They
+            // travel with whatever is answered next; on their own they wake nobody.
+            if (name == nameof(IProtectionController.HostRewritten)) return;
+            _lastNews = _sequence;
+            _news.TrySetResult();
+            _news = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }
     }
 

@@ -1109,6 +1109,10 @@
                     </BeginStoryboard>
                 </DataTrigger.ExitActions>
             </DataTrigger>
+            <DataTrigger Binding="{Binding ConnectionPhase}" Value="WaitingForInternet">
+                <Setter Property="Stroke" Value="{DynamicResource AppWarningBrush}" />
+                <Setter Property="Opacity" Value="1" />
+            </DataTrigger>
             <DataTrigger Binding="{Binding ConnectionPhase}" Value="Failed">
                 <Setter Property="Stroke" Value="{DynamicResource AppDangerBrush}" />
                 <Setter Property="Opacity" Value="1" />
@@ -1217,6 +1221,11 @@
                                     </Storyboard>
                                 </BeginStoryboard>
                             </DataTrigger.EnterActions>
+                        </DataTrigger>
+
+                        <!-- Amber, not red: the app is fine and is waiting. -->
+                        <DataTrigger Binding="{Binding ConnectionPhase}" Value="WaitingForInternet">
+                            <Setter TargetName="Disc" Property="Fill" Value="{DynamicResource AppWarningBrush}" />
                         </DataTrigger>
 
                         <DataTrigger Binding="{Binding ConnectionPhase}" Value="Failed">

@@ -638,6 +638,9 @@ public partial class App : Application
     /// </remarks>
     private void OnPresentationChanged(bool presenting)
     {
+        // The engine is asked for its counters only while there is a window to show them in.
+        if (_service is RemoteProtectionClient remote) remote.Live = presenting;
+
         if (presenting || _shuttingDown)
         {
             _idleMemoryTimer?.Stop();
@@ -1396,7 +1399,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             AppLog.Error("Koruma otomatik başlatılamadı", ex);
-            _tray?.Notify(AppPaths.ProductName, ex.Message, warning: true);
+            _tray?.Notify("Koruma başlatılamadı", _viewModel?.DescribeStartFailure(ex) ?? UserMessages.For(ex), warning: true);
         }
     }
 

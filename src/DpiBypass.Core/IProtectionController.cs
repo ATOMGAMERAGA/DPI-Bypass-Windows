@@ -26,6 +26,7 @@ public interface IProtectionController : IAsyncDisposable
     DateTimeOffset? StrategyChosenAt { get; }
     StrategySelection? LastSelection { get; }
     bool IsFilterDown { get; }
+    InternetState Internet { get; }
     DnsMode ActiveDnsMode { get; }
     string? DnsProviderInUse { get; }
     long DnsQueriesServed { get; }

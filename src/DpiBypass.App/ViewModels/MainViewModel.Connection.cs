@@ -3,6 +3,7 @@ using DpiBypass.App.Infrastructure;
 using DpiBypass.Core;
 using DpiBypass.Core.Connection;
 using DpiBypass.Core.Logging;
+using DpiBypass.Core.Network;
 
 namespace DpiBypass.App.ViewModels;
 
@@ -46,6 +47,7 @@ public sealed partial class MainViewModel
     {
         Core.Connection.ConnectionPhase.Connected => "Checkmark",
         Core.Connection.ConnectionPhase.Failed => "Warning",
+        Core.Connection.ConnectionPhase.WaitingForInternet => "WifiOff",
         Core.Connection.ConnectionPhase.Cancelling => "Dismiss",
         Core.Connection.ConnectionPhase.Disconnecting => "Power",
         _ => "Power",
@@ -58,6 +60,7 @@ public sealed partial class MainViewModel
     {
         Core.Connection.ConnectionPhase.Connected => "Bağlantıyı kes",
         Core.Connection.ConnectionPhase.Failed => "Yeniden dene",
+        Core.Connection.ConnectionPhase.WaitingForInternet => "Korumayı kapat",
         Core.Connection.ConnectionPhase.Cancelling => "İptal ediliyor…",
         Core.Connection.ConnectionPhase.Disconnecting => "Kesiliyor…",
         _ when _connectionSnapshot.IsWorking => "Bağlanıyor…",
@@ -181,6 +184,16 @@ public sealed partial class MainViewModel
 
                 break;
 
+            case ProtectionState.Degraded when _service.Internet != InternetState.Online:
+                var waiting = InternetCheck.Describe(_service.Internet);
+                if (_connectionSnapshot.Phase != Core.Connection.ConnectionPhase.WaitingForInternet
+                    || _connectionSnapshot.Detail != waiting)
+                {
+                    _connection.Adopt(Core.Connection.ConnectionPhase.WaitingForInternet, waiting);
+                }
+
+                break;
+
             case ProtectionState.Degraded:
                 // Protection is running; the site still does not answer. Saying "connected"
                 // over that would be the one thing this screen must never do, and saying
@@ -265,8 +278,8 @@ public sealed partial class MainViewModel
             {
                 AppLog.Error("Koruma durdurulamadı", ex);
                 StatusHeadline = "Tam olarak durdurulamadı";
-                StatusDetail = ex.Message;
-                _connection.Report(stopping, Core.Connection.ConnectionPhase.Failed, "Tam olarak durdurulamadı", ex.Message);
+                StatusDetail = UserMessages.For(ex);
+                _connection.Report(stopping, Core.Connection.ConnectionPhase.Failed, "Tam olarak durdurulamadı", StatusDetail);
             }
             finally
             {
@@ -302,8 +315,8 @@ public sealed partial class MainViewModel
         {
             AppLog.Error("Koruma başlatılamadı", ex);
             StatusHeadline = "Başlatılamadı";
-            StatusDetail = ex.Message;
-            _connection.Report(generation, Core.Connection.ConnectionPhase.Failed, "Başlatılamadı", ex.Message);
+            StatusDetail = DescribeStartFailure(ex);
+            _connection.Report(generation, Core.Connection.ConnectionPhase.Failed, "Başlatılamadı", StatusDetail);
         }
         finally
         {
@@ -314,6 +327,22 @@ public sealed partial class MainViewModel
                 Interlocked.Exchange(ref _connectionCancellation, null)?.Dispose();
             }
         }
+    }
+
+    /// <summary>
+    /// Why protection did not start, preferring the engine's own account of it.
+    /// </summary>
+    /// <remarks>
+    /// The engine runs in another process and answers a failed call with a bare code; the
+    /// sentence about what actually happened travels separately, as its status line.
+    /// </remarks>
+    internal string DescribeStartFailure(Exception exception)
+    {
+        const string prefix = "Başlatılamadı: ";
+        return exception is InvalidOperationException { Message: "OPERATION_FAILED" }
+            && _service.StatusDetail is { } detail && detail.StartsWith(prefix, StringComparison.Ordinal)
+                ? detail[prefix.Length..]
+                : UserMessages.For(exception);
     }
 
     private void DisposeConnection()

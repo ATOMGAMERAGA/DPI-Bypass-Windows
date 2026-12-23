@@ -373,6 +373,23 @@ public sealed partial class ProtectionService : IProtectionController
     public bool IsFilterDown => (State is ProtectionState.Running or ProtectionState.Degraded)
         && _engine is { IsRunning: false };
 
+    /// <summary>
+    /// Whether there is an internet connection to protect at all, as last established.
+    /// </summary>
+    /// <remarks>
+    /// While this is not <see cref="InternetState.Online"/> the engine stays up and waits:
+    /// nothing is measured, nothing is concluded about this network, and the health loop
+    /// picks the work back up the moment something answers.
+    /// </remarks>
+    public InternetState Internet { get; private set; } = InternetState.Online;
+
+    /// <summary>The question itself, replaceable so a test does not need a cable to pull.</summary>
+    internal Func<NetworkFingerprint, CancellationToken, Task<InternetState>> InternetProbe { get; set; }
+        = InternetCheck.CheckAsync;
+
+    /// <summary>The DNS mode that could not be written because no adapter was up.</summary>
+    private DnsMode? _deferredDnsMode;
+
     public DnsMode ActiveDnsMode => _dnsConfigurator?.CurrentMode ?? DnsMode.SystemDefault;
 
     public string? DnsProviderInUse => _resolver?.ActiveProvider;
@@ -1291,6 +1308,8 @@ public sealed partial class ProtectionService : IProtectionController
             _lifetime?.Dispose();
             lifetime = new CancellationTokenSource();
             _lifetime = lifetime;
+            Internet = InternetState.Online;
+            _deferredDnsMode = null;
 
             // Two different lifetimes, and confusing them is how a start used to leave
             // half configured DNS behind. The service's own lifetime is `lifetime`, and
@@ -1379,7 +1398,7 @@ public sealed partial class ProtectionService : IProtectionController
             // pointed at us and the state stuck on Starting, which the guard above turns
             // into a start button that does nothing for the rest of the session.
             await TeardownAsync().ConfigureAwait(false);
-            SetState(ProtectionState.Stopped, $"Başlatılamadı: {ex.Message}");
+            SetState(ProtectionState.Stopped, $"Başlatılamadı: {UserMessages.For(ex)}");
             throw;
         }
         finally
@@ -1444,6 +1463,13 @@ public sealed partial class ProtectionService : IProtectionController
                     continue;
                 }
 
+                if (Internet != InternetState.Online)
+                {
+                    // Not this network's filter: there is no network. The health loop is
+                    // already waiting for one.
+                    continue;
+                }
+
                 AppLog.Warning($"Düzenli denetim başarısız ({DescribeOutcome(probe.Outcome)}); yöntem yeniden aranıyor.");
                 await TuneAsync(StrategyWorkKind.Automatic, "düzenli denetim başarısız", cancellationToken)
                     .ConfigureAwait(false);
@@ -1469,6 +1495,13 @@ public sealed partial class ProtectionService : IProtectionController
 
     /// <summary>How often the watchdog looks at the parts that can stop on their own.</summary>
     private static readonly TimeSpan HealthInterval = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// How often to look again while there is no internet. A cable being plugged in is
+    /// announced by Windows and does not wait for this; a modem finishing its restart is
+    /// announced by nobody.
+    /// </summary>
+    private static readonly TimeSpan OfflineInterval = TimeSpan.FromSeconds(5);
 
     /// <summary>
     /// How far past its own interval a tick has to be late before the machine is taken
@@ -1504,7 +1537,8 @@ public sealed partial class ProtectionService : IProtectionController
         {
             try
             {
-                await _healthWake.WaitAsync(HealthInterval, cancellationToken).ConfigureAwait(false);
+                await _healthWake.WaitAsync(
+                        Internet == InternetState.Online ? HealthInterval : OfflineInterval, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -1621,6 +1655,74 @@ public sealed partial class ProtectionService : IProtectionController
         ReapplyVodafoneModeIfNeeded(now);
         await RestartDnsProxyIfNeededAsync(now, cancellationToken).ConfigureAwait(false);
         await RestartEngineIfNeededAsync(now, cancellationToken).ConfigureAwait(false);
+        await ResumeWhenOnlineAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Establishes whether there is an internet connection, and if there is not, says so
+    /// and leaves everything as it is.
+    /// </summary>
+    /// <returns>True when the caller should stop: there is nothing here to measure.</returns>
+    private async Task<bool> WaitsForInternetAsync(CancellationToken cancellationToken)
+    {
+        var state = await InternetProbe(Network, cancellationToken).ConfigureAwait(false);
+        var before = Internet;
+        Internet = state;
+
+        if (state == InternetState.Online)
+        {
+            return false;
+        }
+
+        if (before != state)
+        {
+            AppLog.Info(state == InternetState.NoNetwork
+                ? "Bilgisayar bir ağa bağlı değil; bağlantı bekleniyor."
+                : "Ağ var ama internet yok; bağlantı bekleniyor.");
+        }
+
+        if (State is ProtectionState.Running or ProtectionState.Degraded)
+        {
+            SetState(ProtectionState.Degraded, InternetCheck.NoNetworkTitle);
+        }
+
+        return true;
+    }
+
+    /// <summary>Picks the work back up once a connection that was missing has returned.</summary>
+    private async Task ResumeWhenOnlineAsync(CancellationToken cancellationToken)
+    {
+        if (Internet == InternetState.Online
+            || await WaitsForInternetAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        AppLog.Info("İnternet bağlantısı geri geldi; koruma sürdürülüyor.");
+        _resolver?.OnResume();
+        SetState(ProtectionState.Running, "Bağlantı geldi · koruma sürdürülüyor");
+
+        // Off this loop, which is also what reopens a filter that has dropped: a sweep
+        // takes a minute and the loop has to keep looking.
+        _networkWork = _background.Track(Task.Run(async () =>
+        {
+            try
+            {
+                if (_deferredDnsMode is not null)
+                {
+                    await ReapplyDnsForIpv6Async(cancellationToken).ConfigureAwait(false);
+                }
+
+                await TuneAsync(StrategyWorkKind.Automatic, "internet geri geldi", cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Bağlantı geri geldikten sonra ayarlama başarısız", ex);
+            }
+        }, CancellationToken.None));
     }
 
     /// <summary>
@@ -1902,10 +2004,22 @@ public sealed partial class ProtectionService : IProtectionController
         // start that happens while Vodafone Sınırsız Modu is running must not install the
         // public IPv6 resolvers that rule is dropping.
         var ipv6Blocked = VodafoneDropsIPv6;
+        _deferredDnsMode = null;
         if (!await _dnsConfigurator!
             .ApplyAsync(mode, loopbackHasIPv6, ipv6Blocked, cancellationToken)
             .ConfigureAwait(false))
         {
+            if (_dnsConfigurator.NoActiveAdapter)
+            {
+                // No cable, no Wi-Fi. There is nothing wrong with DNS and nothing to
+                // protect yet; refusing to start over it is what used to greet somebody
+                // whose modem was off with a sentence about address families. The mode is
+                // written as soon as an adapter comes up.
+                _deferredDnsMode = mode;
+                AppLog.Info("Etkin ağ bağdaştırıcısı yok; DNS ayarı bağlantı gelince uygulanacak.");
+                return;
+            }
+
             throw new InvalidOperationException("DNS ayarları tüm adres ailelerinde uygulanamadı; kurtarma bilgisi korundu.");
         }
         Volatile.Write(ref _dnsWrittenForIpv6Drop, ipv6Blocked ? 1 : 0);
@@ -2012,7 +2126,15 @@ public sealed partial class ProtectionService : IProtectionController
             return null;
         }
 
-        SetState(State, $"Ağ inceleniyor ({reason})…");
+        SetState(State, "Ağ inceleniyor…");
+        AppLog.Info($"Ağ inceleniyor ({reason}).");
+
+        // Before anything is measured, let alone remembered: on a machine with no
+        // internet every method fails, and that says nothing about any of them.
+        if (await WaitsForInternetAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
 
         await ResolveIspAsync(cancellationToken).ConfigureAwait(false);
 
@@ -2049,6 +2171,11 @@ public sealed partial class ProtectionService : IProtectionController
                 return null;
             }
 
+            if (await WaitsForInternetAsync(cancellationToken).ConfigureAwait(false))
+            {
+                return null;
+            }
+
             AppLog.Info("Kayıtlı yöntem artık işe yaramıyor; yeni yöntem aranıyor.");
             RecordNetworkResult(lease, remembered, success: false, wasUnfiltered: false);
         }
@@ -2073,7 +2200,8 @@ public sealed partial class ProtectionService : IProtectionController
                     ? "Bu ağda engel yok · koruma bekleme modunda"
                     : $"Koruma etkin · {result.Winner.Name}");
         }
-        else if (result.Winner is null && lease.IsCurrent)
+        else if (result.Winner is null && lease.IsCurrent
+            && !await WaitsForInternetAsync(cancellationToken).ConfigureAwait(false))
         {
             SetState(ProtectionState.Degraded, "Çalışan bir yöntem bulunamadı");
         }
@@ -2361,12 +2489,12 @@ public sealed partial class ProtectionService : IProtectionController
             // SystemDefault means nothing of ours is installed, so nothing of ours points
             // at an address the rule is dropping: the network's own servers stay the
             // user's to keep.
-            if (configurator is null || configurator.CurrentMode == DnsMode.SystemDefault)
+            var mode = _deferredDnsMode ?? configurator?.CurrentMode ?? DnsMode.SystemDefault;
+            if (configurator is null || mode == DnsMode.SystemDefault)
             {
                 return;
             }
 
-            var mode = configurator.CurrentMode;
             var dropping = VodafoneDropsIPv6;
             var loopbackHasIPv6 = mode == DnsMode.EncryptedLoopback
                 && _dnsProxy is { IsRunning: true, HasIPv6: true };
@@ -2379,6 +2507,7 @@ public sealed partial class ProtectionService : IProtectionController
                 return;
             }
 
+            _deferredDnsMode = null;
             Volatile.Write(ref _dnsWrittenForIpv6Drop, dropping ? 1 : 0);
             AppLog.Info("vodafone: ad çözümleme sunucuları yenilendi "
                 + $"(IPv6 {(dropping ? "düşürülüyor" : "geçiyor")}).");
@@ -2790,6 +2919,15 @@ public sealed partial class ProtectionService : IProtectionController
             LastVerifiedAt = LastProbeAt;
         }
 
+        if (result.Success)
+        {
+            Internet = InternetState.Online;
+        }
+        else if (await WaitsForInternetAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return result;
+        }
+
         if (State is ProtectionState.Running or ProtectionState.Degraded)
         {
             SetState(
@@ -2864,6 +3002,11 @@ public sealed partial class ProtectionService : IProtectionController
             return null;
         }
 
+        if (await WaitsForInternetAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
         // Persisted straight away: a sweep that ends without a winner used to leave the
         // discarded profile on disk, so the next launch started on the very recipe the
         // user had just asked us to stop using.
@@ -2893,7 +3036,8 @@ public sealed partial class ProtectionService : IProtectionController
             RecordNetworkResult(lease, result.Winner, success: true, result.NetworkWasAlreadyOpen);
             SetState(ProtectionState.Running, $"Koruma etkin · {result.Winner.Name}");
         }
-        else if (result.Winner is null && lease.IsCurrent)
+        else if (result.Winner is null && lease.IsCurrent
+            && !await WaitsForInternetAsync(cancellationToken).ConfigureAwait(false))
         {
             SetState(ProtectionState.Degraded, "Çalışan bir yöntem bulunamadı");
         }
@@ -3095,7 +3239,7 @@ public sealed partial class ProtectionService : IProtectionController
                 // this as a clean stop would leave the user with working name resolution
                 // that disappears the moment they close the app.
                 DnsRestorePending = dnsFailure.Message;
-                SetState(ProtectionState.Stopped, $"Koruma kapalı · DNS geri yüklenemedi: {dnsFailure.Message}");
+                SetState(ProtectionState.Stopped, $"Koruma kapalı · DNS geri yüklenemedi: {UserMessages.For(dnsFailure)}");
                 throw new InvalidOperationException(
                     $"Koruma durduruldu, ancak DNS ayarları geri yüklenemedi: {dnsFailure.Message}",
                     dnsFailure);
@@ -3109,6 +3253,8 @@ public sealed partial class ProtectionService : IProtectionController
             LastVerifiedAt = null;
             LastProbeAt = null;
             LastProbe = null;
+            Internet = InternetState.Online;
+            _deferredDnsMode = null;
             SetState(ProtectionState.Stopped, "Koruma kapalı");
         }
         finally

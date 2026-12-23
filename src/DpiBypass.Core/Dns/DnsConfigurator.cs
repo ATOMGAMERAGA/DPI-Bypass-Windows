@@ -72,6 +72,15 @@ public sealed class DnsConfigurator
     /// <summary>True when a snapshot is on disk, meaning DNS is (or was) redirected.</summary>
     public bool HasPendingRestore => File.Exists(_snapshotPath);
 
+    /// <summary>
+    /// Whether the last <see cref="ApplyAsync"/> had nothing to write to: no adapter is up.
+    /// </summary>
+    /// <remarks>
+    /// Not a failure of the DNS step. It is what being offline looks like from here, and
+    /// the caller applies again once a network arrives.
+    /// </remarks>
+    public bool NoActiveAdapter { get; private set; }
+
     /// <param name="ipv6Blocked">
     /// True while Vodafone Sınırsız Modu is dropping outbound IPv6 on the shared adapter.
     /// A resolver that cannot be reached is worse than no resolver at all - Windows
@@ -90,10 +99,12 @@ public sealed class DnsConfigurator
             return true;
         }
 
+        NoActiveAdapter = false;
         var adapters = await _enumerate(cancellationToken).ConfigureAwait(false);
         if (adapters.Count == 0)
         {
             _log?.Invoke("No active adapter found; leaving DNS untouched.");
+            NoActiveAdapter = true;
             return false;
         }
 
