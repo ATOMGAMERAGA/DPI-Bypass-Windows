@@ -25,6 +25,9 @@
     <SelfContained>true</SelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <PublishReadyToRun>true</PublishReadyToRun>
+    <!-- The engine starts elevated without a prompt, so an environment variable any
+         program can set must not be able to load code into it. -->
+    <StartupHookSupport>false</StartupHookSupport>
     <DebugType>embedded</DebugType>
     <!-- The memory shape of the running app, written down rather than left to whatever
          the SDK defaults to next. Server GC gives a process one heap and one dedicated

@@ -140,7 +140,7 @@ Test-Case 'every verb the command line dispatches is recognised as headless' {
 }
 
 Test-Case 'the verbs the installer runs are marked unattended and carry a deadline' {
-    foreach ($verb in @('install-autostart', 'uninstall-autostart', 'restore-dns', 'restore-hosts')) {
+    foreach ($verb in @('install-autostart', 'uninstall-autostart', 'remember-permission', 'forget-permission', 'restore-dns', 'restore-hosts')) {
         if ($commandLine -notmatch "UnattendedVerbs[\s\S]{0,400}""$([regex]::Escape($verb))""") {
             throw "$verb is not in the unattended set"
         }

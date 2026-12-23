@@ -44,6 +44,8 @@ internal static class ProtectionPeerChecks
         if (!(server ? GetNamedPipeServerProcessId(pipe, out pid) : GetNamedPipeClientProcessId(pipe, out pid)) || pid != expected.ProcessId) return false;
         return MatchesProcess(expected, requireElevated);
     }
+    public static int? ServerProcessId(SafePipeHandle pipe)
+        => OperatingSystem.IsWindows() && GetNamedPipeServerProcessId(pipe, out var pid) ? (int)pid : null;
     public static bool MatchesProcess(ProtectionPeer expected, bool requireElevated)
     {
         using var process = OpenProcess(0x1000, false, (uint)expected.ProcessId);
@@ -121,6 +123,31 @@ public sealed class ProtectionRpcClient
         if (!ProtectionProtocol.ValidPipeName(pipeName)) throw new ArgumentException("INVALID_PIPE");
         _pipeName = pipeName; _helper = helper; _requireElevation = requireElevation;
     }
+
+    /// <summary>
+    /// Finds the engine behind a pipe when Windows started it for us and so nobody handed
+    /// this process its id.
+    /// </summary>
+    /// <remarks>
+    /// The id comes from the kernel's record of who created the pipe, and is accepted only
+    /// if that process is this same executable, run by this same user, elevated - the same
+    /// three facts every later request checks again. Null means nobody is there yet.
+    /// </remarks>
+    public static async Task<ProtectionRpcClient?> TryDiscoverAsync(
+        string pipeName, string executable, CancellationToken cancellationToken = default)
+    {
+        if (!ProtectionProtocol.ValidPipeName(pipeName)) throw new ArgumentException("INVALID_PIPE");
+        await using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut,
+            PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
+        try { await pipe.ConnectAsync(250, cancellationToken).ConfigureAwait(false); }
+        catch (Exception exception) when (exception is TimeoutException or IOException) { return null; }
+        if (ProtectionPeerChecks.ServerProcessId(pipe.SafePipeHandle) is not int processId) return null;
+        var peer = new ProtectionPeer(processId, executable);
+        if (!ProtectionPeerChecks.MatchesProcess(peer, requireElevated: true))
+            throw new UnauthorizedAccessException("HELPER_IDENTITY_MISMATCH");
+        return new ProtectionRpcClient(pipeName, peer);
+    }
+
     public async Task<ProtectionResponse> SendAsync(ProtectionRequest request, CancellationToken cancellationToken = default)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

@@ -329,7 +329,10 @@ public partial class App : Application
         });
 
         // Older scheduled tasks or an explicit elevated launch must still show only a user GUI.
-        if (Elevation.IsElevated)
+        // The self test is exempt: it opens no driver and changes nothing, and on an
+        // elevated CI runner handing it off meant this process exited 0 without a window
+        // ever being drawn - a check that could not fail.
+        if (Elevation.IsElevated && !_selfTest)
         {
             _instance?.Dispose(); _instance = null;
             if (!DpiBypass.Core.SocialAccess.DesktopUrlLauncher.TryLaunchUserApplication(e.Args))
