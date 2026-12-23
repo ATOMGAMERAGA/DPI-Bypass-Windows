@@ -22,12 +22,13 @@ internal readonly record struct TcpHandshakeDecision(
 /// </summary>
 /// <remarks>
 /// <para>
-/// Only the very first data packet of a TCP connection is ever touched, and only
-/// when it is a TLS ClientHello or a plaintext HTTP request head. Everything else -
-/// every ACK, every byte of payload after the handshake, all UDP, all ICMP - is
-/// never diverted in the first place, because the kernel filter excludes it. That
-/// is deliberate: ping, voice traffic and download throughput are untouched
-/// because they never enter this process.
+/// Only the opening message of a TCP connection is ever changed, and only when it is
+/// a TLS ClientHello or a plaintext HTTP request head. A ClientHello may span two
+/// packets, so the filter also takes short packets on port 443 that do not start a TLS
+/// record; apart from that second half, those are the tail ends of uploads, and they are
+/// passed on as they came. Everything else - every ACK, full-size upload packets, every
+/// download, ordinary UDP, all ICMP - never enters this process. That is deliberate:
+/// ping, voice traffic and download throughput are untouched.
 /// </para>
 /// <para>
 /// Almost no per-connection state is kept either. A ClientHello is self-identifying,
@@ -45,6 +46,10 @@ public sealed class BypassEngine : IDisposable
     private const string HandshakeFilter =
         "outbound and !loopback and tcp and ("
         + "(tcp.DstPort == 443 and tcp.PayloadLength >= 6 and tcp.Payload[0] == 0x16 and tcp.Payload[5] == 0x01)"
+        // The second half of a ClientHello: the end of a write, shorter than a full packet,
+        // and not the start of a TLS record (which reads type, 0x03, 0x00-0x04).
+        + " or (tcp.DstPort == 443 and tcp.Psh and tcp.PayloadLength > 2 and tcp.PayloadLength < 1200"
+        + " and (tcp.Payload[1] != 0x03 or tcp.Payload[2] > 0x04))"
         + " or (tcp.DstPort == 80 and tcp.PayloadLength >= 5 and ("
         + "tcp.Payload[0] == 0x47 or tcp.Payload[0] == 0x50 or tcp.Payload[0] == 0x48 or tcp.Payload[0] == 0x44"
         + " or tcp.Payload[0] == 0x4F or tcp.Payload[0] == 0x54 or tcp.Payload[0] == 0x43))"
@@ -84,6 +89,15 @@ public sealed class BypassEngine : IDisposable
     internal static IReadOnlyList<string> QuicFilterLadder => [QuicFilter, QuicFilterFallback];
 
     private const int MaxPacket = 65535;
+
+    /// <summary>The most payload an ordinary Ethernet packet can carry.</summary>
+    private const int LargestPayload = 1460;
+
+    /// <summary>What a piece is held to when the network card was going to do the cutting.</summary>
+    private const int SafePayload = 1360;
+
+    /// <summary>What every IPv4 and IPv6 line has to be able to carry.</summary>
+    private const int SmallestPayload = 536;
 
     /// <summary>How many receive errors in a row before the handle is treated as finished.</summary>
     private const int MaxConsecutiveReceiveFailures = 8;
@@ -142,6 +156,18 @@ public sealed class BypassEngine : IDisposable
     private int _tunnelNoticeLogged;
     private int _impostorDropLogged;
 
+    private readonly HandshakeAssembler _assembler;
+
+    /// <summary>
+    /// Held while a packet is taken from the driver and matched with its other half.
+    /// </summary>
+    /// <remarks>
+    /// Several threads read one handle. Without this, the thread holding the second half of
+    /// a ClientHello could look for the first before the other thread had put it down.
+    /// Rewriting and sending happen outside it.
+    /// </remarks>
+    private readonly Lock _receiveGate = new();
+
     private CancellationTokenSource _stopping = new();
     private WinDivertHandle? _tcpHandle;
     private WinDivertHandle? _quicHandle;
@@ -155,9 +181,13 @@ public sealed class BypassEngine : IDisposable
         _matcher = matcher;
         _portMap = portMap;
         _log = log;
+        _assembler = new HandshakeAssembler(ReleaseHeld);
     }
 
     public EngineStatistics Stats { get; } = new();
+
+    /// <summary>Replaced by the tests, which run where the driver's helper does not exist.</summary>
+    internal ChecksumWriter ChecksumWriter { get; init; } = WinDivertHandle.CalculateChecksums;
 
     /// <summary>
     /// Which interfaces are booster or VPN tunnels. Created on first start when nobody
@@ -572,26 +602,29 @@ public sealed class BypassEngine : IDisposable
             while (!_stopping.IsCancellationRequested)
             {
                 var address = default(WinDivertAddress);
-                if (!TryReceive(handle, buffer, health, out var length, ref address))
-                {
-                    return;
-                }
+                int length;
+                HeldPacket? firstHalf;
 
-                if (length == 0)
+                lock (_receiveGate)
                 {
-                    continue;
+                    if (!TryReceive(handle, buffer, health, out length, ref address))
+                    {
+                        return;
+                    }
+
+                    if (length == 0 || TryHoldOrJoin(buffer.AsSpan(0, length), address, out firstHalf))
+                    {
+                        continue;
+                    }
                 }
 
                 var packet = buffer.AsSpan(0, length);
 
                 try
                 {
-                    if (!TryRewrite(handle, packet, scratch, ref address))
+                    if (!ProcessTcp(packet, firstHalf, scratch, ref address, handle.Send, handle.Shutdown))
                     {
-                        if (!Forward(handle, packet, ref address))
-                        {
-                            return;
-                        }
+                        return;
                     }
 
                     health.Rewrites = 0;
@@ -773,8 +806,89 @@ public sealed class BypassEngine : IDisposable
         public int Rewrites;
     }
 
+    /// <summary>
+    /// Matches a packet with the other half of its ClientHello.
+    /// </summary>
+    /// <param name="firstHalf">The packet this one completes, when there is one.</param>
+    /// <returns>True when the packet was put aside to wait and there is nothing to do yet.</returns>
+    internal bool TryHoldOrJoin(ReadOnlySpan<byte> packet, in WinDivertAddress address, out HeldPacket? firstHalf)
+    {
+        var parsed = TcpIpPacket.Parse(packet);
+        firstHalf = _assembler.TakeFirstHalf(parsed, packet);
+
+        return firstHalf is null
+            && HandshakeAssembler.IsIncomplete(parsed, packet)
+            && !_strategy.IsPassthrough
+            && !LeavesThroughTunnel(address.IfIdx)
+            // Our own first segment, handed back by a booster's driver.
+            && !(address.Impostor && WasRecentlyRewritten(parsed.SourcePort, parsed.DestinationPort))
+            && _assembler.TryHold(parsed, packet, address);
+    }
+
+    /// <summary>Rewrites one packet, or both halves of a ClientHello, or passes them on as they came.</summary>
+    /// <returns>False when the reader should stop.</returns>
+    internal bool ProcessTcp(
+        Span<byte> packet,
+        HeldPacket? firstHalf,
+        byte[] scratch,
+        ref WinDivertAddress address,
+        PacketSender send,
+        Action shutdown)
+    {
+        if (firstHalf is null)
+        {
+            return TryRewrite(packet, MaxSegmentFor(packet), scratch, address, send)
+                || ForwardPacket(packet, ref address, send, shutdown);
+        }
+
+        var joined = HandshakeAssembler.Join(firstHalf, TcpIpPacket.Parse(packet), packet);
+        return TryRewrite(joined, MaxSegmentFor(firstHalf.Bytes), scratch, firstHalf.Address, send)
+            || (ForwardPacket(firstHalf.Bytes, ref firstHalf.Address, send, shutdown)
+                && ForwardPacket(packet, ref address, send, shutdown));
+    }
+
+    /// <summary>
+    /// How much payload a packet may carry on this connection, judged by one Windows built.
+    /// </summary>
+    /// <remarks>
+    /// With large send offload Windows hands over one big packet and leaves the cutting to
+    /// the network card. What it would have cut to is not visible from here, so a size that
+    /// fits every ordinary line is used. A short packet with PSH set ended where the
+    /// program stopped writing, not where the line did, so it must not dictate the size.
+    /// </remarks>
+    private static int MaxSegmentFor(ReadOnlySpan<byte> packet)
+    {
+        var parsed = TcpIpPacket.Parse(packet);
+        return parsed.PayloadLength > LargestPayload ? SafePayload
+            : parsed.Flags.HasFlag(TcpFlags.Psh) ? Math.Max(parsed.PayloadLength, SmallestPayload)
+            : parsed.PayloadLength;
+    }
+
+    /// <summary>Sends a first half whose second half never came. Runs on a timer thread.</summary>
+    private void ReleaseHeld(HeldPacket held)
+    {
+        try
+        {
+            if (_tcpHandle is { } handle)
+            {
+                ProcessTcp(held.Bytes, null, new byte[MaxPacket], ref held.Address, handle.Send, handle.Shutdown);
+            }
+        }
+        catch (Exception ex)
+        {
+            // Nobody above to catch it, and Windows sends the packet again on its own.
+            Stats.AddError();
+            _log?.Invoke($"Could not release a held handshake: {ex.Message}");
+        }
+    }
+
     /// <summary>Returns true when the packet was replaced (and must not be forwarded as-is).</summary>
-    private bool TryRewrite(WinDivertHandle handle, Span<byte> packet, byte[] scratch, ref WinDivertAddress address)
+    private bool TryRewrite(
+        ReadOnlySpan<byte> packet,
+        int maxSegment,
+        byte[] scratch,
+        in WinDivertAddress address,
+        PacketSender send)
     {
         // Leaving through a booster or VPN tunnel: the operator's inspector never sees
         // inside it, and decoys tuned for the real line can reach the server through it.
@@ -825,7 +939,7 @@ public sealed class BypassEngine : IDisposable
         DesyncPlan plan;
         try
         {
-            plan = DesyncPlanner.Plan(strategy, payload, isTls, hostName);
+            plan = DesyncPlanner.Plan(strategy, payload, isTls, hostName, maxSegment);
         }
         catch (Exception ex)
         {
@@ -842,111 +956,17 @@ public sealed class BypassEngine : IDisposable
             return false;
         }
 
-        var baseSequence = parsed.SequenceNumber;
-        var headerLength = parsed.PayloadOffset;
-        var sent = 0;
-        var decoys = 0;
-        var sentRealSegments = 0;
-        var injectionFailed = false;
-
-        foreach (var segment in plan.Segments)
+        var outcome = HandshakeSender.Send(plan, parsed, packet, scratch, address, send, ChecksumWriter);
+        for (var i = 0; i < outcome.Errors; i++)
         {
-            var segmentPayload = segment.FakePayload is not null
-                ? segment.FakePayload.AsSpan()
-                : plan.Payload.AsSpan(segment.Offset, segment.Length);
-
-            if (segmentPayload.Length == 0)
-            {
-                continue;
-            }
-
-            if (headerLength + segmentPayload.Length > MaxPacket)
-            {
-                // Should not happen for a ClientHello, but never build past the buffer.
-                continue;
-            }
-
-            packet[..headerLength].CopyTo(scratch);
-            segmentPayload.CopyTo(scratch.AsSpan(headerLength));
-
-            var total = headerLength + segmentPayload.Length;
-            var view = scratch.AsSpan(0, total);
-
-            TcpIpPacket.SetTotalLength(view, parsed.IsIPv6, total);
-            TcpIpPacket.SetIdentification(view, parsed.IsIPv6, (ushort)Random.Shared.Next(1, ushort.MaxValue));
-
-            var sequence = unchecked(baseSequence + segment.SequenceOffset + (uint)segment.SequenceSkew);
-            TcpIpPacket.SetSequenceNumber(view, parsed.TcpHeaderOffset, sequence);
-
-            var flags = parsed.Flags;
-            if (segment.Urgent)
-            {
-                flags |= TcpFlags.Urg;
-                TcpIpPacket.SetUrgentPointer(view, parsed.TcpHeaderOffset, (ushort)segmentPayload.Length);
-            }
-            else
-            {
-                flags &= ~TcpFlags.Urg;
-                TcpIpPacket.SetUrgentPointer(view, parsed.TcpHeaderOffset, 0);
-            }
-
-            TcpIpPacket.SetFlags(view, parsed.TcpHeaderOffset, flags);
-
-            if (segment.TimeToLive is { } ttl)
-            {
-                TcpIpPacket.SetTimeToLive(view, parsed.IsIPv6, DecoyTimeToLive(ttl, address.Impostor));
-            }
-            else
-            {
-                TcpIpPacket.SetTimeToLive(view, parsed.IsIPv6, parsed.TimeToLive);
-            }
-
-            // Zero the checksum fields so the helper recomputes rather than adjusts.
-            TcpIpPacket.SetChecksum(view, parsed.TcpHeaderOffset, 0);
-            var outgoing = address;
-            if (!WinDivertHandle.CalculateChecksums(view, ref outgoing))
-            {
-                Stats.AddError();
-                injectionFailed = true;
-                break;
-            }
-
-            if (segment.CorruptChecksum)
-            {
-                // Flip the checksum after the helper has done its work: the inspector
-                // usually accepts the segment, the server's stack always discards it.
-                TcpIpPacket.SetChecksum(view, parsed.TcpHeaderOffset, 0xBAD1);
-            }
-
-            if (handle.Send(view, ref outgoing))
-            {
-                sent++;
-                if (segment.IsDecoy)
-                {
-                    decoys++;
-                }
-                else
-                {
-                    sentRealSegments++;
-                }
-            }
-            else
-            {
-                Stats.AddError();
-                injectionFailed = true;
-                if (!segment.IsDecoy)
-                {
-                    break;
-                }
-            }
+            Stats.AddError();
         }
 
-        var requiredRealSegments = plan.Segments.Count(segment => !segment.IsDecoy && segment.Length > 0);
-        if (sentRealSegments == 0)
+        if (outcome.NothingSent)
         {
-            // Nothing made it out - let the original through so the user is never
-            // worse off than with the app uninstalled.
-            if (!injectionFailed)
+            // Let the original through so the user is never worse off than with the app
+            // uninstalled.
+            if (outcome.Errors == 0)
             {
                 Stats.AddError();
             }
@@ -954,24 +974,24 @@ public sealed class BypassEngine : IDisposable
             return false;
         }
 
-        if (sentRealSegments < requiredRealSegments)
+        RememberRewrite(parsed.SourcePort, parsed.DestinationPort);
+
+        if (!outcome.Complete)
         {
-            // Some sequence-space bytes were already injected. Re-sending the whole
-            // original here would create overlap/duplicates, so contain the damage to
-            // this connection and keep the rest of the engine alive.
-            if (!injectionFailed)
+            // Some of the bytes are already on the wire. Re-sending the whole original
+            // would create overlap and duplicates, so the damage stays with this connection
+            // and the rest of the engine carries on.
+            if (outcome.Errors == 0)
             {
                 Stats.AddError();
             }
 
-            RememberRewrite(parsed.SourcePort, parsed.DestinationPort);
             return true;
         }
 
-        RememberRewrite(parsed.SourcePort, parsed.DestinationPort);
         Stats.AddRewritten();
-        Stats.AddSegments(sent);
-        Stats.AddDecoys(decoys);
+        Stats.AddSegments(outcome.Sent);
+        Stats.AddDecoys(outcome.Decoys);
 
         if (hostName is not null && Stats.LastHost != hostName)
         {
@@ -1204,6 +1224,8 @@ public sealed class BypassEngine : IDisposable
         }
 
         _stopping.Cancel();
+        // While the handle can still send.
+        _assembler.ReleaseAll();
         _tcpHandle?.Shutdown();
         _quicHandle?.Shutdown();
 

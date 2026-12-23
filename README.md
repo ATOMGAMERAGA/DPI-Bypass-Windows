@@ -58,7 +58,7 @@ birlikte ele alır.
 | Katman | Yapılan iş |
 | --- | --- |
 | **DNS** | Sorgular **DNS-over-HTTPS** ile taşınır: Cloudflare birincil, Google ve Quad9 yedek. Çözümleyicilere IP adresiyle bağlanıldığı için TLS içinde alan adı hiç gönderilmez; DNS trafiği alan adına göre süzülemez. Yanıtlar yerel olarak önbelleğe alınır. |
-| **DPI** | Bağlantının yalnızca **ilk veri paketi** (TLS ClientHello ya da düz metin HTTP istek başlığı) çekirdek süzgeciyle yakalanır ve denetleyicinin akışı birleştirememesi için yeniden şekillendirilir. |
+| **DPI** | Bağlantının yalnızca **ilk mesajı** (TLS ClientHello ya da düz metin HTTP istek başlığı) çekirdek süzgeciyle yakalanır ve denetleyicinin akışı birleştirememesi için yeniden şekillendirilir. |
 | **QUIC** | İsteğe bağlı olarak korunan programların yeni QUIC el sıkışmaları reddedilir; tarayıcı saniyeler içinde atlatma uygulanabilen TCP'ye döner. Kurulmuş QUIC oturumlarına dokunulmaz. |
 | **Diğer trafik** | Hiç işlenmez. ICMP (ping), UDP, Discord ses trafiği ve indirme akışı çekirdek süzgecine girmez bile. |
 
@@ -85,6 +85,13 @@ TLS kaydına bölmek, kayıt başına 5 bayt başlık ekler) sunucunun hiç
 gönderilmemiş veriyi onaylamasına yol açar; Windows böyle bir onayı atar ve
 bağlantı zaman aşımına kadar asılı kalır. Bu yüzden yeniden çerçeveleme yerine
 yalnızca **yeniden bölme, sıralama ve yerinde bayt değişimi** kullanılır.
+
+Güncel tarayıcıların ClientHello'su kuantum sonrası anahtar yüzünden yaklaşık
+1,8 KB'tır ve **iki pakete** bölünür; uzantıların sırası da her bağlantıda
+karıştırılır. Yakalanan 400 Chromium 159 el sıkışmasında, 1452 baytlık bölmeyle,
+site adı bağlantıların %43'ünde ilk pakette tam olarak yoktu. Motor böyle bir ilk paketi ikincisi gelene
+kadar (en çok 20 ms, normalde mikrosaniyeler) bekletir, ikisini birleştirir ve
+tarifi bütününe uygular. İkinci parça gelmezse ilki tek başına gönderilir.
 
 ## Kendi kendine ayar bulması
 
@@ -806,10 +813,13 @@ Tasarım gereği yok denecek kadar az:
 - Çekirdek süzgeci yalnızca **giden, 80/443 hedefli, veri taşıyan TCP
   paketlerini** alır. ICMP (ping), UDP, Discord ses trafiği ve indirme akışı bu
   sürece hiç girmez.
-- Girenler arasında da yalnızca **ilk** paket (ClientHello / HTTP istek başlığı)
-  işlenir; el sıkışma bittikten sonraki hiçbir bayta dokunulmaz.
-- Bağlantı başına durum tutulmaz, dolayısıyla büyüyen bir tablo ya da arama
-  maliyeti yoktur.
+- Girenler arasında da yalnızca bağlantının **ilk mesajı** (ClientHello / HTTP
+  istek başlığı) değiştirilir; sonraki hiçbir bayta dokunulmaz.
+- ClientHello'nun ikinci paketi yakalanabilsin diye 443'e giden, TLS kaydı
+  başlatmayan kısa paketler de süzgece girer. Bunların geri kalanı yüklemelerin
+  son parçalarıdır ve değiştirilmeden geçirilir. Tam boy yükleme paketleri girmez.
+- Bağlantı başına kalıcı durum tutulmaz; yalnızca ikinci yarısı beklenen el
+  sıkışmalar (en çok 256) ve son saniyelerde işlenen bağlantılar hatırlanır.
 - Trafik bir vekil sunucudan (proxy) veya VPN'den geçmez; paketler doğrudan
   hedefe gider.
 - Otomatik ayarlama, çalışan yöntemler arasından en düşük gecikmeliyi seçer;
@@ -1083,10 +1093,12 @@ Motorun ana parçaları:
 ```
 src/DpiBypass.Core/
   ProtectionService.cs        düzenleyici: saptama, arama, olay akışı
+  ProtectionService.*.cs      aynı sınıfın ping, bekçi, hotspot ve rapor bölümleri
   Engine/BypassEngine.cs      paket yolu (WinDivert)
+  Engine/HandshakeAssembler.cs iki pakete bölünen ClientHello'yu birleştirme
+  Engine/HandshakeSender.cs   planı pakete dönüştürüp gönderme
   Engine/DesyncPlan.cs        stratejinin pakete uygulanması
   Engine/StrategyLibrary.cs   yöntem kataloğu
-  Net/TlsRecordFragmenter.cs  ClientHello'yu birden çok TLS kaydına bölme
   Net/TlsClientHello.cs       ClientHello ayrıştırma
   Dns/DohResolver.cs          DNS-over-HTTPS çözümleyici
   Dns/DnsProxyServer.cs       yerel DNS köprüsü

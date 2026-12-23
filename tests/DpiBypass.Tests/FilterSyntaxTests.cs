@@ -81,6 +81,35 @@ public sealed class FilterSyntaxTests
         Assert.True(Matches(filter, [0x00, 0x00, 0x00, 0x20, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06], 7777, 128));
     }
 
+    /// <summary>
+    /// The engine's own filter: both halves of a browser's handshake come to user mode, and
+    /// what an open connection sends does not.
+    /// </summary>
+    [Fact]
+    public void TheHandshakeFilterTakesBothHalvesAndLeavesTheRest()
+    {
+        if (!OperatingSystem.IsWindows() || !TryLoadWinDivert())
+        {
+            return;
+        }
+
+        var filter = BypassEngine.TcpFilterLadder[0];
+        var hello = SplitHandshakeTests.BrowserHello("gateway.discord.gg", hostLast: true);
+
+        Assert.True(Matches(filter, hello[..1452], 443, 128));
+        Assert.True(Matches(filter, hello[1452..], 443, 128));
+        Assert.False(Matches(filter, hello[1452..], 8443, 128));
+
+        // TLS records of an open connection: data, a client's Finished, an alert.
+        Assert.False(Matches(filter, [0x17, 0x03, 0x03, 0x00, 0x20, .. new byte[32]], 443, 128));
+        Assert.False(Matches(filter, [0x14, 0x03, 0x03, 0x00, 0x01, 0x01, .. new byte[60]], 443, 128));
+        Assert.False(Matches(filter, [0x15, 0x03, 0x03, 0x00, 0x02, 1, 0], 443, 128));
+
+        // The body of an upload, and a keep-alive.
+        Assert.False(Matches(filter, [.. Enumerable.Repeat((byte)0x55, 1452)], 443, 128));
+        Assert.False(Matches(filter, [0x00], 443, 128));
+    }
+
     private static bool Matches(string filter, byte[] payload, ushort port, byte ttl)
     {
         var packet = PacketFactory.BuildIPv4Tcp(payload, destinationPort: port, ttl: ttl);

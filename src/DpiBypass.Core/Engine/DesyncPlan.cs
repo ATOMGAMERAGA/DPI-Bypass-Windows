@@ -77,7 +77,17 @@ public static class DesyncPlanner
     /// <summary>Nothing below this many bytes is worth cutting up.</summary>
     private const int MinimumSplittableLength = 8;
 
-    public static DesyncPlan Plan(BypassStrategy strategy, ReadOnlySpan<byte> payload, bool isTls, string? hostName)
+    /// <param name="maxSegment">
+    /// The most payload one packet may carry. It matters when the payload is longer than a
+    /// packet - a ClientHello put back together from two - because a piece that does not fit
+    /// the line would be fragmented or dropped on the way.
+    /// </param>
+    public static DesyncPlan Plan(
+        BypassStrategy strategy,
+        ReadOnlySpan<byte> payload,
+        bool isTls,
+        string? hostName,
+        int maxSegment = int.MaxValue)
     {
         var working = payload.ToArray();
         var hostOffset = -1;
@@ -123,9 +133,10 @@ public static class DesyncPlanner
             // int.MinValue, which Math.Abs cannot represent.
             var hash = (uint)(hostName?.GetHashCode() ?? 0);
             var decoyHost = FakePayloadFactory.DecoyHosts[hash % (uint)FakePayloadFactory.DecoyHosts.Length];
+            var decoyLength = Math.Min(working.Length, maxSegment);
             var decoy = isTls
-                ? FakePayloadFactory.CreateTlsClientHello(decoyHost, working.Length)
-                : FakePayloadFactory.CreateHttpRequest(decoyHost, working.Length);
+                ? FakePayloadFactory.CreateTlsClientHello(decoyHost, decoyLength)
+                : FakePayloadFactory.CreateHttpRequest(decoyHost, decoyLength);
 
             for (var i = 0; i < Math.Max(1, strategy.FakeCount); i++)
             {
@@ -141,6 +152,7 @@ public static class DesyncPlanner
         }
 
         var cuts = ResolveCuts(strategy, working.Length, hostOffset, hostLength);
+        FitToLine(cuts, working.Length, maxSegment);
         var realSegments = new List<DesyncSegment>(cuts.Count + 1);
         var start = 0;
         foreach (var cut in cuts)
@@ -188,6 +200,27 @@ public static class DesyncPlanner
 
         cuts.Sort();
         return cuts;
+    }
+
+    /// <summary>Adds the cuts needed for no piece to be longer than one packet.</summary>
+    private static void FitToLine(List<int> cuts, int payloadLength, int maxSegment)
+    {
+        var start = 0;
+        for (var i = 0; ; i++)
+        {
+            var end = i < cuts.Count ? cuts[i] : payloadLength;
+            if (end - start > maxSegment)
+            {
+                end = start + maxSegment;
+                cuts.Insert(i, end);
+            }
+            else if (i >= cuts.Count)
+            {
+                return;
+            }
+
+            start = end;
+        }
     }
 
     private static void AddCut(List<int> cuts, int position, int payloadLength)
