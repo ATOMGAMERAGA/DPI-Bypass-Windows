@@ -212,6 +212,18 @@ jobs:
                   installer\DpiBypass.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with $LASTEXITCODE" }
 
+      # Before anything is published: the setup people download, over the version they have.
+      - name: Install, upgrade and uninstall for real
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $setup = Get-ChildItem installer/output -Filter 'DpiBypass-Setup-*.exe' | Select-Object -First 1
+          $previous = Join-Path $env:RUNNER_TEMP 'previous'
+          gh release download --repo $env:GITHUB_REPOSITORY --pattern 'DpiBypass-Setup-*.exe' --dir $previous
+          if ($LASTEXITCODE -ne 0) { throw 'The previous release could not be downloaded.' }
+          ./scripts/ci-installer.ps1 -Setup $setup.FullName -Previous (Get-ChildItem $previous).FullName
+
       - name: Package the portable build and checksums
         shell: pwsh
         run: |
