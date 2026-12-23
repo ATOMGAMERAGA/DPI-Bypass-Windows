@@ -19,7 +19,8 @@ namespace DpiBypass.Tests;
 /// </remarks>
 public sealed class HotspotDriverTests(ITestOutputHelper output)
 {
-    private const int Packets = 20_000;
+    /// <summary>Fewer than the witness can queue, so that every one of them can be asked for.</summary>
+    private const int Packets = 12_000;
 
     [Theory]
     [InlineData(true)]
@@ -66,20 +67,20 @@ public sealed class HotspotDriverTests(ITestOutputHelper output)
 
         var packet = new byte[2048];
         var address = default(WinDivertAddress);
-        var next = -1;
-        for (var i = 0; i < 2000; i++)
+        // A lost packet would leave the last Receive waiting for good.
+        using var giveUp = new Timer(_ => witness.Shutdown(), null, 10_000, Timeout.Infinite);
+        for (var i = 0; i < Packets; i++)
         {
-            Assert.True(witness.Receive(packet, out var length, ref address));
+            Assert.True(witness.Receive(packet, out var length, ref address), $"packet {i} never left");
             Assert.Equal(65, packet[8]);
-            // Unchanged apart from that byte and the checksum that covers it, in order.
+            // None missing, none twice, in order, and unchanged apart from that byte and
+            // the checksum that covers it.
             Assert.Equal(228, length);
-            // The witness keeps the newest 16384, so the first one it has is not the first sent.
-            var number = BinaryPrimitives.ReadInt32LittleEndian(packet.AsSpan(28));
-            if (next >= 0) Assert.Equal(next, number);
-            next = number + 1;
+            Assert.Equal(i, BinaryPrimitives.ReadInt32LittleEndian(packet.AsSpan(28)));
         }
 
-        Assert.InRange(fix.RewrittenPackets, Packets * 95 / 100, Packets);
+        // At least: the rule covers the whole interface, and Windows talks to itself on it.
+        Assert.True(fix.RewrittenPackets >= Packets, $"{fix.RewrittenPackets} rewritten");
 
         // And they arrive: a datagram with a bad header would not.
         receiver.ReceiveTimeout = 3000;
