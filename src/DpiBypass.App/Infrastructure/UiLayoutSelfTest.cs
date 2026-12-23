@@ -103,6 +103,7 @@ internal static class UiLayoutSelfTest
                     window.UpdateLayout();
                     VerifyConnectionControl(window);
                     SaveFrame(window, $"status-{theme}-{width:0}");
+                    VerifySpeedNotice(window, $"{theme}-{width:0}");
 
                     tabs.SelectedIndex = 4;
                     window.UpdateLayout();
@@ -480,6 +481,22 @@ internal static class UiLayoutSelfTest
             viewModel.PreviewUpdate(UpdateStage.None);
             window.UpdateLayout();
         }
+    }
+
+    /// <summary>The offer to undo Windows' own download limit, before and after it is taken.</summary>
+    private static void VerifySpeedNotice(MainWindow window, string scenario)
+    {
+        var viewModel = (MainViewModel)window.DataContext;
+        viewModel.ShowReceiveWindow(Core.Network.ReceiveWindowState.Limited);
+        window.UpdateLayout();
+        var fix = Descendants<Button>(window).SingleOrDefault(button => button.IsVisible && button.Content is "Düzelt");
+        Require(fix is { IsEnabled: true }, "Nothing offers to undo the download limit.");
+        SaveVisual(window, new Size(window.ActualWidth, window.ActualHeight), $"speed-notice-{scenario}");
+
+        viewModel.ShowReceiveWindow(Core.Network.ReceiveWindowState.Normal);
+        viewModel.KeepSpeedCommand.Execute(null);
+        window.UpdateLayout();
+        Require(!fix!.IsVisible, "The download limit is still offered once it is gone.");
     }
 
     private static FrameworkElement FindPageElement(MainWindow window, string name)

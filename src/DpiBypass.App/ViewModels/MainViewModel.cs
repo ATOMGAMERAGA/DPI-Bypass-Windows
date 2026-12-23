@@ -424,6 +424,7 @@ public sealed partial class MainViewModel : ObservableObject
         InitialiseAppearance();
         InitialiseWelcome();
         InitialiseUpdates();
+        InitialiseSpeed(integrationEnabled);
 
         _service.SaveStatusChanged += OnSaveStatusChanged;
         _service.Changed += OnServiceChanged;

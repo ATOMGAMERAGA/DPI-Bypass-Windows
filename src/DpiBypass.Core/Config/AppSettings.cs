@@ -215,6 +215,9 @@ public sealed record AppSettings : IHotspotLegacyState
     /// </remarks>
     public bool MeasureThroughputDuringTuning { get; set; }
 
+    /// <summary>The user was told that Windows limits their downloads and wants to keep it so.</summary>
+    public bool KeepReceiveWindowLimit { get; set; }
+
     /// <summary>Whether the four-card introduction has ever been finished or skipped.</summary>
     /// <remarks>
     /// Written once, the first time somebody reaches the end of it or presses "Atla".

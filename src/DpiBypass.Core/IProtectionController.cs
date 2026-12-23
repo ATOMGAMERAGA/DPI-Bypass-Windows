@@ -87,6 +87,7 @@ public interface IProtectionController : IAsyncDisposable
     Task<TuningResult?> RetuneAsync(bool measureThroughput, CancellationToken cancellationToken = default);
     Task<TuningResult?> RetuneAsync(CancellationToken cancellationToken = default);
     long ThroughputCostBytes { get; }
+    Task<ReceiveWindowState> RepairReceiveWindowAsync(CancellationToken cancellationToken = default);
     void ApplyScope(ProtectionScope scope);
     void ApplyManualStrategy(string? strategyId);
     void ApplyManualIsp(string? ispProfileId);

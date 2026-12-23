@@ -1334,6 +1334,9 @@ public sealed partial class ProtectionService : IProtectionController
     /// </summary>
     public long ThroughputCostBytes => StrategyTuner.DefaultThroughputCostBytes;
 
+    public Task<ReceiveWindowState> RepairReceiveWindowAsync(CancellationToken cancellationToken = default)
+        => WindowsReceiveWindow.RepairAsync(AppLog.InfoSink, cancellationToken);
+
     private async Task<TuningResult?> RetuneAsync(
         StrategyLease lease,
         bool measureThroughput,

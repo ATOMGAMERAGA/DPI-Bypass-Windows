@@ -268,6 +268,44 @@
                             </Grid>
                         </Border>
 
+                        <!-- Windows itself is what slows downloads down here. Only shown on a
+                             machine where that is so. -->
+                        <Border Style="{StaticResource NoticeCardStyle}"
+                                Margin="0,0,0,12"
+                                infra:Motion.Reveal="-8"
+                                AutomationProperties.Name="İndirme hızı"
+                                Visibility="{Binding IsSpeedNoticeVisible, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <infra:FluentIcon Symbol="TopSpeed"
+                                                  Size="{StaticResource IconSize.Body}"
+                                                  Margin="0,2,12,0"
+                                                  VerticalAlignment="Top"
+                                                  Foreground="{DynamicResource AppAccentBrush}" />
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Style="{StaticResource NoticeTextStyle}"
+                                               TextWrapping="Wrap"
+                                               AutomationProperties.LiveSetting="Polite"
+                                               Text="{Binding SpeedNotice, Mode=OneWay}" />
+                                    <WrapPanel Margin="0,10,0,0">
+                                        <Button Content="Düzelt"
+                                                MinWidth="110"
+                                                Margin="0,0,8,0"
+                                                Style="{StaticResource PrimaryActionButtonStyle}"
+                                                Command="{Binding RepairSpeedCommand}"
+                                                Visibility="{Binding CanRepairSpeed, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                        <Button Content="{Binding KeepSpeedLabel, Mode=OneWay}"
+                                                MinWidth="110"
+                                                Style="{StaticResource SecondaryActionButtonStyle}"
+                                                Command="{Binding KeepSpeedCommand}" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
                         <!-- ===== What people come here for =====
                              Named after the problem, not after the feature: somebody whose
                              site does not open has no reason to know that the answer is
