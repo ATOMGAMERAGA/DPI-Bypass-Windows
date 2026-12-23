@@ -39,9 +39,17 @@ public sealed partial class ProtectionService
         // before anything was put back - which reads as the switch being ignored. The run
         // in flight restores what it applied on its way out, and the restore below then
         // makes sure of it.
-        if (!enabled)
+        if (enabled)
+        {
+            _smartQueue?.Start();
+        }
+        else
         {
             CancelLatencyRun();
+            if (_smartQueue is not null)
+            {
+                await _smartQueue.StopAsync().ConfigureAwait(false);
+            }
         }
 
         await _latencyGate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -160,6 +168,12 @@ public sealed partial class ProtectionService
         await _latencyGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         _loadedLatencyBusy = true;
 
+        // This test is about the line as it is, so nothing may be holding it meanwhile.
+        if (_smartQueue is not null)
+        {
+            _smartQueue.Suspended = true;
+        }
+
         // The user's own cancel button and the caller's token are both honoured, and the
         // source is disposed in the finally so a cancelled run cannot leave the card
         // showing a stop button that does nothing.
@@ -202,6 +216,11 @@ public sealed partial class ProtectionService
             await ReleaseFlowObserverAsync().ConfigureAwait(false);
 
             _loadedLatencyBusy = false;
+            if (_smartQueue is not null)
+            {
+                _smartQueue.Suspended = false;
+            }
+
             _loadedLatencyCancellation = null;
 
             if (ReferenceEquals(_latencyRunCancellation, run))

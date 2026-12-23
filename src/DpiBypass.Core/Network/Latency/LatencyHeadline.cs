@@ -1,4 +1,5 @@
 using System.Globalization;
+using DpiBypass.Core.Network.SmartQueue;
 
 namespace DpiBypass.Core.Network.Latency;
 
@@ -43,7 +44,7 @@ public enum LatencyHeadlineState
 /// number, and nothing is ever printed as 0 ms to fill a gap.
 /// </para>
 /// </remarks>
-public sealed record LatencyHeadline
+public sealed partial record LatencyHeadline
 {
     /// <summary>What is shown when there is no number: never a zero.</summary>
     public const string NotMeasured = "—";
@@ -110,6 +111,14 @@ public sealed record LatencyHeadline
     public static LatencyHeadline From(LatencyStatusView status, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(status);
+
+        // The smart queue is what the switch is for, so the card is about it - except when
+        // an adapter setting could not be put back, which the user has to hear about.
+        if (status.Queue is { State: not SmartQueueState.Off } queue
+            && status.Situation is not LatencySituation.RestoreFailed)
+        {
+            return FromQueue(queue, now);
+        }
 
         var state = StateFor(status);
         var current = status.Idle;
@@ -190,8 +199,8 @@ public sealed record LatencyHeadline
         LatencyHeadlineState state,
         double? reduction) => state switch
     {
-        LatencyHeadlineState.Off => "Ping optimizasyonu kapalı. Açtığında hedefi kendisi seçer ve "
-            + "yalnız ölçerek doğruladığı iyileştirmeleri uygular.",
+        LatencyHeadlineState.Off => "Kapalı. Açtığında bir indirme, yükleme ya da güncelleme hattını "
+            + "doldurunca yükselen ping'i bütün bilgisayarda düşürür.",
         LatencyHeadlineState.Measuring => "Bağlantın ölçülüyor. Bu sırada uygulamayı kullanmaya "
             + "devam edebilirsin.",
         LatencyHeadlineState.Applying => "Aday ayarlar sırayla deneniyor; yalnız ölçülerek doğrulananlar kalıyor.",

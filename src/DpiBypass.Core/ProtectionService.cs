@@ -7,6 +7,7 @@ using DpiBypass.Core.Interop;
 using DpiBypass.Core.Logging;
 using DpiBypass.Core.MobileHotspot;
 using DpiBypass.Core.Network;
+using DpiBypass.Core.Network.SmartQueue;
 using DpiBypass.Core.Vodafone;
 
 namespace DpiBypass.Core;
@@ -109,6 +110,9 @@ public sealed partial class ProtectionService : IProtectionController
     private readonly Lock _ttlFixGate = new();
     private readonly LatencyOptimizer _latencyOptimizer;
     private readonly LoadedLatencyLane _loadedLatency;
+
+    /// <summary>Null when a test brings its own optimizer: then nothing may touch the line.</summary>
+    private readonly SmartQueue? _smartQueue;
     private readonly ValorantHudLatencySource? _valorantLatency;
 
     /// <summary>
@@ -270,6 +274,8 @@ public sealed partial class ProtectionService : IProtectionController
         if (latencyOptimizer is null)
         {
             _valorantLatency = new ValorantHudLatencySource();
+            _smartQueue = new SmartQueue(AppLog.InfoSink);
+            _smartQueue.Changed += OnQueueChanged;
             defaultLatencyProbe = new GameAwareLatencyProbe(new LatencyProbe(), _valorantLatency);
             _latencyOptimizer = new LatencyOptimizer(
                 probe: defaultLatencyProbe,
@@ -411,7 +417,8 @@ public sealed partial class ProtectionService : IProtectionController
     public LatencyOptimizationResult LatencyResult => _latencyResult;
 
     /// <summary>The whole latency picture, for the UI and for the JSON status command.</summary>
-    public LatencyStatusView LatencyStatus => LatencyStatusView.From(Settings.LowLatencyMode, _latencyResult);
+    public LatencyStatusView LatencyStatus => LatencyStatusView.From(Settings.LowLatencyMode, _latencyResult)
+        .WithQueue(_smartQueue?.View);
 
     /// <summary>
     /// Whether any latency work is in flight.
@@ -578,6 +585,13 @@ public sealed partial class ProtectionService : IProtectionController
     /// </remarks>
     public async Task StartIndependentFeaturesAsync(CancellationToken cancellationToken = default)
     {
+        // First, and without waiting for the adapter tests below: those take minutes, and
+        // this is what keeps the ping down.
+        if (Settings.LowLatencyMode)
+        {
+            _smartQueue?.Start();
+        }
+
         var recovered = await _latencyOptimizer.RecoverAsync(cancellationToken).ConfigureAwait(false);
 
         if (!Settings.LowLatencyMode)
@@ -712,6 +726,7 @@ public sealed partial class ProtectionService : IProtectionController
     private void AdoptNetwork(NetworkFingerprint network)
     {
         Network = network;
+        _smartQueue?.Adopt(network);
 
         // Before anything else: a run still going belongs to the link we just left, and
         // from here on its writes are refused rather than landing on the new network.
@@ -922,6 +937,8 @@ public sealed partial class ProtectionService : IProtectionController
         DomainLearned?.Invoke(domain);
         Changed?.Invoke();
     }
+
+    private void OnQueueChanged() => Changed?.Invoke();
 
     private void OnLatencyChanged(LatencyOptimizationResult result)
     {
@@ -1999,6 +2016,12 @@ public sealed partial class ProtectionService : IProtectionController
 
         // Whatever the mode says, nothing is left listening after the service is gone.
         await _flowObserver.DisposeAsync().ConfigureAwait(false);
+
+        if (_smartQueue is not null)
+        {
+            _smartQueue.Changed -= OnQueueChanged;
+            await _smartQueue.DisposeAsync().ConfigureAwait(false);
+        }
 
         _latencyOptimizer.Changed -= OnLatencyChanged;
         await _latencyOptimizer.DisposeAsync().ConfigureAwait(false);

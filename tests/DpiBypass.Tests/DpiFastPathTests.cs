@@ -1,4 +1,5 @@
 using DpiBypass.Core.Engine;
+using DpiBypass.Core.Network.SmartQueue;
 using Xunit;
 
 namespace DpiBypass.Tests;
@@ -50,6 +51,18 @@ public sealed class DpiFastPathTests
     /// </remarks>
     private const string FlowObserverFile = "ProcessFlowObserver.cs";
 
+    /// <summary>
+    /// The smart queue, which does hold packets, and on purpose.
+    /// </summary>
+    /// <remarks>
+    /// The wait it removes is in the modem, and the only way to keep the modem's queue
+    /// empty is to hand it the transfers no faster than it can pass them on. So this one
+    /// part of the latency feature takes packets - only while the line is measurably
+    /// full, and only the packets of a transfer. What it may never take is a game's or a
+    /// call's, which <see cref="TheSmartQueueTakesTransfersAndNothingElse"/> holds it to.
+    /// </remarks>
+    private static readonly string[] SmartQueueFiles = ["DriverLineShaper.cs", "SmartQueue.cs"];
+
     [Fact]
     public void TheLatencyAndHotspotSubsystemsCannotDivertAPacket()
     {
@@ -66,7 +79,7 @@ public sealed class DpiFastPathTests
             foreach (var file in Directory.EnumerateFiles(directory, "*.cs", SearchOption.AllDirectories))
             {
                 var text = File.ReadAllText(file);
-                if (Path.GetFileName(file) == FlowObserverFile)
+                if (Path.GetFileName(file) == FlowObserverFile || SmartQueueFiles.Contains(Path.GetFileName(file)))
                 {
                     continue;
                 }
@@ -86,11 +99,28 @@ public sealed class DpiFastPathTests
         Assert.Empty(offenders);
     }
 
+    [Fact]
+    public void TheSmartQueueTakesTransfersAndNothingElse()
+    {
+        var filter = DriverLineShaper.BuildFilter(7);
+        Assert.StartsWith("!loopback and !impostor and ifIdx == 7 and ", filter, StringComparison.Ordinal);
+        Assert.Contains("(udp and udp.PayloadLength > 1000)", filter, StringComparison.Ordinal);
+        Assert.Contains("tcp.PayloadLength > 500", filter, StringComparison.Ordinal);
+        Assert.DoesNotContain("icmp", filter, StringComparison.OrdinalIgnoreCase);
+        foreach (var local in new[] { "10.0.0.0", "172.16.0.0", "192.168.0.0", "169.254.0.0", "224.0.0.0", "fc00::" })
+        {
+            Assert.Equal(2, filter.Split(local).Length - 1);
+        }
+
+        // Behind the engine and the hotspot rule, so that it holds what really leaves.
+        Assert.InRange(DriverLineShaper.FilterPriority, 101, 499);
+    }
+
     /// <summary>
     /// The flow observer listens and can do nothing else, enforced line by line.
     /// </summary>
     /// <remarks>
-    /// It is the only thing outside the engine holding a WinDivert handle, so the rules
+    /// It holds a WinDivert handle outside the engine, so the rules
     /// that keep it off the packet path are checked rather than trusted: the FLOW layer
     /// and no other, sniffing and receiving and nothing else, and no send path at all.
     /// A handle opened any other way could drop a game's packets.
@@ -116,7 +146,7 @@ public sealed class DpiFastPathTests
     }
 
     /// <summary>
-    /// Four handles, and the reason for each one. A fifth means somebody put another
+    /// Every handle, and the reason for each one. Another means somebody put another
     /// subsystem on the packet path.
     /// </summary>
     /// <summary>
@@ -136,9 +166,13 @@ public sealed class DpiFastPathTests
     /// priority with its own filter, and the guard keeps it away from the low-TTL decoy
     /// packets the strategies depend on.
     /// </para>
+    /// <para>
+    /// <c>DriverLineShaper</c> is the smart queue: open only while a transfer fills the
+    /// line, and closed again when the line is quiet or when holding it does not help.
+    /// </para>
     /// </remarks>
     [Fact]
-    public void OnlyFourNamedSubsystemsOpenADivertHandle()
+    public void OnlyTheNamedSubsystemsOpenADivertHandle()
     {
         var callers = new List<string>();
 
@@ -160,6 +194,7 @@ public sealed class DpiFastPathTests
             [
                 "BypassEngine.cs",
                 "BypassEngine.cs",
+                "DriverLineShaper.cs",
                 "HotspotTtlFix.cs",
                 "ProcessFlowObserver.cs",
                 "ProcessPortMap.cs",

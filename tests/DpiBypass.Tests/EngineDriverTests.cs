@@ -18,6 +18,7 @@ namespace DpiBypass.Tests;
 /// inspector on this line, so what one would make of it is left to the model in
 /// <see cref="SplitHandshakeTests"/>.
 /// </remarks>
+[Collection("driver")]
 public sealed class EngineDriverTests(ITestOutputHelper output)
 {
     /// <summary>A server the build already depends on.</summary>

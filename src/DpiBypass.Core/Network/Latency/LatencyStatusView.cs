@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DpiBypass.Core.Network.SmartQueue;
 
 namespace DpiBypass.Core.Network;
 
@@ -214,6 +215,9 @@ public sealed record LatencyStatusView
 
     public LatencyPathAnalysis? Path { get; init; }
 
+    /// <summary>The system-wide smart queue; null in views built without the service.</summary>
+    public SmartQueueView? Queue { get; init; }
+
     public IReadOnlyList<string> Applied { get; init; } = [];
 
     public IReadOnlyList<LatencyRejection> Rejected { get; init; } = [];
@@ -317,6 +321,28 @@ public sealed record LatencyStatusView
             BaselineComparison = result.BaselineComparison,
             Capacity = result.Capacity,
             DataUsedBytes = result.DataUsedBytes,
+        };
+    }
+
+    /// <summary>The same view with the smart queue's part in it.</summary>
+    public LatencyStatusView WithQueue(SmartQueueView? queue)
+    {
+        if (queue is null or { State: SmartQueueState.Off } || Situation == LatencySituation.RestoreFailed)
+        {
+            return this with { Queue = queue };
+        }
+
+        var headline = Latency.LatencyHeadline.FromQueue(queue, DateTimeOffset.UtcNow);
+        return this with
+        {
+            Queue = queue,
+            Headline = $"Açık · {headline.Explanation}",
+            Severity = queue switch
+            {
+                { State: SmartQueueState.Working, SavedMs: not null } => "ok",
+                { State: SmartQueueState.NotOurs or SmartQueueState.Unavailable } => "attention",
+                _ => "info",
+            },
         };
     }
 
@@ -613,6 +639,16 @@ public sealed record LatencyStatusView
                 ["label"] = Target,
                 ["protocol"] = Protocol,
                 ["routeReferenceOnly"] = RouteReferenceOnly,
+            },
+            ["queue"] = Queue is null ? null : new JsonObject
+            {
+                ["state"] = Queue.State.ToString(),
+                ["quietMs"] = Queue.QuietMs,
+                ["nowMs"] = Queue.NowMs,
+                ["busyBeforeMs"] = Queue.BusyBeforeMs,
+                ["busyAfterMs"] = Queue.BusyAfterMs,
+                ["downloadLimitMbps"] = Queue.DownloadLimitMbps,
+                ["uploadLimitMbps"] = Queue.UploadLimitMbps,
             },
             ["idle"] = Measurement(Idle),
             ["idleAfter"] = Measurement(IdleAfter),

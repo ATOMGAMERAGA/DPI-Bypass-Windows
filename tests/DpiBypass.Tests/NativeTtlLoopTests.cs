@@ -256,6 +256,7 @@ public sealed unsafe class NativeTtlLoopTests
             Send = (nint)(delegate* unmanaged<nint, byte*, uint, uint*, ulong, WinDivertAddress*, uint, nint, int>)&FakeDriver.Send,
             Checksums = (nint)(delegate* unmanaged<byte*, uint, WinDivertAddress*, ulong, int>)&FakeDriver.Checksums,
             LastError = (nint)(delegate* unmanaged<uint>)&FakeDriver.LastError,
+            Shutdown = (nint)(delegate* unmanaged<uint>)&FakeDriver.LastError,
         });
     }
 
