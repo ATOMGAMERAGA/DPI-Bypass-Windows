@@ -503,7 +503,11 @@ Hat henüz hiç dolmadıysa ikisi de boştur.
 belirler; bunu hiçbir program düşüremez ve kart bunu yazar. Aktarımlar tam hızın
 biraz altında kalır. Yalnız bu bilgisayarın trafiği yönetilir.
 
-Ölçümler: [LATENCY-RESEARCH.md, 4.5](LATENCY-RESEARCH.md).
+**Ölçülen.** Gerçek Windows ve gerçek aktarımlarla, 20/5 Mbit/s'lik bir modem
+taklidinin arkasında: yükleme sürerken ping 372 ms'den 9 ms'ye, indirme sürerken
+59 ms'den 9 ms'ye indi. Yükleme hızının %98'i, indirme hızının %89'u korundu.
+Aktarımın ilk bir iki saniyesinde ping yine yükselebilir. Gerçek bir operatör
+hattında henüz ölçülmedi. Ayrıntı: [LATENCY-RESEARCH.md, 4.5](LATENCY-RESEARCH.md).
 
 ### Ağ kartı ayarları ve elle yapılan testler
 

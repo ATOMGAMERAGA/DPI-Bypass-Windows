@@ -424,8 +424,9 @@ bir paket yolunun gönderilemeyeceğiydi. Karar şu nedenlerle değişti:
 **Nasıl çalışır.** `shaper.rs`: yön başına DRR++ adil kuyruk ve akış başına CoDel
 (R28, R29), hattın hızının altında tutulan bir saat. Gelen yönde düşürülen paket
 de saatten düşer, çünkü hattı zaten kullanmıştır. `pace.rs`: hız bilinmez, RTT ile
-bulunur. Sakin hattaki RTT'nin 15 ms üstü "kuyruk var" sayılır ve yön %10-25
-yavaşlatılır; 7 ms altı kalındıkça hız geri açılır. `smart.rs`: sürücüden toplu
+bulunur. Sakin hattaki RTT'nin 15 ms üstü "kuyruk var" sayılır; yön, birikenin
+boşalması için kısa süre %60'a, sonra taşıdığı hızın %92'sine alınır (yetmezse
+%75'ine). 7 ms altı kalındıkça hız geri açılır. `smart.rs`: sürücüden toplu
 alma ve sırası gelince gönderme.
 
 **İndirme yönü.** Kuyruk karşı tarafta, operatörün cihazındadır; buna rağmen
@@ -438,17 +439,31 @@ hiç yavaşlamıyorsa (saldırı, başka cihaz) işe yaramaz ve kuyruk bırakıl
 ICMP yanıtsızsa aynı adreslere 17 baytlık bir DNS sorgusu. Hat boşken dakikada
 bir, doluyken saniyede beş.
 
+**Gerçek Windows'ta ölçüm.** GitHub'ın Windows makinesinde, gerçek sürücü ve
+Cloudflare'e gerçek aktarımlarla; makinenin hattı çok hızlı olduğu için önüne
+20/5 Mbit/s hızında, tek uzun kuyruklu bir modem taklidi konarak. İki ayrı derleme:
+
+| Aktarım | Sakin | Doluyken, kuyruksuz | Doluyken, akıllı kuyrukla | En kötü yirmide bir | Aktarım hızı |
+| --- | --- | --- | --- | --- | --- |
+| 6 yükleme | 6 ms | 376 ms | 6 ms | 405 → 24 ms | 4,8 → 4,7 Mbit/s |
+| 6 yükleme | 9 ms | 372 ms | 9 ms | 400 → 32 ms | 4,8 → 4,7 Mbit/s |
+| 6 indirme | 6 ms | 52 ms | 6 ms | 56 → 27 ms | 19,5 → 17,3 Mbit/s |
+| 6 indirme | 9 ms | 59 ms | 9 ms | 62 → 26 ms | 19,4 → 17,2 Mbit/s |
+
+Ölçüm kuyruk devreye girdikten birkaç saniye sonra başlar; ilk saniyelerdeki
+yükselme bu rakamlarda yoktur. Gerçek bir operatör hattında ölçülmedi.
+
 **Benzetim** (`cargo test --release --test line -- --nocapture`; CUBIC gibi davranan
 aktarımlar ve tek uzun kuyruklu bir modem; gerçek bir hat değildir):
 
 | Hat | Eklenen gecikme (median) | En kötü yirmide bir | Kullanılan hız |
 | --- | --- | --- | --- |
-| 8 Mbit/s, 1 indirme | 284 → 0 ms | 298 → 15 ms | %98 → %94 |
-| 16 Mbit/s, 4 indirme | 236 → 0 ms | 248 → 13 ms | %99 → %95 |
+| 8 Mbit/s, 1 indirme | 284 → 0 ms | 298 → 14 ms | %98 → %94 |
+| 16 Mbit/s, 4 indirme | 236 → 0 ms | 248 → 15 ms | %99 → %95 |
 | 50 Mbit/s, 8 indirme | 194 → 0 ms | 199 → 13 ms | %100 → %96 |
-| 100 Mbit/s, 4 indirme | 142 → 0 ms | 149 → 14 ms | %100 → %96 |
-| 1 Mbit/s yükleme | 541 → 0 ms | 568 → 24 ms | %82 → %61 |
-| 20-40 Mbit/s arasında değişen mobil hat | 272 → 0 ms | 299 → 12 ms | %99 → %84 |
+| 100 Mbit/s, 4 indirme | 142 → 0 ms | 149 → 15 ms | %100 → %96 |
+| 1 Mbit/s, 2 yükleme | 541 → 0 ms | 568 → 12 ms | %82 → %76 |
+| 20-40 Mbit/s arasında değişen mobil hat | 272 → 0 ms | 299 → 15 ms | %99 → %89 |
 | Başka bir cihaz dolduruyor | 199 → 199 ms | — | bırakılır |
 
 ### 4.6 WinDivert FLOW katmanı — **yalnız pasif keşif için eklendi (R22)**

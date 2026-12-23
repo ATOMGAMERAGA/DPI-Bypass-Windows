@@ -16,6 +16,10 @@ namespace DpiBypass.Tests;
 /// ping, voice and download throughput unaffected by this app being on.
 /// </para>
 /// <para>
+/// The smart queue is the one deliberate exception, and not part of the engine: while the
+/// ping switch is on and a transfer has filled the line, it takes that transfer's packets.
+/// </para>
+/// <para>
 /// It is also the property that quietly breaks first. Diverting a packet costs a copy
 /// into user mode, a context switch, a queue and the risk of a drop, so a filter widened
 /// for any reason - a feature that wants to see game traffic, a diagnostic that wants a

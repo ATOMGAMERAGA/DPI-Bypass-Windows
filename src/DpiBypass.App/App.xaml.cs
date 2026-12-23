@@ -1361,7 +1361,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             AppLog.Error("Bağımsız ağ özellikleri başlatılamadı", ex);
-            _tray?.Notify(AppPaths.ProductName, "Ping düşürme başlatılamadı; NIC ayarları değiştirilmedi.", warning: true);
+            _tray?.Notify(AppPaths.ProductName, "Ping düşürme başlatılamadı. İnternetin çalışmaya devam ediyor.", warning: true);
         }
     }
 
