@@ -14,7 +14,7 @@
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
         Icon="Assets/dpibypass.ico"
-        FontFamily="Segoe UI Variable Display, Segoe UI Variable, Segoe UI">
+        FontFamily="{StaticResource Type.Family}">
 
     <!-- The converters live in Theme/Shared.xaml, not here: styles in that file use them,
          and a StaticResource in a merged dictionary cannot see a window's own resources. -->

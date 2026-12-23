@@ -29,6 +29,7 @@ public sealed class LatencyRegionSelectorWindow : Window
     public LatencyRegionSelectorWindow()
     {
         Title = "Network RTT alanını seç";
+        SetResourceReference(FontFamilyProperty, "Type.Family");
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         AllowsTransparency = true;

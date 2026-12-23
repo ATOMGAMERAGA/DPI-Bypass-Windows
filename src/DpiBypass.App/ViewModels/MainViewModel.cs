@@ -83,7 +83,7 @@ public sealed record LatencyRejectionEntry(string Change, string Reason, bool Wa
 public sealed record LatencyCard(string Title, string Value, bool Measured, string Note = "")
 {
     public static LatencyCard NotMeasured(string title, string note = "Ölçülmedi")
-        => new(title, "—", false, note);
+        => new(title, LatencyHeadline.NotMeasured, false, note);
 }
 
 /// <summary>One lane of the engine, and how far it got on this run.</summary>

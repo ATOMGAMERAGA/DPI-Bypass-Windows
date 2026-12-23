@@ -187,7 +187,14 @@ extern "system" {
         height: i32, width: i32, escapement: i32, orientation: i32, weight: i32, italic: u32, underline: u32, strike: u32,
         charset: u32, precision: u32, clip: u32, quality: u32, family: u32, name: *const u16,
     ) -> Handle;
+    fn AddFontMemResourceEx(font: *const u8, size: u32, reserved: *mut c_void, count: *mut u32) -> Handle;
 }
+
+/// The app's own font. In here as well, because the app's files are what is being replaced.
+const FONTS: [&[u8]; 2] = [
+    include_bytes!("../../../src/DpiBypass.App/Assets/Fonts/Inter-Regular.ttf"),
+    include_bytes!("../../../src/DpiBypass.App/Assets/Fonts/Inter-SemiBold.ttf"),
+];
 
 /// The app's own colours; src/DpiBypass.App/Theme has the same values.
 struct Palette {
@@ -224,6 +231,11 @@ struct Window {
 pub fn run(options: Options) -> i32 {
     unsafe {
         SetProcessDpiAwarenessContext(-4);
+        for font in FONTS {
+            // Without it Windows picks a font of its own, and the window is still readable.
+            AddFontMemResourceEx(font.as_ptr(), font.len() as u32, null_mut(), &mut 0);
+        }
+
         let class = wide(CLASS);
         let instance = GetModuleHandleW(null());
         let scale = GetDpiForSystem().max(96) as f32 / 96.0;
@@ -500,9 +512,10 @@ unsafe fn draw_content(dc: Handle, state: &Window, scale: f32) {
     }
 
     SetBkMode(dc, 1);
-    let write = |text: &str, size: f32, weight, colour, left: f32, top: f32, right: f32, bottom: f32, format| {
-        let face = wide("Segoe UI");
-        let font = CreateFontW(-at(size), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr());
+    let write = |text: &str, size: f32, strong: bool, colour, left: f32, top: f32, right: f32, bottom: f32, format| {
+        // The weight is in the name. Asked for in numbers as well, it can be drawn bold twice.
+        let face = wide(if strong { "Inter SemiBold" } else { "Inter" });
+        let font = CreateFontW(-at(size), 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr());
         let previous = SelectObject(dc, font);
         SetTextColor(dc, reversed(colour));
         let mut area = Rect { left: at(left), top: at(top), right: at(right), bottom: at(bottom) };
@@ -513,13 +526,13 @@ unsafe fn draw_content(dc: Handle, state: &Window, scale: f32) {
 
     let (palette, right) = (state.palette, WIDTH - EDGE);
     let words = 0x10 | 0x800; // wraps, and "&" is a letter
-    write(state.stage.title(), 20.0, 600, palette.title, 92.0, 26.0, right, 54.0, words);
-    write(state.stage.detail(), 14.0, 400, palette.text, 92.0, 56.0, right, 100.0, words);
+    write(state.stage.title(), 20.0, true, palette.title, 92.0, 26.0, right, 54.0, words);
+    write(state.stage.detail(), 14.0, false, palette.text, 92.0, 56.0, right, 100.0, words);
     if !state.version.is_empty() {
-        write(&format!("Sürüm {}", state.version), 12.0, 400, palette.text, EDGE, 136.0, right, 156.0, words);
+        write(&format!("Sürüm {}", state.version), 12.0, false, palette.text, EDGE, 136.0, right, 156.0, words);
     }
     if let Stage::Copying(_) = state.stage {
-        write(&format!("%{:.0}", state.shown * 100.0), 12.0, 600, palette.title, EDGE, 136.0, right, 156.0, words | 2);
+        write(&format!("%{:.0}", state.shown * 100.0), 12.0, true, palette.title, EDGE, 136.0, right, 156.0, words | 2);
     }
 }
 

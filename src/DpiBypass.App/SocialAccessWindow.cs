@@ -43,6 +43,7 @@ public sealed class SocialAccessWindow : Window
         _service = service; _runtime = service.SocialExperiments;
         Title = "Sosyal Erişim Deneyleri — Alpha"; Width = 680; Height = 850; MinWidth = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        SetResourceReference(FontFamilyProperty, "Type.Family");
         var body = new StackPanel { Margin = new Thickness(24) };
         Content = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         body.Children.Add(new TextBlock { Text = "Sosyal Erişim Deneyleri — Alpha", FontSize = 22, FontWeight = FontWeights.SemiBold });

@@ -973,6 +973,10 @@ Varsayılan **Mica**'dır. "Ayarlar" sayfasındaki **Görünüm** kartından de�
 
 Eski sürümden gelen "Düz" ayarı bir kez Mica'ya alınır; sonra seçtiğiniz kalır.
 
+Yazı tipi uygulamayla gelir: [Inter](https://github.com/rsms/inter). Windows 10 ve
+11'de aynı görünür, bilgisayara ayrıca kurulmaz. Inter'de olmayan harfler Windows'un
+kendi yazı tipiyle çizilir.
+
 Sistem arka planları Windows 11 22H2 (yapı 22621) ve sonrasını gerektirir.
 Saydamlık efektleri kapalıyken veya pil tasarrufu açıkken Acrylic çizilmez ve
 uygulama düz yüzeye değil **Mica'ya** düşer; yüksek karşıtlık teması, uzak

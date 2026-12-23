@@ -18,6 +18,7 @@ using Point = System.Windows.Point;
 using Size = System.Windows.Size;
 using Brush = System.Windows.Media.Brush;
 using Color = System.Windows.Media.Color;
+using FontFamily = System.Windows.Media.FontFamily;
 using Orientation = System.Windows.Controls.Orientation;
 using HorizontalAlignment = System.Windows.HorizontalAlignment;
 
@@ -113,6 +114,8 @@ internal static class UiLayoutSelfTest
                     VerifyMaterial(window, tabs, theme, width);
                     VerifyWelcome(window, $"{theme}-{width:0}");
                     VerifyUpdate(window, $"{theme}-{width:0}");
+
+                    VerifyFont(window);
 
                     // Every capsule in the window, against real measured heights rather
                     // than against the markup that asked for them.
@@ -528,6 +531,44 @@ internal static class UiLayoutSelfTest
         Require(Opacity() == 255, "The cards stayed see-through on a flat window.");
     }
 
+    /// <summary>
+    /// Everything is written in the font the app brings, in a weight it brings. A path that
+    /// is wrong by one letter would show Windows' own font and no error.
+    /// </summary>
+    private static void VerifyFont(MainWindow window)
+    {
+        static void Check(FontFamily family, FontWeight weight, string what)
+        {
+            // Code and logs are monospaced, and Windows draws its own signs from a font.
+            if (family.Source.Contains("Mono") || family.Source.Contains("Icons")) return;
+            Require(
+                new Typeface(family, FontStyles.Normal, weight, FontStretches.Normal).TryGetGlyphTypeface(out var face)
+                    && face.FamilyNames.Values.Contains("Inter")
+                    && face.StyleSimulations == StyleSimulations.None,
+                $"Not in the app's own font: {what} ({family.Source}, {weight})");
+            foreach (var letter in "ğĞşŞıİçÇöÖüÜâîûÂÎÛ₺€–—•·…“”‘’→←↑↓±×%")
+            {
+                Require(face.CharacterToGlyphMap.ContainsKey(letter), $"The app's font has no {letter}.");
+            }
+        }
+
+        foreach (var text in Descendants<TextBlock>(window)) Check(text.FontFamily, text.FontWeight, text.Text);
+        foreach (var control in Descendants<System.Windows.Controls.Control>(window))
+        {
+            Check(control.FontFamily, control.FontWeight, control.GetType().Name);
+        }
+
+        var tip = new System.Windows.Controls.ToolTip { Content = "ipucu", PlacementTarget = window, IsOpen = true };
+        Check(tip.FontFamily, tip.FontWeight, "tooltip");
+        tip.IsOpen = false;
+        var menu = new System.Windows.Controls.ContextMenu { ItemsSource = new[] { "menü" }, PlacementTarget = window, IsOpen = true };
+        Check(menu.FontFamily, menu.FontWeight, "menu");
+        menu.IsOpen = false;
+        var region = new LatencyRegionSelectorWindow();
+        Check(region.FontFamily, region.FontWeight, "region window");
+        region.Close();
+    }
+
     /// <summary>The offer to undo Windows' own download limit, before and after it is taken.</summary>
     private static void VerifySpeedNotice(MainWindow window, string scenario)
     {
@@ -576,7 +617,7 @@ internal static class UiLayoutSelfTest
                     {
                         Text = text,
                         FontSize = 11.5 * scale,
-                        FontWeight = FontWeights.Bold,
+                        FontWeight = FontWeights.SemiBold,
                         Foreground = (Brush)Application.Current.Resources["AppAccentBrush"],
                     },
                 };

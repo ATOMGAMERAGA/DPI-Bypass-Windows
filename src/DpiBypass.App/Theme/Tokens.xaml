@@ -112,10 +112,16 @@
          The ramp this app actually uses. It is denser than the Windows 11 ramp on
          purpose: this is a settings-shaped utility window with a lot of explanatory
          text per card, and the wider ramp overflowed the cards at 200% text scaling.
-         Segoe UI Variable first, Segoe UI behind it for Windows 10. -->
+         The app brings its own font, Inter, so that it looks the same on Windows 10 and
+         11; Windows' own is behind it for whatever Inter has no letters for. -->
 
-    <FontFamily x:Key="Type.Family">Segoe UI Variable Text, Segoe UI Variable, Segoe UI</FontFamily>
-    <FontFamily x:Key="Type.FamilyDisplay">Segoe UI Variable Display, Segoe UI Variable, Segoe UI</FontFamily>
+    <FontFamily x:Key="Type.Family">/DpiBypass;component/Assets/Fonts/#Inter, Segoe UI Variable Text, Segoe UI</FontFamily>
+
+    <!-- What Windows' own controls ask for: tooltips, menus, drop-down lists. -->
+    <FontFamily x:Key="{x:Static SystemFonts.MessageFontFamilyKey}">/DpiBypass;component/Assets/Fonts/#Inter, Segoe UI Variable Text, Segoe UI</FontFamily>
+    <FontFamily x:Key="{x:Static SystemFonts.MenuFontFamilyKey}">/DpiBypass;component/Assets/Fonts/#Inter, Segoe UI Variable Text, Segoe UI</FontFamily>
+    <FontFamily x:Key="{x:Static SystemFonts.StatusFontFamilyKey}">/DpiBypass;component/Assets/Fonts/#Inter, Segoe UI Variable Text, Segoe UI</FontFamily>
+
     <FontFamily x:Key="Type.FamilyMono">Cascadia Mono, Consolas, Courier New</FontFamily>
 
     <sys:Double x:Key="Type.Hint">11.5</sys:Double>

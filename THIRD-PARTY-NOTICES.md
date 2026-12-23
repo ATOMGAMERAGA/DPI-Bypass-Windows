@@ -1,6 +1,6 @@
 # Üçüncü taraf bileşenler
 
-DPI Bypass aşağıdaki bileşenleri değiştirmeden birlikte dağıtır.
+DPI Bypass aşağıdaki bileşenleri birlikte dağıtır. Inter dışında hiçbiri değiştirilmemiştir.
 
 ## WinDivert
 
@@ -42,6 +42,18 @@ Her simge, çizildiği boyutta indirilir: 16-20 DIP için 20 piksellik çizim,
 kullanılmaz.
 
 MIT lisans metni yukarıdaki bağlantıdaki `LICENSE` dosyasında yer alır.
+
+## Inter
+
+- Proje: <https://github.com/rsms/inter>
+- Telif: Copyright 2020 The Inter Project Authors
+- Dosyalar: `DpiBypass.dll` ve `DpiBypass.Updater.exe` içinde Regular ve SemiBold
+- Lisans: SIL Open Font License 1.1
+
+Arayüzün yazı tipi. `tools/make-fonts.py`, yayımlanan dosyaları Latin, Yunan ve Kiril
+harflerine indirir, küçük boyda net çizilmesi için `ttfautohint` ile işler ve satır
+aralığını açar; harflerin çizimine dokunmaz. Lisans metni kurulum klasöründeki
+`Inter-LICENSE.txt` dosyasındadır.
 
 ## .NET çalışma zamanı
 

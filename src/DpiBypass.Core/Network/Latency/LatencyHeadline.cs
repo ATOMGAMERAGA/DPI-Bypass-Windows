@@ -47,7 +47,7 @@ public enum LatencyHeadlineState
 public sealed partial record LatencyHeadline
 {
     /// <summary>What is shown when there is no number: never a zero.</summary>
-    public const string NotMeasured = "—";
+    public const string NotMeasured = "–";
 
     /// <summary>The state word: "Ölçülüyor", "Etkin", and so on.</summary>
     public required string Status { get; init; }
