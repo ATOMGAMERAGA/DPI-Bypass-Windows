@@ -291,7 +291,7 @@
                                         Click="OnHelpTopic" />
 
                                 <Button Content="Oyunda ping yüksek"
-                                        infra:ActionButton.Description="Ayarları tek tek dener, yalnızca işe yarayanı bırakır."
+                                        infra:ActionButton.Description="Bir şey inerken ya da yüklenirken yükselen ping'i düşürür."
                                         infra:ActionButton.Symbol="TopSpeed"
                                         infra:ActionButton.Verb="Pingi düşür"
                                         Style="{StaticResource HelpRowStyle}"
@@ -1225,10 +1225,11 @@
                         </Border>
 
                         <!-- ===== Ping optimizasyonu =====
-                             One switch, three numbers, one sentence. Turning it on picks
-                             the target, measures, tries the settings that apply and keeps
-                             only what it could verify; there is no mode to choose first
-                             and no test to run afterwards. Everything technical - which
+                             One switch, three numbers, one sentence. Turning it on starts
+                             the smart queue: whenever a transfer fills the line it holds
+                             the ping down for the whole computer, and the figures are the
+                             round trip measured on the full line before and after. Nothing
+                             to choose first and no test to run afterwards. Everything technical - which
                              endpoint, which candidates, p95, the lanes - is behind the
                              expander at the bottom, because a person turning this on is
                              asking one question and the three figures are its answer. -->
@@ -1275,10 +1276,10 @@
                                               IsChecked="{Binding LowLatencyMode, Mode=TwoWay}" />
                                 </Grid>
 
-                                <!-- 2. Önce / Sonra / Kazanç. The same statistic of the
-                                     same comparison on both sides, so the difference is
-                                     the difference the settings made. A value nobody
-                                     measured is an em dash and never a zero. -->
+                                <!-- 2. Önce / Sonra / Kazanç. Both measured while the line
+                                     was full, so the difference is the wait that was taken
+                                     away. A value nobody measured is an em dash and never a
+                                     zero. -->
                                 <Grid x:Name="PingFigures" Margin="0,16,0,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />

@@ -2032,6 +2032,9 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>Shows the smart queue at work without a line. Only the layout check uses it.</summary>
+    internal void PreviewPing(LatencyStatusView status) => ApplyLatencyStatus(status);
+
     /// <summary>Copies one structured status into the properties the card binds to.</summary>
     private void ApplyLatencyStatus(LatencyStatusView status)
     {

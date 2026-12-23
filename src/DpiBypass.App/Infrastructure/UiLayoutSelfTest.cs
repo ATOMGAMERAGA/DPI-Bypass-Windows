@@ -7,6 +7,8 @@ using System.Windows.Media.Imaging;
 using DpiBypass.App.ViewModels;
 using DpiBypass.Core.Connection;
 using DpiBypass.Core.Logging;
+using DpiBypass.Core.Network;
+using DpiBypass.Core.Network.SmartQueue;
 using DpiBypass.Core.Onboarding;
 using TabControl = System.Windows.Controls.TabControl;
 using Button = System.Windows.Controls.Button;
@@ -517,6 +519,7 @@ internal static class UiLayoutSelfTest
             }
         }
 
+        SavePingStates(window, tabs, viewModel, theme);
         VerifyShortcuts(window, tabs);
 
         tabs.SelectedIndex = 0;
@@ -543,6 +546,33 @@ internal static class UiLayoutSelfTest
         }
 
         viewModel.PreviewConnection(ConnectionPhase.Ready);
+        window.UpdateLayout();
+    }
+
+    /// <summary>The ping card in everything the smart queue can have to say.</summary>
+    private static void SavePingStates(MainWindow window, TabControl tabs, MainViewModel viewModel, string theme)
+    {
+        tabs.SelectedIndex = 4;
+        var off = LatencyStatusView.From(false, new LatencyOptimizationResult { Status = LatencyOptimizationStatus.Disabled, StatusLine = string.Empty });
+        foreach (var state in Enum.GetValues<SmartQueueState>())
+        {
+            var measured = state is SmartQueueState.Working or SmartQueueState.Waiting;
+            viewModel.PreviewPing(off.WithQueue(new SmartQueueView
+            {
+                State = state,
+                QuietMs = 18,
+                NowMs = state == SmartQueueState.Unavailable ? null : 24,
+                BusyBeforeMs = measured ? 187 : null,
+                BusyAfterMs = measured ? 24 : null,
+                MeasuredAt = measured ? DateTimeOffset.UtcNow : null,
+            }));
+            window.UpdateLayout();
+            var card = (FrameworkElement)FindPageElement(window, "LatencySection");
+            Settle(card);
+            SaveWhole(card, $"ping-{state}-{theme}");
+        }
+
+        viewModel.PreviewPing(off);
         window.UpdateLayout();
     }
 

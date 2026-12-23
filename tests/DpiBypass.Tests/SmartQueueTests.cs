@@ -60,7 +60,7 @@ public sealed class SmartQueueTests
         Assert.Equal(156, queue.View.SavedMs);
         Assert.True(shaper.Reports > 30);
         var card = LatencyHeadline.FromQueue(queue.View, DateTimeOffset.UtcNow);
-        Assert.Equal(("180 ms", "24 ms", "156 ms azalma", true), (card.Before, card.After, card.Gain, card.ShowsReduction));
+        Assert.Equal(("180 ms", "24 ms", "156 ms", true), (card.Before, card.After, card.Gain, card.ShowsReduction));
 
         // Quiet again: Windows gets its traffic back, and the figures stay as history.
         (line.DownloadBps, line.Ping, line.WhenHeld) = (0, 20, null);

@@ -60,7 +60,7 @@ birlikte ele alır.
 | **DNS** | Sorgular **DNS-over-HTTPS** ile taşınır: Cloudflare birincil, Google ve Quad9 yedek. Çözümleyicilere IP adresiyle bağlanıldığı için TLS içinde alan adı hiç gönderilmez; DNS trafiği alan adına göre süzülemez. Yanıtlar yerel olarak önbelleğe alınır. |
 | **DPI** | Bağlantının yalnızca **ilk mesajı** (TLS ClientHello ya da düz metin HTTP istek başlığı) çekirdek süzgeciyle yakalanır ve denetleyicinin akışı birleştirememesi için yeniden şekillendirilir. |
 | **QUIC** | İsteğe bağlı olarak korunan programların yeni QUIC el sıkışmaları reddedilir; tarayıcı saniyeler içinde atlatma uygulanabilen TCP'ye döner. Kurulmuş QUIC oturumlarına dokunulmaz. |
-| **Diğer trafik** | Hiç işlenmez. ICMP (ping), UDP, Discord ses trafiği ve indirme akışı çekirdek süzgecine girmez bile. |
+| **Diğer trafik** | Hiç işlenmez. ICMP (ping), UDP, Discord ses trafiği ve indirme akışı çekirdek süzgecine girmez bile. (Ping düşürme açıkken ve hattınız doluyken büyük aktarım paketleri [akıllı kuyruktan](#akıllı-kuyruk) geçer; oyun ve ses paketleri yine geçmez.) |
 
 ### Atlatma yöntemleri
 
@@ -464,18 +464,62 @@ aynı temizlik yapılır.
 
 ## Ping düşürme (Beta)
 
-**DNS ve ayarlar → Ping düşürme** kartındaki özellik iki ayrı şeyi yapar ve
-ikisini birbirine karıştırmaz:
+**DNS ve ayarlar → Ping düşürme** kartındaki anahtar, bilgisayarın tamamında
+çalışan bir **akıllı kuyruk** açar. Oyun, görüşme, tarayıcı: internete çıkan her
+şey bundan yararlanır; seçilecek bir hedef ya da başlatılacak bir test yoktur.
+
+### Akıllı kuyruk
+
+**Neyi düzeltir.** Bir indirme, yükleme, oyun güncellemesi ya da bulut
+eşitlemesi hattı doldurduğunda modem bekleyen her şeyi tek sıraya dizer. Oyun
+paketiniz o sıranın sonuna girer ve genelde 100-300 ms bekler. "Lag" diye
+hissedilen şey çoğunlukla budur.
+
+**Nasıl düzeltir.** Büyük aktarımların paketleri, hattın hızının hemen altında
+bir hızla geçirilir. Böylece sıra modemde değil bilgisayarda oluşur; orada her
+bağlantının kendi sırası vardır, seyrek konuşan (oyun, ses) öne geçer ve uzun
+süre bekleyen aktarıma "yavaşla" denir (adil kuyruk + CoDel, RFC 8290).
+
+- **Küçük paketlere hiç dokunulmaz.** Oyun, ses, DNS ve ping paketleri ile
+  indirme onayları çekirdekten çıkmaz. Yerel ağ ve başka sürücülerin (oyun
+  hızlandırıcı) paketleri de alınmaz.
+- **Hat boşken hiçbir şey yapmaz.** Saniyede bir sayaç okunur, dakikada bir ping
+  ölçülür. Kuyruk yalnız aktarım sürerken **ve** ping gerçekten yükselmişse
+  açılır, hat sakinleşince kapanır.
+- **Hattınızın hızını sormaz.** Saniyede beş ping ölçer; yükselirse aktarımı
+  yavaşlatır, düşük kalırsa hızlandırır. Mobil hat gibi hızı değişen bağlantıları
+  bu yüzden izleyebilir.
+- **Yaramıyorsa bırakır.** Hattı evdeki başka bir cihaz dolduruyorsa bu
+  bilgisayarı yavaşlatmak işe yaramaz. Bu anlaşıldığında kuyruk kapanır ve kart
+  nedeni söyler.
+- **Bozulursa yoldan çekilir.** Kuyruk ya da uygulama kapanırsa sürücü tutamacı
+  kapanır ve trafik Windows'un kendi yolundan sürer.
+
+**Karttaki rakamlar.** "Önce" ve "Sonra", ikisi de **hattınız doluyken**
+ölçülmüş ping'dir: ilki kuyruk devreye girmeden hemen önce, ikincisi devredeyken.
+Hat henüz hiç dolmadıysa ikisi de boştur.
+
+**Yapamadığı.** Hat boşken ping'inizi sunucunun uzaklığı ve operatörün yolu
+belirler; bunu hiçbir program düşüremez ve kart bunu yazar. Aktarımlar tam hızın
+biraz altında kalır. Yalnız bu bilgisayarın trafiği yönetilir.
+
+Ölçümler: [LATENCY-RESEARCH.md, 4.5](LATENCY-RESEARCH.md).
+
+### Ağ kartı ayarları ve elle yapılan testler
+
+Bunların yanında, kartın **Ayrıntılar** bölümünde iki araç daha vardır:
 
 1. **Boştaki gecikme:** aktif fiziksel bağdaştırıcının desteklediği güvenli NIC
    ayarlarını, seçtiğiniz hedefe karşı **dönüşümlü A/B ölçümüyle** tek tek sınar.
+   Kazanç çıkarsa genelde 1-2 ms'dir.
 2. **Yük altındaki gecikme:** siz bir indirme veya gönderim başlattığınızda RTT'ye
    ne olduğunu ölçer, ve isterseniz giden toplu trafiği Windows QoS ile
-   sınırlayıp bunun gerçekten işe yarayıp yaramadığını ölçer.
+   sınırlayıp bunun gerçekten işe yarayıp yaramadığını ölçer. Test ham hattı
+   görsün diye akıllı kuyruk test boyunca durur.
 
 ### Kartı kullanmak
 
-Kart tek bir ana düğmeyle çalışır ve düğmenin adı sonuca göre değişir:
+Bu araçlar tek bir ana düğmeyle çalışır ve düğmenin adı sonuca göre değişir:
 **"Bağlantımı analiz et"** ile başlarsınız, sonra sırayla **"Uygun ayarları
 dene"**, **"Yük altında test et"**, **"Yeniden ölç"** veya **"Ayarları geri al"**
 önerilir. Altında dört kısa kart durur — boştaki ping, yük altındaki ping, ping
@@ -675,7 +719,7 @@ söylemek sekiz ayarı deneyip bir şey bulamamaktan daha faydalıdır.
 | Kavram | Nedir | Neyle düşer |
 | --- | --- | --- |
 | Boştaki ping | Hat boşken gidiş-dönüş süresi | Mesafe ve rota; yerelde çok az şey |
-| Yük altındaki gecikme | Siz gönderirken/indirirken RTT | Gönderim hızını sınırlamak (yalnız gönderim yönü) |
+| Yük altındaki gecikme | Siz gönderirken/indirirken RTT | Akıllı kuyruk (iki yön) |
 | Jitter | Ardışık paketler arası fark | Kararlı hat, kablolu bağlantı |
 | Paket kaybı | Yanıtsız probe oranı | Hat/kablo/radyo kalitesi |
 | DNS çözümleme süresi | Ad çözme gecikmesi | DNS sağlayıcısı — **RTT değildir** |
@@ -820,6 +864,8 @@ Tasarım gereği yok denecek kadar az:
   son parçalarıdır ve değiştirilmeden geçirilir. Tam boy yükleme paketleri girmez.
 - Bağlantı başına kalıcı durum tutulmaz; yalnızca ikinci yarısı beklenen el
   sıkışmalar (en çok 256) ve son saniyelerde işlenen bağlantılar hatırlanır.
+- Ping düşürme açıksa, hattınız dolduğunda büyük aktarım paketleri akıllı
+  kuyruktan geçer ve aktarım biraz yavaşlar. Hat boşken bunun etkisi yoktur.
 - Trafik bir vekil sunucudan (proxy) veya VPN'den geçmez; paketler doğrudan
   hedefe gider.
 - Otomatik ayarlama, çalışan yöntemler arasından en düşük gecikmeliyi seçer;
@@ -1095,6 +1141,7 @@ src/DpiBypass.Core/
   ProtectionService.cs        düzenleyici: saptama, arama, olay akışı
   ProtectionService.*.cs      aynı sınıfın ping, bekçi, hotspot ve rapor bölümleri
   Engine/BypassEngine.cs      paket yolu (WinDivert)
+  Network/SmartQueue/         akıllı kuyruğu ne zaman açıp kapatacağına karar veren kısım
   Engine/HandshakeAssembler.cs iki pakete bölünen ClientHello'yu birleştirme
   Engine/HandshakeSender.cs   planı pakete dönüştürüp gönderme
   Engine/DesyncPlan.cs        stratejinin pakete uygulanması

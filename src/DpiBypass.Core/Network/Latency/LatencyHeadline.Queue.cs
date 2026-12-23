@@ -38,7 +38,7 @@ public sealed partial record LatencyHeadline
             Status = word,
             Before = queue.BusyBeforeMs is { } before ? Milliseconds(before) : NotMeasured,
             After = queue.BusyAfterMs is { } after ? Milliseconds(after) : NotMeasured,
-            Gain = saved is { } gain ? $"{Milliseconds(gain)} azalma" : NotMeasured,
+            Gain = saved is { } gain ? Milliseconds(gain) : NotMeasured,
             ShowsReduction = saved is not null,
             Percent = PercentOf(saved, queue.BusyBeforeMs),
             Explanation = sentence,

@@ -3,6 +3,7 @@ using DpiBypass.Core;
 using DpiBypass.Core.Diagnostics;
 using DpiBypass.Core.Network;
 using DpiBypass.Core.Network.Latency;
+using DpiBypass.Core.Network.SmartQueue;
 
 namespace DpiBypass.App.ViewModels;
 
@@ -117,9 +118,14 @@ public sealed partial class MainViewModel
         }
     }
 
-    /// <summary>The idle latency, with a unit, or the fact that nobody measured one.</summary>
+    /// <summary>The latency as it stands, with a unit, or the fact that nobody measured one.</summary>
     public string LatencyValue
-        => _service.LatencyStatus?.Idle is { } idle ? $"{idle.MedianRttMs:F0} ms" : NotMeasured;
+        => _service.LatencyStatus switch
+        {
+            { Queue.NowMs: { } now } => $"{now:F0} ms",
+            { Idle: { } idle } => $"{idle.MedianRttMs:F0} ms",
+            _ => NotMeasured,
+        };
 
     /// <summary>
     /// What that latency actually is. Never just "ping".
@@ -135,6 +141,17 @@ public sealed partial class MainViewModel
         get
         {
             var status = _service.LatencyStatus;
+            if (status?.Queue is { NowMs: not null } queue)
+            {
+                return queue switch
+                {
+                    { State: SmartQueueState.Working, SavedMs: { } saved } => $"Hattın dolu; {saved:F0} ms bekleme önleniyor",
+                    { State: SmartQueueState.Working } => "Hattın doldu, ping düşürülüyor",
+                    { State: SmartQueueState.Watching } => "Hattın kullanılıyor, ping yükselmedi",
+                    _ => "Hattın sakin",
+                };
+            }
+
             if (status?.Idle is null)
             {
                 return "Ping düşürme sayfasından ölçebilirsin.";

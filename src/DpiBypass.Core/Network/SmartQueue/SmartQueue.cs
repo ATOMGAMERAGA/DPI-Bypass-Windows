@@ -196,6 +196,13 @@ public sealed class SmartQueue : IAsyncDisposable
             Show(new SmartQueueView { State = SmartQueueState.Waiting });
         }
 
+        if (_line is null && network.IsOnline)
+        {
+            // Connected, but the adapter could not be read yet. Look again shortly.
+            _lineKey = null;
+            return TimeSpan.FromSeconds(10);
+        }
+
         if (_line is not { } line || _suspended || line.Counters() is not { } counters)
         {
             Release();
@@ -445,7 +452,20 @@ internal sealed class WindowsLine : ILine
             .FirstOrDefault(candidate => string.Equals(candidate.Id, network.AdapterId, StringComparison.OrdinalIgnoreCase));
         return adapter is null || network.InterfaceIndex <= 0
             ? null
-            : new WindowsLine(adapter, network.InterfaceIndex, adapter.GetIPProperties().GetIPv4Properties()?.Mtu ?? 1500, log);
+            : new WindowsLine(adapter, network.InterfaceIndex, MtuOf(adapter), log);
+    }
+
+    private static int MtuOf(NetworkInterface adapter)
+    {
+        try
+        {
+            return adapter.GetIPProperties().GetIPv4Properties()?.Mtu ?? 1500;
+        }
+        catch (NetworkInformationException)
+        {
+            // An adapter with IPv6 only.
+            return 1500;
+        }
     }
 
     public (long Received, long Sent)? Counters()
