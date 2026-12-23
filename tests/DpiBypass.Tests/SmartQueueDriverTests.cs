@@ -89,7 +89,7 @@ public sealed class SmartQueueDriverTests(ITestOutputHelper output)
             log.ForEach(line => output.WriteLine($"queue: {direction}: {line}"));
         }
 
-        if (At(before, 0.5) < At(quiet, 0.5) + 50)
+        if (At(before, 0.5) < At(quiet, 0.5) + 25)
         {
             output.WriteLine($"queue: {direction}: the transfer did not fill the line, nothing to judge");
             return;

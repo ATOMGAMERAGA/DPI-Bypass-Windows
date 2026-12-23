@@ -100,8 +100,12 @@ fn run(start: Start, packets: Vec<(Vec<u8>, u32)>, during: impl FnOnce(&Shared))
     let shared = Shared::default();
     let result = std::thread::scope(|scope| {
         let running = scope.spawn(|| unsafe { smart::run(&DRIVER, 1, &start, &shared) });
-        during(&shared);
+        // Also when a check in there fails, or the queue would run on for ever.
+        let checked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| during(&shared)));
         CLOSED.store(true, SeqCst);
+        if let Err(failed) = checked {
+            std::panic::resume_unwind(failed);
+        }
         running.join().unwrap()
     });
     (result, std::mem::take(&mut SENT.lock().unwrap()))
@@ -112,19 +116,20 @@ const START: Start = Start { quiet_ms: 20.0, busy_ms: 200.0, carried: [8e6, 0.0]
 #[test]
 fn a_busy_direction_is_held_back_and_nothing_waiting_is_lost_at_the_end() {
     let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
-    // 300 kB of download against 6 Mbit/s, and a game packet that comes after all of it.
+    // 300 kB of download against 4.4 Mbit/s, and a game packet that comes after all of it.
     let mut packets: Vec<_> = (0..200u32).map(|i| (tcp(1, i * 1460, 1460, 0x10), 0)).collect();
     packets.push((tcp(2, 0, 1100, 0x10), 0));
     let mut early = 0;
     let (result, sent) = run(START, packets, |shared| {
         std::thread::sleep(Duration::from_millis(60));
         early = SENT.lock().unwrap().iter().map(|p| p.1.len()).sum();
-        assert_eq!(shared.limit[0].load(SeqCst), 6_000_000);
+        // 92% of what the line carried, and 60% of that while its queue empties.
+        assert_eq!(shared.limit[0].load(SeqCst), 4_416_000);
         assert_eq!(shared.limit[1].load(SeqCst), 0);
     });
     assert_eq!(result, 0);
-    // 6 Mbit/s is 45 kB in 60 ms; a loaded test machine may be slower, never faster.
-    assert!((1..70_000).contains(&early), "{early}");
+    // 4.4 Mbit/s is 33 kB in 60 ms; a loaded test machine may be slower, never faster.
+    assert!((1..55_000).contains(&early), "{early}");
     assert!(sent.iter().position(|p| p.1[21] == 2).unwrap() < 20, "the lone packet does not wait for the download");
     let order: Vec<u32> = sent.iter().filter(|p| p.1[21] == 1).map(|p| sequence(&p.1)).collect();
     assert_eq!(order, (0..200).map(|i| i * 1460).collect::<Vec<_>>());

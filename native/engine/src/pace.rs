@@ -8,6 +8,9 @@
 pub const HIGH: f64 = 15.0;
 const LOW: f64 = 7.0;
 
+/// Share of its speed a direction keeps while the queue it caused empties.
+const EMPTYING: f64 = 0.6;
+
 const FLOOR: f64 = 300_000.0;
 
 /// A direction carrying less than this cannot be what fills the line.
@@ -23,6 +26,8 @@ struct Side {
     /// Where the last queue appeared.
     knee: f64,
     eased_at: u64,
+    /// Until then this direction runs slower still, so that what already waits can leave.
+    emptying_until: u64,
     first: f64,
 }
 
@@ -48,7 +53,7 @@ impl Pace {
             base,
             recent: [before; 3],
             seen: 0,
-            sides: carried.map(|_| Side { rate: f64::INFINITY, knee: f64::INFINITY, eased_at: 0, first: f64::INFINITY }),
+            sides: carried.map(|_| Side { rate: f64::INFINITY, knee: f64::INFINITY, eased_at: 0, emptying_until: 0, first: f64::INFINITY }),
             last: now,
             before: (before - base).max(0.0),
             started: now,
@@ -60,7 +65,8 @@ impl Pace {
     }
 
     pub fn rate(&self, side: usize) -> f64 {
-        self.sides[side].rate
+        let side = &self.sides[side];
+        if self.last < side.emptying_until { (side.rate * EMPTYING).max(FLOOR) } else { side.rate }
     }
 
     /// Slowing down has been tried and the delay stayed: something else fills the line.
@@ -87,9 +93,9 @@ impl Pace {
             self.steps = 0;
             for (side, &carried) in self.sides.iter_mut().zip(&carried) {
                 // Only a direction that uses what it has may ask for more.
-                if side.rate.is_finite() && carried > side.rate * 0.7 {
+                if side.rate.is_finite() && now >= side.emptying_until && carried > side.rate * 0.7 {
                     let calm = now - side.eased_at;
-                    let gain = if side.rate < side.knee * 0.9 { 0.04 } else if calm > 12_000_000 { 0.02 } else { 0.004 };
+                    let gain = if side.rate < side.knee * 0.9 { 0.04 } else if calm > 6_000_000 { 0.03 } else { 0.003 };
                     side.rate *= 1.0 + gain * step.min(5.0);
                 }
             }
@@ -119,14 +125,18 @@ impl Pace {
         let everyone = self.steps >= 2;
         for (i, side) in self.sides.iter_mut().enumerate() {
             // Whatever was already queued has to leave before the last step can show.
-            let settling = side.eased_at != 0 && now - side.eased_at < 400_000 + (extra * 1000.0) as u64;
+            let settling = side.eased_at != 0 && now < side.eased_at.max(side.emptying_until) + 400_000;
             if settling || carried[i] < BUSY.min(side.rate * 0.5) || !(everyone || i == likelier) {
                 continue;
             }
             let speed = side.rate.min(carried[i]);
             side.knee = speed;
-            side.rate = (speed * if extra > 4.0 * HIGH { 0.75 } else { 0.9 }).max(FLOOR);
+            // The first time the speed is known well: the line was full and carried just that.
+            // Needing it again right away means the guess was wrong, so the step is larger.
+            let again = self.steps > 0 && extra > 4.0 * HIGH;
+            side.rate = (speed * if again { 0.75 } else { 0.92 }).max(FLOOR);
             side.eased_at = now;
+            side.emptying_until = now + (extra.min(1000.0) * 1000.0 / (1.0 - EMPTYING)) as u64;
             if side.first.is_infinite() {
                 side.first = speed;
             }

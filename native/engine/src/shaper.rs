@@ -15,6 +15,9 @@ const QUANTUM: i32 = 1514;
 const TARGET: f64 = 5_000.0;
 const INTERVAL: u64 = 100_000;
 
+/// Packets each connection may always have waiting.
+const FEWEST: usize = 4;
+
 /// How far the clock may run behind before the lost time is given up. Threads wake about
 /// once a millisecond, so anything much shorter would lose speed.
 const CATCH_UP: f64 = 3_000.0;
@@ -164,8 +167,11 @@ impl<T> Line<T> {
     /// Takes the head packet and says whether it has waited too long for too long.
     fn head(&mut self, index: usize, now: u64) -> (Option<Item<T>>, bool) {
         let item = self.take(index);
-        // A slow line needs longer than 5 ms just to send one packet.
-        let target = TARGET.max(1.5 * QUANTUM as f64 / self.rate);
+        // A sender cannot go below a few packets under way, and on a slow line shared by
+        // several of them those alone wait longer than 5 ms. Dropping them would only have
+        // them sent again.
+        let sharing = self.new.len() + self.old.len();
+        let target = TARGET.max((FEWEST * sharing.max(1)) as f64 * QUANTUM as f64 / self.rate);
         let flow = &mut self.flows[index];
         let Some(item) = item else {
             flow.above_at = 0;
