@@ -77,12 +77,29 @@ public readonly record struct ProbeSample(
 /// </param>
 /// <param name="Bytes">How much data it moved, so the cost is reportable rather than hidden.</param>
 /// <param name="Duration">How long it ran for.</param>
+/// <param name="LowestMbps">The slowest of several transfers, or null after a single one.</param>
+/// <param name="HighestMbps">The fastest of them.</param>
 public sealed record ThroughputResult(
     double DownlinkMbps,
     double? UplinkMbps,
     double? LoadedLatencyIncreaseMs,
     long Bytes,
-    TimeSpan Duration);
+    TimeSpan Duration,
+    double? LowestMbps = null,
+    double? HighestMbps = null)
+{
+    /// <summary>Several transfers of the same candidate as one result.</summary>
+    public static ThroughputResult Combine(IReadOnlyList<ThroughputResult> transfers) => transfers.Count == 1
+        ? transfers[0]
+        : new(
+            transfers.Average(transfer => transfer.DownlinkMbps),
+            null,
+            null,
+            transfers.Sum(transfer => transfer.Bytes),
+            TimeSpan.FromTicks(transfers.Sum(transfer => transfer.Duration.Ticks)),
+            transfers.Min(transfer => transfer.DownlinkMbps),
+            transfers.Max(transfer => transfer.DownlinkMbps));
+}
 
 /// <summary>
 /// Everything one candidate profile measured, with each quantity in its own field.
@@ -142,6 +159,35 @@ public sealed record StrategyMeasurement
 
     /// <summary>The median name resolution time, when it was measured.</summary>
     public double? MedianDnsMs => Median(sample => sample.Dns);
+
+    /// <summary>
+    /// What setting up a protected connection costs with this candidate, in ms: the median
+    /// handshake of each of <paramref name="targets"/>, averaged over them.
+    /// </summary>
+    /// <remarks>
+    /// The handshake and not the TCP connect, which is over before the packet a recipe
+    /// rewrites is sent: ranking by the connect ranked the candidates by the line's noise.
+    /// Per target first, because one far away host would otherwise decide which candidate
+    /// looks slow by how often it happened to be reached. An instrument that does not split
+    /// its timings is taken at the total it gives.
+    /// </remarks>
+    public double? SetupMs(IReadOnlyList<ProbeTarget> targets)
+    {
+        var medians = targets
+            .Where(target => target.Required)
+            .Select(target => Samples
+                .Where(sample => sample.Success
+                    && string.Equals(sample.Host, target.Host, StringComparison.OrdinalIgnoreCase))
+                .Select(sample => sample.Handshake ?? sample.Connect)
+                .Where(value => value is not null)
+                .Select(value => value!.Value.TotalMilliseconds)
+                .ToArray())
+            .Where(values => values.Length > 0)
+            .Select(values => LatencyStatistics.Median(values))
+            .ToArray();
+
+        return medians.Length == 0 ? null : medians.Average();
+    }
 
     /// <summary>
     /// Variation between consecutive connect times, in ms.

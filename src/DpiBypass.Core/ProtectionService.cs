@@ -887,7 +887,7 @@ public sealed partial class ProtectionService : IProtectionController
                 _dnsProxyRecovery.Reset();
                 _vodafoneRecovery.Reset();
 
-                _tuner = CreateTuner(measureThroughput: Settings.MeasureThroughputDuringTuning);
+                _tuner = CreateTuner(measureThroughput: false);
 
                 _discovery = new BlockedSiteDiscovery(_tester, _engine, _learned, _matcher, AppLog.InfoSink)
                 {
@@ -1090,12 +1090,21 @@ public sealed partial class ProtectionService : IProtectionController
     /// sweeps. The probe is owned by the tuner's lifetime here; it holds one HttpClient and
     /// is disposed with the sweep that made it.
     /// </remarks>
-    private StrategyTuner CreateTuner(bool measureThroughput)
+    /// <param name="thorough">
+    /// Whether every recipe is tried, for a sweep the user asked for, rather than the first
+    /// few that work.
+    /// </param>
+    private StrategyTuner CreateTuner(bool measureThroughput, bool thorough = false)
     {
         var tuner = new StrategyTuner(_tester!, AppLog.InfoSink)
         {
+            Thorough = thorough,
+            Rounds = thorough ? 5 : 3,
             Throughput = measureThroughput
-                ? new CloudflareThroughputProbe(_tester, log: AppLog.InfoSink)
+                ? new DownloadThroughputProbe(
+                    (host, token) => _resolver!.ResolveAsync(host, includeIPv6: false, token),
+                    host => _matcher.ProbeForcedHost = host,
+                    AppLog.InfoSink)
                 : null,
         };
 
@@ -1172,7 +1181,11 @@ public sealed partial class ProtectionService : IProtectionController
             return null;
         }
 
-        var result = await _tuner
+        // Made here rather than once at the start, so that changing whether the speed is
+        // measured applies to the next sweep and its connections are closed with it.
+        using var sweep = CreateTuner(Settings.MeasureThroughputDuringTuning);
+
+        var result = await sweep
             .FindBestAsync(lease, Isp, checkUnfilteredFirst: true, cancellationToken, StrategyChosenAt)
             .ConfigureAwait(false);
 
@@ -1348,11 +1361,10 @@ public sealed partial class ProtectionService : IProtectionController
         // detection left the sweep ordered by the profile the user had just deselected.
         await ResolveIspAsync(cancellationToken).ConfigureAwait(false);
 
-        // A throughput-measuring sweep gets its own tuner and its own HTTP client, disposed
-        // with the run: the long-lived one must not keep a connection pool alive for a
-        // measurement the user asked for once.
-        using var sweep = measureThroughput ? CreateTuner(measureThroughput: true) : null;
-        var tuner = sweep ?? _tuner;
+        // Its own tuner, disposed with the run: the long-lived one is for the sweeps that run
+        // by themselves, and must not keep a connection pool alive for a measurement the user
+        // asked for once.
+        using var tuner = CreateTuner(measureThroughput, thorough: true);
 
         var result = await tuner
             .FindBestAsync(lease, Isp, checkUnfilteredFirst: true, cancellationToken, StrategyChosenAt)

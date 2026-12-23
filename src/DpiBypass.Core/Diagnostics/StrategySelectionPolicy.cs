@@ -1,3 +1,5 @@
+using DpiBypass.Core.Engine;
+
 namespace DpiBypass.Core.Diagnostics;
 
 /// <summary>How much of a measurement there was to decide on.</summary>
@@ -139,6 +141,7 @@ public static class StrategySelectionPolicy
 
         // --- 1. Reach and stability. Nothing else is asked of a profile that fails here.
         var eligible = new List<StrategyMeasurement>();
+        var unsteady = new List<StrategyMeasurement>();
         foreach (var candidate in measurements)
         {
             if (candidate.Attempts < limits.MinimumSamplesPerCandidate)
@@ -162,6 +165,7 @@ public static class StrategySelectionPolicy
 
             if (candidate.FailureRate > limits.MaximumFailureRate)
             {
+                unsteady.Add(candidate);
                 rejected.Add(new StrategyRejection(
                     candidate.StrategyId,
                     candidate.StrategyName,
@@ -170,6 +174,26 @@ public static class StrategySelectionPolicy
             }
 
             eligible.Add(candidate);
+        }
+
+        // Nothing on this network is steady. What gets through most often still beats leaving
+        // the user with nothing, as long as the reason says what they got.
+        if (eligible.Count == 0 && unsteady.Count > 0)
+        {
+            var steadiest = unsteady
+                .OrderBy(candidate => candidate.FailureRate - (candidate.StrategyId == incumbentId ? 0.05 : 0))
+                .ThenBy(candidate => candidate.SetupMs(targets) ?? double.MaxValue)
+                .First();
+
+            rejected.RemoveAll(rejection => rejection.StrategyId == steadiest.StrategyId);
+            return new StrategySelection(
+                steadiest.StrategyId,
+                $"Bu ağda hiçbir profil her seferinde bağlanamadı; en az kesileni seçildi: {steadiest.StrategyName}, "
+                    + $"{steadiest.Successes}/{steadiest.Attempts} deneme başarılı.",
+                SelectionConfidence.LatencyOnly,
+                steadiest.StrategyId != incumbentId,
+                measuredAt,
+                rejected);
         }
 
         if (eligible.Count == 0)
@@ -194,8 +218,12 @@ public static class StrategySelectionPolicy
 
         if (confidence == SelectionConfidence.WithThroughput)
         {
-            var best = measuredSpeeds.Max(candidate => candidate.Throughput!.DownlinkMbps);
-            var floor = best * limits.SpeedFloorRatio;
+            var fastest = measuredSpeeds.MaxBy(candidate => candidate.Throughput!.DownlinkMbps)!.Throughput!;
+            var best = fastest.DownlinkMbps;
+
+            // With several transfers of each, only a candidate whose best one is slower than
+            // the leader's worst one is really slower. Anything else is the line's own noise.
+            var floor = (fastest.LowestMbps ?? best) * limits.SpeedFloorRatio;
 
             var kept = new List<StrategyMeasurement>();
             foreach (var candidate in eligible)
@@ -209,7 +237,7 @@ public static class StrategySelectionPolicy
                     continue;
                 }
 
-                if (throughput.DownlinkMbps < floor)
+                if ((throughput.HighestMbps ?? throughput.DownlinkMbps) < floor)
                 {
                     rejected.Add(new StrategyRejection(
                         candidate.StrategyId,
@@ -228,12 +256,8 @@ public static class StrategySelectionPolicy
             }
         }
 
-        // --- 3. Among what is left: the lowest connect time, then the steadiest.
-        var ranked = eligible
-            .OrderBy(candidate => candidate.MedianConnectMs ?? double.MaxValue)
-            .ThenBy(candidate => candidate.JitterMs ?? double.MaxValue)
-            .ToList();
-
+        // --- 3. Among what is left: the quickest to set up a connection.
+        var ranked = Order(eligible, targets, limits);
         var winner = ranked[0];
 
         foreach (var loser in ranked.Skip(1))
@@ -241,7 +265,7 @@ public static class StrategySelectionPolicy
             rejected.Add(new StrategyRejection(
                 loser.StrategyId,
                 loser.StrategyName,
-                Describe(loser, winner)));
+                Describe(loser, winner, targets)));
         }
 
         // --- 4. Hysteresis. Changing profile costs a reconnect, so a challenger has to be
@@ -253,10 +277,10 @@ public static class StrategySelectionPolicy
 
             if (incumbent is not null)
             {
-                var gain = (incumbent.MedianConnectMs ?? double.MaxValue) - (winner.MedianConnectMs ?? double.MaxValue);
-                var relative = incumbent.MedianConnectMs is > 0
-                    ? gain / incumbent.MedianConnectMs.Value
-                    : 1d;
+                var quickest = eligible.Min(candidate => candidate.SetupMs(targets)) ?? double.MaxValue;
+                var current = incumbent.SetupMs(targets) ?? double.MaxValue;
+                var gain = current - quickest;
+                var relative = current > 0 ? gain / current : 1d;
 
                 if (gain < limits.MinimumImprovementMs || relative < limits.MinimumImprovementRatio)
                 {
@@ -302,7 +326,7 @@ public static class StrategySelectionPolicy
         bool changed)
     {
         var required = StrategyTargets.RequiredCount(targets);
-        var latency = winner.MedianConnectMs is { } connect ? $"{connect:F0} ms bağlanma" : "ölçülemedi";
+        var latency = winner.SetupMs(targets) is { } setup ? $"{setup:F0} ms bağlantı kurma" : "ölçülemedi";
         var jitter = winner.JitterMs is { } jitterMs ? $", ±{jitterMs:F0} ms dalgalanma" : string.Empty;
 
         var speed = confidence == SelectionConfidence.WithThroughput && winner.Throughput is { } throughput
@@ -315,19 +339,77 @@ public static class StrategySelectionPolicy
             + $"{winner.Successes}/{winner.Attempts} deneme başarılı ({latency}{jitter}{speed}).";
     }
 
-    private static string Describe(StrategyMeasurement loser, StrategyMeasurement winner)
+    private static string Describe(StrategyMeasurement loser, StrategyMeasurement winner, IReadOnlyList<ProbeTarget> targets)
     {
-        if (loser.MedianConnectMs is not { } theirs || winner.MedianConnectMs is not { } ours)
+        if (loser.SetupMs(targets) is not { } theirs || winner.SetupMs(targets) is not { } ours)
         {
             return "Karşılaştırılabilir ölçüm elde edilemedi.";
         }
 
-        var difference = theirs - ours;
+        var speed = loser.Throughput is { } throughput ? $" Hızı {throughput.DownlinkMbps:F1} Mb/sn." : string.Empty;
 
-        return difference > 0.05
-            ? $"{difference:F0} ms daha yavaş bağlanıyor."
-            : $"Gecikmesi eşit; dalgalanması daha yüksek (±{loser.JitterMs ?? 0:F0} ms).";
+        if (theirs - ours is > 0.5 and var difference)
+        {
+            return $"Bağlantıyı {difference:F0} ms daha geç kuruyor.{speed}";
+        }
+
+        return (Extra(loser.StrategyId) > Extra(winner.StrategyId)
+            ? "Aynı hızda, ama her bağlantıda daha çok ek paket gönderiyor."
+            : $"Gecikmesi eşit; dalgalanması daha yüksek (±{loser.JitterMs ?? 0:F0} ms).") + speed;
     }
+
+    /// <summary>The candidates that would survive the first step, best first.</summary>
+    public static IReadOnlyList<string> Rank(
+        IReadOnlyList<StrategyMeasurement> measurements,
+        IReadOnlyList<ProbeTarget> targets,
+        SelectionThresholds? thresholds = null)
+    {
+        var limits = thresholds ?? SelectionThresholds.Default;
+        return Order(
+                measurements
+                    .Where(candidate => candidate.Attempts >= limits.MinimumSamplesPerCandidate
+                        && candidate.FailureRate <= limits.MaximumFailureRate
+                        && candidate.ReachedEveryRequiredTarget(targets))
+                    .ToArray(),
+                targets,
+                limits)
+            .Select(candidate => candidate.StrategyId)
+            .ToArray();
+    }
+
+    /// <summary>
+    /// Quickest to set up a connection first. Those too close to the quickest to tell apart
+    /// are ordered by what can be told: which failed least, which sends the fewest extra
+    /// packets, and which varies least.
+    /// </summary>
+    private static List<StrategyMeasurement> Order(
+        IReadOnlyCollection<StrategyMeasurement> candidates,
+        IReadOnlyList<ProbeTarget> targets,
+        SelectionThresholds limits)
+    {
+        if (candidates.Count == 0)
+        {
+            return [];
+        }
+
+        var quickest = candidates.Min(candidate => candidate.SetupMs(targets)) ?? 0;
+        var close = quickest + Math.Max(limits.MinimumImprovementMs, quickest * limits.MinimumImprovementRatio);
+
+        double Cost(StrategyMeasurement candidate) => candidate.SetupMs(targets) is { } setup
+            ? setup <= close ? 0 : setup
+            : double.MaxValue;
+
+        return candidates
+            .OrderBy(Cost)
+            .ThenBy(candidate => candidate.FailureRate)
+            .ThenBy(candidate => Extra(candidate.StrategyId))
+            .ThenBy(candidate => candidate.JitterMs ?? double.MaxValue)
+            .ThenBy(candidate => candidate.SetupMs(targets) ?? double.MaxValue)
+            .ToList();
+    }
+
+    /// <summary>How many packets a profile adds to every connection.</summary>
+    private static int Extra(string strategyId) => StrategyLibrary.Find(strategyId)?.ExtraPackets ?? 0;
 
     private static StrategySelection Keep(
         string? incumbentId,

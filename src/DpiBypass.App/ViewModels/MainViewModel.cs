@@ -584,7 +584,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     /// <summary>What a speed-measuring sweep costs, in the units a data plan is sold in.</summary>
     public string ThroughputCostSummary
-        => $"Yaklaşık {_service.ThroughputCostBytes / 1024d / 1024d:F0} MB veri kullanır.";
+        => $"En fazla {_service.ThroughputCostBytes / 1024d / 1024d:F0} MB veri kullanır; yavaş hatta daha az.";
 
     public AsyncRelayCommand TestAllCommand { get; }
 
@@ -3449,7 +3449,7 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
-        TuningStatus = $"Deneniyor ({index}/{total}): {name}";
+        TuningStatus = $"{index}/{total} · {name}";
         ReportProfileTrial(name, index, total);
     }
 
