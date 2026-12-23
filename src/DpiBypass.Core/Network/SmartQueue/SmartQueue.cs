@@ -179,7 +179,12 @@ public sealed class SmartQueue : IAsyncDisposable
 
     private void Release()
     {
-        _shaper?.Dispose();
+        if (_shaper is { } shaper)
+        {
+            shaper.Dispose();
+            _log?.Invoke($"smartqueue: let go of the line ({shaper}).");
+        }
+
         _shaper = null;
     }
 
@@ -349,7 +354,7 @@ public sealed class SmartQueue : IAsyncDisposable
         var limits = shaper.Limits;
         if (shaper.HasEnded || shaper.IsHelpless)
         {
-            _log?.Invoke($"smartqueue: letting go, {(shaper.HasEnded ? "the queue ended" : "slowing down did not help")} ({shaper}).");
+            _log?.Invoke($"smartqueue: {(shaper.HasEnded ? "the queue ended" : "slowing down did not help")}.");
             var state = shaper.HasEnded ? SmartQueueState.Unavailable : SmartQueueState.NotOurs;
             Release();
             _known.Remove(_lineKey!);
@@ -359,7 +364,6 @@ public sealed class SmartQueue : IAsyncDisposable
 
         if (now - _busyAt > LetGoAfter)
         {
-            _log?.Invoke($"smartqueue: the line is quiet again ({shaper}).");
             Release();
             if (_held.Count >= 10 && Median(_held) < _view.QuietMs + 2 * RaisedMs)
             {

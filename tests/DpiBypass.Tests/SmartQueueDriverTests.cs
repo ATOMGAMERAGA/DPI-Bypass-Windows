@@ -51,6 +51,14 @@ public sealed class SmartQueueDriverTests(ITestOutputHelper output)
 
         var log = new List<string>();
         await using var queue = new SmartQueue(line => { lock (log) log.Add(line); });
+        var clock = Stopwatch.StartNew();
+        queue.Changed += () =>
+        {
+            if (queue.View is { State: SmartQueueState.Working } seen)
+            {
+                lock (log) log.Add($"{clock.Elapsed.TotalSeconds:F0} s: ping {seen.NowMs:F0} ms, held to {seen.DownloadLimitMbps:F1}/{seen.UploadLimitMbps:F1} Mbit/s");
+            }
+        };
         queue.Adopt(network);
         queue.Start();
         await Task.Delay(6000);
@@ -75,6 +83,7 @@ public sealed class SmartQueueDriverTests(ITestOutputHelper output)
             + $"(worst twentieth {At(before, 0.95):F0}) without, {At(after, 0.5):F0} ms ({At(after, 0.95):F0}) with; "
             + $"speed {speedBefore:F1} Mbit/s without, {speedAfter:F1} with");
         output.WriteLine($"queue: {direction}: {view}");
+        output.WriteLine($"queue: {direction}: modem dropped {modemIn.Dropped}/{modemOut.Dropped}, largest packet {modemIn.Largest}/{modemOut.Largest}");
         lock (log)
         {
             log.ForEach(line => output.WriteLine($"queue: {direction}: {line}"));
@@ -172,6 +181,9 @@ public sealed class SmartQueueDriverTests(ITestOutputHelper output)
         private int _bytes;
         private volatile bool _ended;
 
+        public int Largest { get; private set; }
+        public int Dropped { get; private set; }
+
         public SlowModem(string filter, short priority, double bitsPerSecond, int queueMs)
         {
             _handle = WinDivertHandle.Open(filter, WinDivertLayer.Network, priority, WinDivertFlags.None);
@@ -192,7 +204,13 @@ public sealed class SmartQueueDriverTests(ITestOutputHelper output)
             {
                 lock (_waiting)
                 {
-                    if (length == 0 || _bytes + length > room) continue;
+                    Largest = Math.Max(Largest, length);
+                    if (length == 0 || _bytes + length > room)
+                    {
+                        Dropped++;
+                        continue;
+                    }
+
                     _bytes += length;
                     _waiting.Enqueue((buffer.AsSpan(0, length).ToArray(), address));
                 }
