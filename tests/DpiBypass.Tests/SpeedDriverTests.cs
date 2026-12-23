@@ -57,6 +57,68 @@ public sealed class SpeedDriverTests(ITestOutputHelper output)
             "the protection slows a download down");
     }
 
+    // TEMPORARY: which part of the protection costs what.
+    [Fact]
+    public async Task ZzWhereTheCostIs()
+    {
+        if (Environment.GetEnvironmentVariable("DPIBYPASS_DRIVER_TESTS") is null) return;
+
+        static WinDivertHandle Watch(string filter, short priority)
+            => WinDivertHandle.Open(filter, WinDivertLayer.Network, priority, WinDivertFlags.Sniff);
+
+        const string nothing = "outbound and tcp and tcp.DstPort == 1";
+        var tcp = BypassEngine.TcpFilterLadder[0];
+        var quic = BypassEngine.QuicFilterLadder[0];
+        using var engine = new BypassEngine(new TargetMatcher { Scope = ProtectionScope.Everything });
+        engine.Strategy = StrategyLibrary.Default;
+
+        (string Name, Func<IDisposable[]> Open)[] variants =
+        [
+            ("none", () => []),
+            ("one that matches nothing", () => [Watch(nothing, 900)]),
+            ("two that match nothing", () => [Watch(nothing, 900), Watch(nothing, 901)]),
+            ("tcp filter", () => [Watch(tcp, 900)]),
+            ("quic filter", () => [Watch(quic, 901)]),
+            ("both filters", () => [Watch(tcp, 900), Watch(quic, 901)]),
+            ("engine", () => { engine.Start(); return []; }),
+        ];
+
+        foreach (var limit in new double[] { 0, 1000 })
+        {
+            var results = variants.ToDictionary(variant => variant.Name, _ => new List<(double Speed, double Cpu)>());
+            await DownloadAsync(4, 1);
+            for (var round = 0; round < 5; round++)
+            {
+                for (var i = 0; i < variants.Length; i++)
+                {
+                    var (name, open) = variants[(i * (round % 2 == 0 ? 1 : variants.Length - 1) + round) % variants.Length];
+                    if (limit > 0 && name is not ("none" or "engine")) continue;
+                    var handles = open();
+                    var (idle, busy) = Times();
+                    var speed = await DownloadAsync(4, 1.5, limit);
+                    var (idleAfter, busyAfter) = Times();
+                    results[name].Add((speed, 100d * (busyAfter - busy) / Math.Max(1, busyAfter - busy + idleAfter - idle)));
+                    foreach (var handle in handles) handle.Dispose();
+                    engine.Stop();
+                }
+            }
+
+            foreach (var (name, all) in results.Where(result => result.Value.Count > 0))
+            {
+                output.WriteLine($"engine: speed: cost at {limit}: {name}: {Describe([.. all.Select(one => one.Speed)])}, cpu {Describe([.. all.Select(one => one.Cpu)]).Replace(" Mbit/s", "%")}");
+            }
+        }
+    }
+
+    private static (long Idle, long Busy) Times()
+    {
+        GetSystemTimes(out var idle, out var kernel, out var user);
+        return (idle, kernel + user - idle);
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
+
     /// <summary>The setting the app offers to put back, with what it costs and what fixing it gives.</summary>
     [Fact]
     public async Task ALimitedReceiveWindowIsFoundAndRepaired()
@@ -111,8 +173,9 @@ public sealed class SpeedDriverTests(ITestOutputHelper output)
         => $"{Middle(speeds):F0} Mbit/s ({string.Join(", ", speeds.Select(speed => speed.ToString("F0")))})";
 
     /// <summary>Megabits per second over the given time, not counting the first half second.</summary>
-    private static async Task<double> DownloadAsync(int connections, double seconds)
+    private static async Task<double> DownloadAsync(int connections, double seconds, double limit = 0)
     {
+        var since = Stopwatch.StartNew();
         var source = await Source.Value;
         long received = 0;
         using var stop = new CancellationTokenSource();
@@ -128,6 +191,10 @@ public sealed class SpeedDriverTests(ITestOutputHelper output)
                     while (await body.ReadAsync(buffer, stop.Token) is > 0 and var read)
                     {
                         Interlocked.Add(ref received, read);
+                        while (limit > 0 && Interlocked.Read(ref received) * 8 / 1e6 > limit * since.Elapsed.TotalSeconds)
+                        {
+                            await Task.Delay(1, stop.Token);
+                        }
                     }
                 }
                 catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException)
