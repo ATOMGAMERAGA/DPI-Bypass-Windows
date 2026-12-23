@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
@@ -27,6 +28,9 @@ internal static class UiLayoutSelfTest
     {
         var tabs = (TabControl)window.FindName("NavigationTabs");
         var originalTab = tabs.SelectedIndex;
+        // Frames are of where things end up. What happens on the way is checked by itself.
+        var (motionWanted, motionOnScreen) = (Motion.Wanted, Motion.OnScreen);
+        Motion.Wanted = false;
         var originalThemeMode = window.ThemeMode;
         var originalWidth = window.Width;
         var originalHeight = window.Height;
@@ -110,6 +114,8 @@ internal static class UiLayoutSelfTest
                     VerifyBadgeShapes(window, $"{theme}-{width:0}");
                 }
             }
+            VerifyMotion(window, tabs);
+
             // One page of badges on their own, so the shape can be looked at rather than
             // hunted for in a screenshot of the whole window.
             foreach (var theme in new[] { "Light", "Dark" })
@@ -129,6 +135,8 @@ internal static class UiLayoutSelfTest
         }
         finally
         {
+            Motion.Wanted = motionWanted;
+            Motion.OnScreen = motionOnScreen;
             palettes.Remove(palette);
             window.ThemeMode = originalThemeMode;
             window.Width = originalWidth;
@@ -574,6 +582,115 @@ internal static class UiLayoutSelfTest
 
         viewModel.PreviewPing(off);
         window.UpdateLayout();
+    }
+
+    /// <summary>
+    /// Things move on the way and not a moment longer, and stand still when asked to.
+    /// </summary>
+    private static void VerifyMotion(MainWindow window, TabControl tabs)
+    {
+        var viewModel = (MainViewModel)window.DataContext;
+        window.Width = 1080;
+        window.Height = 780;
+        tabs.SelectedIndex = 4;
+        window.UpdateLayout();
+        var toggle = Descendants<System.Windows.Controls.CheckBox>(window).First(box => box is { IsVisible: true, IsEnabled: true });
+        var thumb = Descendants<System.Windows.Shapes.Ellipse>(toggle).Single();
+        double Place()
+        {
+            window.UpdateLayout();
+            return thumb.TranslatePoint(new Point(), toggle).X;
+        }
+
+        // Only the picture of the switch is moved: the setting behind it stays as it was.
+        Motion.OnScreen = true;
+        Motion.SetX(thumb, 0);
+        var start = Place();
+        Motion.SetX(thumb, 20);
+        Require(Math.Abs(Place() - start - 20) < 0.01, "With motion off, the switch did not simply move.");
+
+        Motion.Wanted = true;
+        var places = new HashSet<double>();
+        Motion.SetX(thumb, 0);
+        Pump(400, () => places.Add(Place()));
+        Require(places.Count > 3, "The switch jumped instead of sliding.");
+        Require(Math.Abs(Place() - start) < 0.01, "The switch did not arrive.");
+        thumb.ClearValue(Motion.XProperty);
+
+        // A page arrives, all of it, and nothing is left moving or half visible.
+        tabs.SelectedIndex = 1;
+        window.UpdateLayout();
+        var cards = ((System.Windows.Controls.Panel)((ScrollViewer)((TabItem)tabs.SelectedItem).Content).Content).Children
+            .OfType<FrameworkElement>().ToArray();
+        var faint = 0;
+        Pump(700, () => faint += cards.Count(card => card.Opacity < 0.9));
+        Require(faint > 0, "The page appeared without its entrance.");
+        var arrived = cards.Select(card => card.TranslatePoint(new Point(), window)).ToArray();
+        Motion.Wanted = false;
+        Pump(50, () => { });
+        Require(cards.All(card => card.Opacity == 1), "A card was left half visible.");
+        Require(cards.Select(card => card.TranslatePoint(new Point(), window)).SequenceEqual(arrived), "A card is still arriving.");
+        Motion.Wanted = true;
+
+        // The ring, through a whole evening. After being on once, a failure has to show.
+        tabs.SelectedIndex = 0;
+        window.UpdateLayout();
+        var ring = (UIElement)window.FindName("ConnectionRingComplete");
+        var arc = (UIElement)window.FindName("ConnectionRingArc");
+        double Turned() => ((TransformGroup)arc.RenderTransform).Children.OfType<RotateTransform>().Single().Angle;
+        viewModel.PreviewConnection(ConnectionPhase.Verifying);
+        window.UpdateLayout();
+        var before = Turned();
+        Pump(200, () => { });
+        Require(Turned() != before, "The ring does not turn while it works.");
+        Motion.Wanted = false;
+        before = Turned();
+        Pump(200, () => { });
+        Require(Turned() == before, "The ring kept turning after motion was turned off.");
+        Require(arc.Opacity == 1, "The working ring vanished with motion off.");
+        Motion.Wanted = true;
+
+        var step = 0;
+        foreach (var phase in new[] { ConnectionPhase.Ready, ConnectionPhase.Verifying, ConnectionPhase.Connected, ConnectionPhase.Failed })
+        {
+            viewModel.PreviewConnection(phase);
+            var from = Stopwatch.StartNew();
+            var next = 0L;
+            Pump(900, () =>
+            {
+                if (phase == ConnectionPhase.Ready || from.ElapsedMilliseconds < next) return;
+                next += 100;
+                SaveVisual(window, new Size(window.ActualWidth, window.ActualHeight), $"motion-{step++:00}-{phase}");
+            });
+            var shown = phase is ConnectionPhase.Connected or ConnectionPhase.Failed;
+            Require(Math.Abs(ring.Opacity - (shown ? 1 : 0)) < 0.01, $"The ring is {(shown ? "missing" : "still there")} when the connection is {phase}.");
+        }
+
+        viewModel.PreviewConnection(ConnectionPhase.Ready);
+        Motion.Wanted = false;
+        window.UpdateLayout();
+    }
+
+    /// <summary>Lets the window run for a while, looking at it on every frame.</summary>
+    private static void Pump(int milliseconds, Action look)
+    {
+        var frame = new System.Windows.Threading.DispatcherFrame();
+        var clock = Stopwatch.StartNew();
+        void OnFrame(object? sender, EventArgs e)
+        {
+            look();
+            if (clock.ElapsedMilliseconds >= milliseconds) frame.Continue = false;
+        }
+
+        CompositionTarget.Rendering += OnFrame;
+        try
+        {
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+        }
+        finally
+        {
+            CompositionTarget.Rendering -= OnFrame;
+        }
     }
 
     /// <summary>Every shortcut on the main screen opens the page it names.</summary>

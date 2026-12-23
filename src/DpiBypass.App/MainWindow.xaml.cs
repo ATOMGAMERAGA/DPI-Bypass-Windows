@@ -215,6 +215,7 @@ public partial class MainWindow : Window
         }
 
         Readiness = WindowReadiness.Rendered;
+        Motion.OnScreen = _presenting;
         StartupTrace.Mark($"ilk kare çizildi · {signal}");
 
         try
@@ -606,7 +607,7 @@ public partial class MainWindow : Window
             while (parent is not null and not ScrollViewer) parent = VisualTreeHelper.GetParent(parent);
             if (parent is ScrollViewer page)
             {
-                page.ScrollToVerticalOffset(page.VerticalOffset + target.TranslatePoint(default, page).Y - 8);
+                Motion.GoTo(page, target);
             }
 
             // Focus follows the scroll, so a keyboard user lands in the section rather
@@ -649,6 +650,7 @@ public partial class MainWindow : Window
         }
 
         _presenting = presenting;
+        Motion.OnScreen = presenting && Readiness >= WindowReadiness.Rendered;
         _viewModel.SetPresentationActive(presenting);
         PresentationChanged?.Invoke(presenting);
     }

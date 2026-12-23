@@ -180,7 +180,7 @@ public sealed partial record LatencyHeadline
 
     private static string StatusWord(LatencyHeadlineState state) => state switch
     {
-        LatencyHeadlineState.Off => "Kapalı",
+        LatencyHeadlineState.Off => "İndirme ya da yükleme sırasında yükselen ping için",
         LatencyHeadlineState.Measuring => "Ölçülüyor",
         LatencyHeadlineState.Applying => "İyileştirme uygulanıyor",
         LatencyHeadlineState.Active => "Etkin",
@@ -199,7 +199,7 @@ public sealed partial record LatencyHeadline
         LatencyHeadlineState state,
         double? reduction) => state switch
     {
-        LatencyHeadlineState.Off => "Kapalı. Açtığında bir indirme, yükleme ya da güncelleme hattını "
+        LatencyHeadlineState.Off => "Açtığında bir indirme, yükleme ya da güncelleme hattını "
             + "doldurunca yükselen ping'i bütün bilgisayarda düşürür.",
         LatencyHeadlineState.Measuring => "Bağlantın ölçülüyor. Bu sırada uygulamayı kullanmaya "
             + "devam edebilirsin.",
@@ -226,7 +226,7 @@ public sealed partial record LatencyHeadline
     {
         if (status.Target.Length == 0)
         {
-            return "Ölçülen hedef: henüz belirlenmedi.";
+            return string.Empty;
         }
 
         var line = $"Ölçülen hedef: {status.Target}";

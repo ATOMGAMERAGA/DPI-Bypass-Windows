@@ -79,7 +79,7 @@ public sealed partial class MainViewModel
         ?? "Bu ağda henüz otomatik ölçüm yapılmadı.";
 
     public string SelectionMeasuredAt => _service.LastSelection is null
-        ? "Ölçülmedi"
+        ? string.Empty
         : SelectionAge;
 
     /// <summary>What was measured, in the user's words. Never implies a test that did not run.</summary>
@@ -91,7 +91,7 @@ public sealed partial class MainViewModel
             "Doğrulama düzeyi: erişim, kararlılık ve gecikme ölçüldü · hız testi yapılmadı.",
         SelectionConfidence.Insufficient =>
             "Doğrulama düzeyi: yeterli ölçüm alınamadı; mevcut ayar korundu.",
-        _ => "Doğrulama düzeyi: ölçüm yapılmadı.",
+        _ => string.Empty,
     };
 
     /// <summary>The candidates that were measured and rejected, with the reason for each.</summary>

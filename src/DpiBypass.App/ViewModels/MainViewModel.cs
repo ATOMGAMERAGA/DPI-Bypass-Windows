@@ -185,7 +185,7 @@ public sealed partial class MainViewModel : ObservableObject
     private ProtectionState _protectionState = ProtectionState.Stopped;
     private string _networkName = "-";
     private string _ispSummary = "-";
-    private string _strategySummary = "-";
+    private string _strategySummary = "Koruma açılınca seçilir";
     private string _probeSummary = "Henüz test edilmedi.";
     private string _tuningStatus = string.Empty;
     private string _engineCounters = "-";
@@ -949,7 +949,8 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (!state.Enabled)
         {
-            LunarAdBlockLine = "Kapalı. Lunar Client başlatıcısındaki reklam alanı olduğu gibi kalır.";
+            // The switch already says it is off.
+            LunarAdBlockLine = string.Empty;
             LunarAdBlockSeverity = "off";
             return;
         }
@@ -2946,7 +2947,7 @@ public sealed partial class MainViewModel : ObservableObject
         RefreshVerification();
         NetworkName = _service.Network.DisplayName;
         IspSummary = _service.Detection?.Summary ?? _service.Isp.DisplayName;
-        StrategySummary = _service.State == ProtectionState.Stopped ? "-" : _service.Strategy.Name;
+        StrategySummary = _service.State == ProtectionState.Stopped ? "Koruma açılınca seçilir" : _service.Strategy.Name;
 
         // Reflect what the service actually settled on without writing it back.
         _suppressPersist = true;

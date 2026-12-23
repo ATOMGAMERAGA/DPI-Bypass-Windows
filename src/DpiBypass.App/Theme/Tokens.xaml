@@ -147,6 +147,12 @@
     <Duration x:Key="Motion.State">0:0:0.3</Duration>
     <Duration x:Key="Motion.StateSlow">0:0:0.35</Duration>
 
+    <Duration x:Key="Motion.Entrance">0:0:0.26</Duration>
+    <Duration x:Key="Motion.Travel">0:0:0.32</Duration>
+    <Duration x:Key="Motion.Draw">0:0:0.5</Duration>
+    <Duration x:Key="Motion.Wave">0:0:0.7</Duration>
+    <Duration x:Key="Motion.Glow">0:0:1.1</Duration>
+
     <!-- One full turn of the progress ring. Long enough not to read as frantic on a
          connection that takes a couple of seconds. -->
     <Duration x:Key="Motion.RingSpin">0:0:1.4</Duration>

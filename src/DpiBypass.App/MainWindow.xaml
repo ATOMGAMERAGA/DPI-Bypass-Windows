@@ -79,6 +79,7 @@
                         Style="{StaticResource StatusPillBorderStyle}"
                         Visibility="{Binding ElementName=NavigationTabs, Path=SelectedIndex, Converter={StaticResource FirstPageToHiddenConverter}}"
                         Margin="0,0,12,0"
+                        infra:Motion.Reveal="0"
                         VerticalAlignment="Center"
                         ToolTip="{Binding StatusDetail}"
                         AutomationProperties.Name="Koruma durumu">
@@ -103,6 +104,7 @@
                         VerticalAlignment="Center"
                         Visibility="{Binding ElementName=NavigationTabs, Path=SelectedIndex, Converter={StaticResource FirstPageToHiddenConverter}}"
                         infra:ActionButton.Symbol="Shield"
+                        infra:Motion.Reveal="0"
                         Command="{Binding ToggleCommand}"
                         Content="{Binding ToggleCaption}" />
             </Grid>
@@ -145,17 +147,8 @@
                                 <Grid Grid.Column="0" Width="168" Height="168" Margin="4,4,28,4">
                                     <Ellipse Style="{StaticResource ConnectionHaloStyle}" Width="164" Height="164" />
                                     <Ellipse Style="{StaticResource ConnectionRingTrackStyle}" Width="164" Height="164" />
-
-                                    <!-- The RotateTransform is declared here rather than in
-                                         the style: a Freezable in a Style setter is frozen
-                                         and shared, and animating one throws. -->
-                                    <Ellipse Style="{StaticResource ConnectionRingArcStyle}"
-                                             Width="164" Height="164"
-                                             RenderTransformOrigin="0.5,0.5">
-                                        <Ellipse.RenderTransform>
-                                            <RotateTransform Angle="0" />
-                                        </Ellipse.RenderTransform>
-                                    </Ellipse>
+                                    <Ellipse Style="{StaticResource ConnectionWaveStyle}" Width="164" Height="164" />
+                                    <Ellipse x:Name="ConnectionRingArc" Style="{StaticResource ConnectionRingArcStyle}" Width="164" Height="164" />
 
                                     <Ellipse x:Name="ConnectionRingComplete"
                                              Style="{StaticResource ConnectionRingCompleteStyle}"
@@ -184,6 +177,8 @@
                                     <TextBlock Text="{Binding VerificationSummary, Mode=OneWay}"
                                                Tag="{Binding VerificationSeverity, Mode=OneWay}"
                                                Style="{StaticResource SeverityStatusLineStyle}"
+                                               infra:Motion.Words="{Binding VerificationSummary, Mode=OneWay}"
+                                               infra:Motion.Reveal="4"
                                                Margin="0,8,0,0"
                                                HorizontalAlignment="Left"
                                                MaxWidth="460"
@@ -198,6 +193,7 @@
                                     <Grid Margin="0,16,0,0" MinHeight="36">
                                         <Button Style="{StaticResource SecondaryActionButtonStyle}"
                                                 infra:ActionButton.Symbol="Target"
+                                                infra:Motion.Reveal="4"
                                                 HorizontalAlignment="Left"
                                                 Tag="1"
                                                 Click="OnHelpTopic"
@@ -214,6 +210,7 @@
                                                 HorizontalAlignment="Left"
                                                 Style="{StaticResource SecondaryActionButtonStyle}"
                                                 infra:ActionButton.Symbol="Dismiss"
+                                                infra:Motion.Reveal="4"
                                                 Command="{Binding CancelConnectionCommand}"
                                                 Visibility="{Binding CanCancelConnection, Converter={StaticResource BoolToVisibilityConverter}}" />
                                     </Grid>
@@ -227,6 +224,7 @@
                              carries the meaning as well as the colour. -->
                         <Border Style="{StaticResource NoticeCardStyle}"
                                 Margin="0,0,0,12"
+                                infra:Motion.Reveal="-8"
                                 AutomationProperties.Name="Ayar kaydetme uyarısı"
                                 Visibility="{Binding SettingsSaveFailed, Converter={StaticResource BoolToVisibilityConverter}}">
                             <Grid>
@@ -397,7 +395,7 @@
                                         <TextBlock Text="{Binding DnsSummary}" Style="{StaticResource MonospaceStyle}" Margin="0,8,0,0" />
                                         <TextBlock Style="{StaticResource CaptionStyle}"
                                                    Margin="0,12,0,0"
-                                                   Text="Yalnızca bağlantının ilk mesajı işlenir. Ping, ses trafiği ve indirme hızı çekirdek süzgecine hiç girmediği için etkilenmez." />
+                                                   Text="Yalnızca bağlantının ilk mesajı işlenir. Ping, ses trafiği ve indirmeler buraya hiç girmez. Ping düşürme ayrı çalışır; açıksa ve hattın doluysa büyük aktarımları biraz yavaşlatır." />
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
@@ -490,7 +488,7 @@
                 </TabItem.Header>
                 <infra:DeferredTabContent.Template>
                     <DataTemplate>
-                <Grid>
+                <Grid infra:Motion.Entrance="True">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
@@ -727,10 +725,12 @@
                                                    AutomationProperties.Name="Seçim gerekçesi"
                                                    AutomationProperties.LiveSetting="Polite" />
                                         <TextBlock Text="{Binding SelectionConfidenceLabel, Mode=OneWay}"
+                                                   Visibility="{Binding SelectionConfidenceLabel, Mode=OneWay, Converter={StaticResource EmptyToCollapsedConverter}}"
                                                    Style="{StaticResource HintStyle}"
                                                    Margin="0,6,0,0"
                                                    TextWrapping="Wrap" />
-                                        <TextBlock Style="{StaticResource HintStyle}" Margin="0,2,0,0">
+                                        <TextBlock Style="{StaticResource HintStyle}" Margin="0,2,0,0"
+                                                   Visibility="{Binding SelectionMeasuredAt, Mode=OneWay, Converter={StaticResource EmptyToCollapsedConverter}}">
                                             <Run Text="Ölçüm zamanı:" />
                                             <Run Text="{Binding SelectionMeasuredAt, Mode=OneWay}" />
                                         </TextBlock>
@@ -834,6 +834,18 @@
                         <Border Style="{StaticResource CardStyle}">
                             <StackPanel>
                                 <TextBlock Text="Son korunan adresler" Style="{StaticResource SectionTitleStyle}" />
+                                <TextBlock Text="Koruma açıkken ziyaret ettiğin korunan siteler burada görünür.">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock" BasedOn="{StaticResource CaptionStyle}">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding ProtectedHosts.Count}" Value="0">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
                                 <ListBox Style="{StaticResource MonospaceListStyle}"
                                          ItemContainerStyle="{StaticResource DomainRowStyle}"
                                          ItemsSource="{Binding ProtectedHosts}"
@@ -1258,6 +1270,7 @@
                                         </StackPanel>
                                         <TextBlock x:Name="PingStatusWord"
                                                    Text="{Binding PingCard.Status}"
+                                                   infra:Motion.Words="{Binding PingCard.Status}"
                                                    Style="{StaticResource PingStatusWordStyle}"
                                                    Margin="0,4,0,0"
                                                    AutomationProperties.LiveSetting="Polite" />
@@ -1291,6 +1304,7 @@
                                         <StackPanel>
                                             <TextBlock Text="Önce" Style="{StaticResource PingFigureLabelStyle}" />
                                             <TextBlock Text="{Binding PingCard.Before}"
+                                                       infra:Motion.Words="{Binding PingCard.Before}"
                                                        Style="{StaticResource PingFigureStyle}"
                                                        AutomationProperties.Name="Önceki ping" />
                                         </StackPanel>
@@ -1300,6 +1314,7 @@
                                         <StackPanel>
                                             <TextBlock Text="Sonra" Style="{StaticResource PingFigureLabelStyle}" />
                                             <TextBlock Text="{Binding PingCard.After}"
+                                                       infra:Motion.Words="{Binding PingCard.After}"
                                                        Style="{StaticResource PingFigureStyle}"
                                                        AutomationProperties.Name="Sonraki ping" />
                                         </StackPanel>
@@ -1309,6 +1324,7 @@
                                         <StackPanel>
                                             <TextBlock Text="Kazanç" Style="{StaticResource PingFigureLabelStyle}" />
                                             <TextBlock Text="{Binding PingCard.Gain}"
+                                                       infra:Motion.Words="{Binding PingCard.Gain}"
                                                        Style="{StaticResource PingGainStyle}"
                                                        AutomationProperties.Name="Kazanç" />
                                             <TextBlock Text="{Binding PingCard.Percent}"
@@ -1319,6 +1335,7 @@
 
                                 <!-- 3. One sentence about what happened. -->
                                 <TextBlock Text="{Binding PingCard.Explanation}"
+                                           infra:Motion.Words="{Binding PingCard.Explanation}"
                                            Style="{StaticResource BodyStyle}"
                                            Margin="0,12,0,0"
                                            TextWrapping="Wrap"
@@ -1380,6 +1397,7 @@
                                             <Run Text="{Binding PingCard.CurrentPing, Mode=OneWay}" FontWeight="SemiBold" />
                                         </TextBlock>
                                         <TextBlock Text="{Binding PingCard.TargetLine}"
+                                                   Visibility="{Binding PingCard.TargetLine, Converter={StaticResource EmptyToCollapsedConverter}}"
                                                    Style="{StaticResource HintStyle}"
                                                    Margin="0,4,0,0"
                                                    ToolTip="{Binding PingCard.TargetLine}" />
@@ -2009,7 +2027,7 @@
                         <AccessText Text="_Günlük" Margin="{StaticResource Nav.LabelOffset}" VerticalAlignment="Center" />
                     </StackPanel>
                 </TabItem.Header>
-                <Grid>
+                <Grid infra:Motion.Entrance="True">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />

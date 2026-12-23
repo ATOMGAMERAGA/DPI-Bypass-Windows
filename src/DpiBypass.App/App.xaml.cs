@@ -302,6 +302,11 @@ public partial class App : Application
         StartupTrace.Mark("tema başlatılıyor");
         TryApplyTheme();
         ApplyMotionPreference();
+        // Windows' own switch can be flipped while the app is open.
+        SystemParameters.StaticPropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(SystemParameters.ClientAreaAnimation)) ApplyMotionPreference();
+        };
         StartupTrace.Mark($"tema hazır · koyu={_theme?.IsDark}");
 
         StartupTrace.Mark("bildirim alanı simgesi başlatılıyor");
@@ -499,42 +504,17 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Honours "turn off animations in Windows" before any page style is resolved.
+    /// Honours "turn off animations in Windows", and the app's own switch for less of it.
     /// </summary>
-    /// <remarks>
-    /// A swap rather than an edit, and it has to happen here. The window used to clear
-    /// the entrance trigger from the style after <c>InitializeComponent</c>, which could
-    /// not work twice over: a style is sealed the first time it is applied, so mutating
-    /// its trigger collection throws, and the pages had already resolved the style by
-    /// then anyway. Replacing the resource before the window is built means every page
-    /// simply picks up the version without the animation.
-    /// </remarks>
     private void ApplyMotionPreference()
     {
-        try
+        var wanted = SystemParameters.ClientAreaAnimation && _service?.Settings.ReduceMotion != true;
+        if (Motion.Wanted != wanted)
         {
-            // Windows' own preference wins outright; the app's switch can only turn motion
-            // further down. Somebody who asked Windows for no animation does not then get
-            // some because an application's own default disagreed.
-            var wanted = SystemParameters.ClientAreaAnimation && _service?.Settings.ReduceMotion != true;
-
-            var replacement = wanted ? "PageSurfaceAnimatedStyle" : "PageSurfaceStaticStyle";
-            if (Resources[replacement] is Style style && !ReferenceEquals(Resources["PageSurfaceStyle"], style))
-            {
-                Resources["PageSurfaceStyle"] = style;
-                AppLog.Info(wanted
-                    ? "Sayfa geçiş animasyonu açık."
-                    : "Hareket azaltma etkin; sayfa geçiş animasyonu kullanılmıyor.");
-            }
-
-        }
-        catch (Exception ex)
-        {
-            // A 180ms fade is not worth a failed start.
-            AppLog.Error("Sayfa geçiş animasyonu tercihi uygulanamadı", ex);
+            Motion.Wanted = wanted;
+            AppLog.Info(wanted ? "Animasyonlar açık." : "Hareket azaltma etkin; animasyon kullanılmıyor.");
         }
     }
-
 
     private bool TryCreateWindow()
     {
@@ -1046,16 +1026,6 @@ public partial class App : Application
     /// Marked as the user's own request, which is what lets it clear a suppression an
     /// earlier watchdog put in place. Somebody opening Settings and choosing Mica has told
     /// us more directly than any heuristic could that they can see their window.
-    /// </remarks>
-    /// <summary>
-    /// Re-picks the page surface style after the user changed the motion preference.
-    /// </summary>
-    /// <remarks>
-    /// The connection ring reacts immediately, because it reads the preference through a
-    /// binding. The page entrance cannot: it is an EventTrigger in a Style, and a Style is
-    /// sealed the first time it is applied, so an already-built page keeps the animation it
-    /// was created with. Swapping the resource covers every page not yet visited - the rail
-    /// builds them on first use - and the rest follow on the next launch.
     /// </remarks>
     private void OnMotionPreferenceChanged(bool _) => ApplyMotionPreference();
 

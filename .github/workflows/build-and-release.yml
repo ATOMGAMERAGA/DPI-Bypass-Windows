@@ -313,6 +313,7 @@ jobs:
           - Yönetici izni yalnızca bir kez istenir; bilgisayar her açıldığında yeniden sorulmaz.
           - İnternet yokken "İnternet bağlantısı bulunamadı" yazar; bağlantı gelince koruma kendiliğinden sürer.
           - Yenilenen arayüz: durum rengiyle okunan ana kart, tek tıklamayla açılan yardım satırları, düzenli ayar listeleri ve iki temada da daha okunaklı renkler.
+          - Yeni animasyonlar: bağlantı halkası kendini çizer, sayfalar ve kartlar yumuşakça yerleşir, anahtarlar kayar, bölüm düğmeleri sayfayı kaydırarak götürür. "Uygulama içi hareketi azalt" artık hepsini kapatır.
           - Vodafone Sınırsız Modu'nun paket yolu ve DNS kurtarma bekçisi Rust ile yazıldı; daha az bellek ve işlemci kullanır.
           - 14 atlatma yöntemi; ağa göre en hızlısı gerçek bağlantı testleriyle ölçülerek seçilir.
           - Ağ değiştiğinde çalışan yöntem arka planda yeniden bulunur, düzenli denetimle doğrulanır.

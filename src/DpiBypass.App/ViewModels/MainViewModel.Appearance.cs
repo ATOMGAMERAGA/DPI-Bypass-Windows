@@ -112,6 +112,7 @@ public sealed partial class MainViewModel
             _service.Settings.ReduceMotion = value;
             _service.SaveSettings();
             Raise();
+            Raise(nameof(MotionEnabled));
             MotionPreferenceChanged?.Invoke(value);
         }
     }

@@ -943,6 +943,11 @@ yazılıdır. Aynı kartta **uygulama içi hareketi azalt** anahtarı vardır;
 Windows'un kendi animasyon tercihi kapalıysa bu ayardan bağımsız olarak zaten
 uygulanır.
 
+Uygulamadaki bütün kısa animasyonlar tek yerden yönetilir
+(`src/DpiBypass.App/Infrastructure/Motion.cs`): halkanın çizilmesi, sayfa ve
+kart geçişleri, anahtarlar, renk değişimleri. Bu anahtar hepsini birden kapatır.
+Pencere küçültülmüşken ya da tepsideyken hiçbiri çalışmaz.
+
 ### Karşılama
 
 Uygulamayı **elle** açtığınızda pencerenin içerik alanını kaplayan kısa bir
