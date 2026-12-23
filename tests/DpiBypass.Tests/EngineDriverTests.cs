@@ -34,6 +34,7 @@ public sealed class EngineDriverTests(ITestOutputHelper output)
         var (answered, packets) = Handshake(server, hello);
         output.WriteLine($"engine: off: {Describe(answered, packets)}");
         Assert.True(answered, "the server does not answer even without the engine");
+        var plain = packets.Count;
 
         var log = new List<string>();
         using var engine = new BypassEngine(
@@ -45,13 +46,15 @@ public sealed class EngineDriverTests(ITestOutputHelper output)
         foreach (var strategy in StrategyLibrary.All)
         {
             engine.Strategy = strategy;
-            var before = engine.Stats.Rewritten;
             (answered, packets) = Handshake(server, hello);
             output.WriteLine($"engine: {strategy.Id}: {Describe(answered, packets)}");
 
             if (!answered) failures.Add($"{strategy.Id}: no answer");
             if (strategy.IsPassthrough) continue;
-            if (engine.Stats.Rewritten != before + 1) failures.Add($"{strategy.Id}: not rewritten once");
+
+            // Judged by this connection's own packets: the engine's counters also include
+            // whatever else the machine is connecting to meanwhile.
+            if (packets.Count <= plain) failures.Add($"{strategy.Id}: not rewritten");
             if (strategy.Anchor == SplitAnchor.HostMiddle && packets.Any(ShowsHost)) failures.Add($"{strategy.Id}: hostname in one packet");
         }
 
