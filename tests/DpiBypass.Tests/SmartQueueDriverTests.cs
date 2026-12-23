@@ -39,7 +39,9 @@ public sealed class SmartQueueDriverTests(ITestOutputHelper output)
         using var modemOut = new SlowModem($"outbound and !loopback and ifIdx == {network.InterfaceIndex} and "
             + "(icmp or (udp and udp.DstPort == 53) or (tcp and tcp.DstPort == 443))", 100, upMbps * 1e6, 400);
 
+        // The first one also finds out who answers, which takes a while where pings do not.
         var probe = new LineProbe();
+        await probe.MeasureAsync(default);
         var quiet = await Measure(probe, 2);
         if (quiet.Count < 5)
         {
@@ -51,7 +53,7 @@ public sealed class SmartQueueDriverTests(ITestOutputHelper output)
         await using var queue = new SmartQueue(line => { lock (log) log.Add(line); });
         queue.Adopt(network);
         queue.Start();
-        await Task.Delay(3000);
+        await Task.Delay(6000);
         queue.Suspended = true;
 
         using var stop = new CancellationTokenSource();
