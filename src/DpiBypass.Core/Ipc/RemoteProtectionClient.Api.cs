@@ -25,6 +25,7 @@ public sealed partial class RemoteProtectionClient : IProtectionController
     public DateTimeOffset? StrategyChosenAt => _snapshot.StrategyChosenAt;
     public StrategySelection? LastSelection => _snapshot.LastSelection;
     public bool IsFilterDown => _snapshot.IsFilterDown;
+    public InternetState Internet => _snapshot.Internet;
     public DnsMode ActiveDnsMode => _snapshot.ActiveDnsMode;
     public string? DnsProviderInUse => _snapshot.DnsProviderInUse;
     public long DnsQueriesServed => _snapshot.DnsQueriesServed;

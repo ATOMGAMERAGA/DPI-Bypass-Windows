@@ -113,6 +113,10 @@ Filename: "{app}\{#AppExeName}"; Parameters: "--install-autostart"; WorkingDir: 
 ; on by default in the settings file, so leaving it unticked has to be recorded too -
 ; otherwise the app reconciles the missing task on first launch and puts it back.
 Filename: "{app}\{#AppExeName}"; Parameters: "--uninstall-autostart"; WorkingDir: "{app}"; Flags: runhidden waituntilterminated; Tasks: not autostart
+; The engine needs administrator rights and Setup has just been given them. Recording
+; that here makes this the only time the user is asked; without it every launch - at
+; every logon - puts the same question on screen again. Both branches above need it.
+Filename: "{app}\{#AppExeName}"; Parameters: "--remember-permission"; WorkingDir: "{app}"; Flags: runhidden waituntilterminated
 Filename: "{app}\{#AppExeName}"; Parameters: "--show"; WorkingDir: "{app}"; Description: "{cm:LaunchAfterInstall}"; Flags: nowait postinstall skipifsilent
 ; A silent install - which is what the one line PowerShell installer runs - never
 ; reaches the checkbox above, and the logon task does not fire until the next sign
@@ -130,6 +134,7 @@ Filename: "{app}\{#AppExeName}"; Parameters: "--restore-dns"; WorkingDir: "{app}
 ; --restore-dns: that one also runs on upgrade, where the block must stay.
 Filename: "{app}\{#AppExeName}"; Parameters: "--restore-hosts"; WorkingDir: "{app}"; RunOnceId: "RestoreHosts"; Flags: runhidden waituntilterminated
 Filename: "{app}\{#AppExeName}"; Parameters: "--uninstall-autostart"; WorkingDir: "{app}"; RunOnceId: "RemoveTask"; Flags: runhidden waituntilterminated
+Filename: "{app}\{#AppExeName}"; Parameters: "--forget-permission"; WorkingDir: "{app}"; RunOnceId: "ForgetPermission"; Flags: runhidden waituntilterminated
 ; The driver service is created on demand by WinDivert; remove it so nothing is left behind.
 Filename: "{sys}\sc.exe"; Parameters: "stop WinDivert"; WorkingDir: "{sys}"; RunOnceId: "StopDriver"; Flags: runhidden waituntilterminated
 Filename: "{sys}\sc.exe"; Parameters: "delete WinDivert"; WorkingDir: "{sys}"; RunOnceId: "DeleteDriver"; Flags: runhidden waituntilterminated

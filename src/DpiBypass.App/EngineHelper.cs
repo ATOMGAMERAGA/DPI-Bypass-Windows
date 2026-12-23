@@ -4,6 +4,7 @@ using DpiBypass.Core.Dns;
 using DpiBypass.Core.Interop;
 using DpiBypass.Core.Ipc;
 using DpiBypass.Core.Logging;
+using DpiBypass.Core.Startup;
 
 namespace DpiBypass.App;
 
@@ -28,16 +29,81 @@ internal static class EngineHelper
     public static async Task<ProtectionRpcClient> LaunchAsync(CancellationToken token)
     {
         var executable = Environment.ProcessPath ?? throw new InvalidOperationException("APP_PATH_UNAVAILABLE");
-        var pipeName = "DpiBypass.Engine." + Guid.NewGuid().ToString("N");
         using var owner = Process.GetCurrentProcess();
         var start = owner.StartTime.ToUniversalTime().Ticks;
-        // UAC belongs to the driver adapter, after the GUI can draw. It never elevates the GUI.
-        var helper = await Task.Run(() => Process.Start(new ProcessStartInfo(executable)
+        return await TryLaunchWithoutPromptAsync(executable, start, token).ConfigureAwait(false)
+            ?? await LaunchWithPromptAsync(executable, start, token).ConfigureAwait(false);
+    }
+
+    private static string NewPipeName() => "DpiBypass.Engine." + Guid.NewGuid().ToString("N");
+
+    private static string HelperArguments(string pipeName, long start)
+        => $"{Switch} {pipeName} {Environment.ProcessId} {start}";
+
+    /// <summary>
+    /// Starts the engine on the permission the user gave earlier. Null means there is no
+    /// such permission, or it no longer works, and the user has to be asked.
+    /// </summary>
+    private static async Task<ProtectionRpcClient?> TryLaunchWithoutPromptAsync(string executable, long start, CancellationToken token)
+    {
+        var pipeName = NewPipeName();
+        var task = new EngineTask(executable, AppLog.InfoSink);
+        // COM and the scheduler service: never on the thread that draws the window.
+        if (!await Task.Run(() => task.TryRun(HelperArguments(pipeName, start)), token).ConfigureAwait(false)) return null;
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(SilentStartBudget);
+        try
         {
-            UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden,
-            WorkingDirectory = AppContext.BaseDirectory,
-            Arguments = $"{Switch} {pipeName} {Environment.ProcessId} {start}",
-        }), token).ConfigureAwait(false) ?? throw new InvalidOperationException("HELPER_START_FAILED");
+            while (true)
+            {
+                if (await ProtectionRpcClient.TryDiscoverAsync(pipeName, executable, deadline.Token).ConfigureAwait(false) is { } client)
+                {
+                    AppLog.Info("Koruma motoru kayıtlı izinle başlatıldı; onay istenmedi.");
+                    return client;
+                }
+
+                await Task.Delay(100, deadline.Token).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
+        catch (UnauthorizedAccessException) { }
+
+        // A late engine started by the task still belongs to this window, holds the engine
+        // lock, and leaves with it; the one started with a prompt would only wait for it.
+        // It is given long enough above that reaching this line means it is not coming.
+        AppLog.Error("Motor kayıtlı izinle yanıt vermedi; izin yeniden istenecek.");
+        return null;
+    }
+
+    /// <summary>
+    /// How long a start through the task may take before the user is asked instead.
+    /// </summary>
+    /// <remarks>
+    /// Generous because it is spent on a machine that is still logging on. It covers the
+    /// thirty seconds a previous engine may take to let go of its lock.
+    /// </remarks>
+    private static readonly TimeSpan SilentStartBudget = TimeSpan.FromSeconds(45);
+
+    private static async Task<ProtectionRpcClient> LaunchWithPromptAsync(string executable, long start, CancellationToken token)
+    {
+        var pipeName = NewPipeName();
+        // UAC belongs to the driver adapter, after the GUI can draw. It never elevates the GUI.
+        Process helper;
+        try
+        {
+            helper = await Task.Run(() => Process.Start(new ProcessStartInfo(executable)
+            {
+                UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden,
+                WorkingDirectory = AppContext.BaseDirectory,
+                Arguments = HelperArguments(pipeName, start),
+            }), token).ConfigureAwait(false) ?? throw new InvalidOperationException("HELPER_START_FAILED");
+        }
+        catch (System.ComponentModel.Win32Exception exception) when (exception.NativeErrorCode == 1223)
+        {
+            throw new InvalidOperationException("PERMISSION_DECLINED", exception);
+        }
+
         var client = new ProtectionRpcClient(pipeName, new(helper.Id, executable));
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(60));
@@ -57,6 +123,7 @@ internal static class EngineHelper
             }
             throw new TimeoutException("HELPER_START_TIMEOUT");
         }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { throw new TimeoutException("HELPER_START_TIMEOUT"); }
         finally { helper.Dispose(); }
     }
 
@@ -71,6 +138,9 @@ internal static class EngineHelper
         // The former GUI held a machine-wide instance lock. Its privileged owner
         // needs its own OS-held lock so takeover cannot overlap a dying engine.
         using var engineOwner = await AcquireOwnerAsync(owner).ConfigureAwait(false);
+        // The user has just said yes, or said so before; either way this is the one moment
+        // with the rights to write that down, so the next logon does not have to ask.
+        _ = Task.Run(() => new EngineTask(executable, AppLog.InfoSink).TryRegister());
         await using var service = new ProtectionService();
         if (!service.Settings.StartEngineOnLaunch)
         {

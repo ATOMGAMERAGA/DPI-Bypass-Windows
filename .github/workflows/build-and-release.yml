@@ -52,6 +52,16 @@ jobs:
         shell: pwsh
         run: ./tools/fetch-windivert.ps1
 
+      - name: Build and test the Rust packet path and recovery process
+        shell: pwsh
+        working-directory: native
+        run: |
+          rustup target add x86_64-pc-windows-msvc
+          cargo test --locked --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw 'Rust tests failed' }
+          cargo build --locked --release --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw 'Rust build failed' }
+
       - name: Restore
         shell: pwsh
         run: |
@@ -61,11 +71,24 @@ jobs:
 
       - name: Run the unit tests
         shell: pwsh
+        env:
+          # The library was built above, so a test that cannot find it has to fail; and
+          # this machine is thrown away afterwards, so the real driver may be loaded.
+          DPIBYPASS_REQUIRE_NATIVE: '1'
+          DPIBYPASS_DRIVER_TESTS: '1'
         run: >
           dotnet test tests/DpiBypass.Tests/DpiBypass.Tests.csproj
           --configuration Release
           --logger "trx;LogFileName=tests.trx"
+          --logger "console;verbosity=normal"
           --results-directory artifacts/test-results
+
+      - name: Show what the driver test measured
+        shell: pwsh
+        run: |
+          # The console logger leaves out what a passing test wrote.
+          Select-String -Path artifacts/test-results/tests.trx -Pattern '(rust|c#|no rule): [^<]*' -AllMatches |
+            ForEach-Object { $_.Matches.Value }
 
       - name: Run the script and resource tests
         shell: pwsh
@@ -108,13 +131,17 @@ jobs:
       - name: Check the payload is complete
         shell: pwsh
         run: |
-          $required = @('DpiBypass.exe', 'DpiBypass.Recovery.exe', 'DpiBypass.Core.dll', 'WinDivert.dll', 'WinDivert64.sys')
+          $required = @('DpiBypass.exe', 'DpiBypass.Recovery.exe', 'DpiBypass.Core.dll', 'DpiBypass.Native.dll', 'WinDivert.dll', 'WinDivert64.sys')
           $missing = @()
           foreach ($name in $required) {
             if (-not (Test-Path "artifacts/publish/$name")) { $missing += $name }
           }
           if ($missing.Count -gt 0) {
             throw "Publish output is missing: $($missing -join ', ')"
+          }
+          # Both names have a .NET stand-in for checkouts without Rust; a release must not.
+          if ((Get-Item 'artifacts/publish/DpiBypass.Recovery.exe').Length -eq (Get-Item 'artifacts/publish/DpiBypass.exe').Length) {
+            throw 'DpiBypass.Recovery.exe is the .NET copy, not the Rust build.'
           }
           # A driver that is not validly signed will not load, so fail here rather
           # than shipping an installer that cannot start the engine. Only the .sys is
@@ -269,10 +296,14 @@ jobs:
 
           ### Bu sürümde
 
+          - Yönetici izni yalnızca bir kez istenir; bilgisayar her açıldığında yeniden sorulmaz.
+          - İnternet yokken "İnternet bağlantısı bulunamadı" yazar; bağlantı gelince koruma kendiliğinden sürer.
+          - Daha sade arayüz: tek düğme, anlaşılır yazılar, sık karşılaşılan sorunlar için hazır çözümler.
+          - Vodafone Sınırsız Modu'nun paket yolu ve DNS kurtarma bekçisi Rust ile yazıldı; daha az bellek ve işlemci kullanır.
           - 14 atlatma yöntemi; ağa göre en hızlısı gerçek bağlantı testleriyle ölçülerek seçilir.
           - Ağ değiştiğinde çalışan yöntem arka planda yeniden bulunur, düzenli denetimle doğrulanır.
           - Yeni engelli siteler kendiliğinden ölçülüp listeye eklenir; liste arayüzden düzenlenebilir.
-          - Vodafone Sınırsız Modu: ağ tercihleri ile IPv4/IPv6, DNS, RTT, kayıp, MTU ve en iyi çaba VPN tanılaması; eski TTL/kota gizleme mekanizması yoktur.
+          - Vodafone Sınırsız Modu: ağ tercihleri ile IPv4/IPv6, DNS, RTT, kayıp, MTU ve en iyi çaba VPN tanılaması.
           - Beta Ping Düşürme: eşli A/B turlarıyla median/p95/p99/jitter ölçer; kazanç tekrarlanmazsa ayarı geri alır.
           - Şifreli DNS: Cloudflare birincil, Google ve Quad9 yedek.
           - Kapsam seçimi: yalnızca Discord, engelli site listesi, + tarayıcılar veya tüm sistem.

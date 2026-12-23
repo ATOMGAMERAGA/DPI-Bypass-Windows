@@ -56,6 +56,41 @@ public sealed class ProtectionBrokerDispatcherTests
     }
 
     [Fact]
+    public async Task AWatchAnswersNewsAtOnceAndOtherwiseWaits()
+    {
+        var (controller, fake) = ControllerProxy.Create();
+        using var dispatcher = new ProtectionBrokerDispatcher(controller);
+
+        var quiet = dispatcher.HandleAsync(Watch("quiet", 30_000), default);
+        fake.Raise(nameof(IProtectionController.HostRewritten), "fixture.example", "split");
+        await Task.Delay(100);
+        Assert.False(quiet.IsCompleted);
+
+        fake.Raise(nameof(IProtectionController.Changed));
+        var answer = await quiet.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(answer.Ok);
+        Assert.Equal(2, answer.Events.Length);
+
+        // Already seen, so there is nothing new to be told.
+        var after = answer.Events[^1].Sequence;
+        Assert.Empty((await dispatcher.HandleAsync(Watch("again", 50) with { AfterEvent = after }, default)).Events);
+
+        // Not seen yet: no waiting at all.
+        fake.Raise(nameof(IProtectionController.Changed));
+        var late = dispatcher.HandleAsync(Watch("late", 30_000) with { AfterEvent = after }, default);
+        Assert.Single((await late.WaitAsync(TimeSpan.FromSeconds(5))).Events);
+
+        // And a window that comes back on screen can call it off.
+        var abandoned = dispatcher.HandleAsync(Watch("abandoned", 30_000) with { AfterEvent = long.MaxValue }, default);
+        var cancel = new ProtectionRequest { Id = "c", Method = "__cancel", Arguments = [JsonSerializer.SerializeToElement("abandoned")] };
+        Assert.True((await dispatcher.HandleAsync(cancel, default)).Ok);
+        await abandoned.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    private static ProtectionRequest Watch(string id, int patience)
+        => new() { Id = id, Method = "__watch", Arguments = [JsonSerializer.SerializeToElement(patience)] };
+
+    [Fact]
     public async Task CancellationBypassesEightOccupiedRequestSlots()
     {
         var (controller, fake) = ControllerProxy.Create();

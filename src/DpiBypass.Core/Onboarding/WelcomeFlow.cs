@@ -37,7 +37,7 @@ public readonly record struct WelcomeContext(
     bool ShowOnStartup);
 
 /// <summary>One card of the introduction.</summary>
-/// <param name="Title">The heading, e.g. "Bağlan'a bas."</param>
+/// <param name="Title">The heading, e.g. "Gerisi kendiliğinden."</param>
 /// <param name="Body">One sentence under it. Never a paragraph, never a manual.</param>
 /// <param name="Symbol">The Fluent glyph beside it.</param>
 public sealed record WelcomeCard(string Title, string Body, string Symbol);
@@ -68,20 +68,20 @@ public static class WelcomeFlow
     [
         new(
             "DPI Bypass'a hoş geldin.",
-            "Bağlantı sorunlarını gidermek için ağında çalışan ayarları bulmana yardımcı olur.",
-            "Sparkle"),
+            "Discord gibi engellenen siteleri açar. Bunun için ağında çalışan ayarları kendisi bulur; sen bir şey ayarlamazsın.",
+            "Shield"),
         new(
-            "Bağlan'a bas.",
-            "Uygulama bağlantını kontrol eder ve uygun profili seçer.",
+            "Tek yapman gereken bir düğme.",
+            "Ortadaki büyük düğmeye bas ve “Koruma açık” yazısını bekle. Bir daha bastığında kapanır.",
             "Power"),
         new(
-            "Sonucu takip et.",
-            "Gecikme tepki süresidir. Hız, verinin ne kadar hızlı aktarıldığını gösterir.",
-            "TopSpeed"),
+            "Windows bir kez izin ister.",
+            "Koruma ilk açılırken çıkan pencerede “Evet”e bas. Sonraki açılışlarda tekrar sorulmaz.",
+            "Info"),
         new(
-            "Kontrol sende.",
-            "İstediğin zaman bağlantıyı kesebilir veya ayarları değiştirebilirsin.",
-            "Options"),
+            "Gerisi kendiliğinden.",
+            "Pencereyi kapatsan da saatin yanındaki simgede çalışır. Sorun olursa Durum sayfasındaki çözümlere bak.",
+            "Checkmark"),
     ];
 
     /// <summary>The line the brief greeting shows instead of the tour.</summary>

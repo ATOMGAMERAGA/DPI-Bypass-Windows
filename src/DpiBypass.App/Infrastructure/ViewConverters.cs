@@ -27,6 +27,16 @@ public sealed class BooleanToHiddenConverter : IValueConverter
 }
 
 /// <summary>The inverse of <see cref="BooleanToVisibilityConverter"/>, for empty states.</summary>
+public sealed class FirstPageToHiddenConverter : IValueConverter
+{
+    /// <summary>Hides what the first page already shows, keeping its place in the layout.</summary>
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+        => value is 0 ? Visibility.Hidden : Visibility.Visible;
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        => throw new NotSupportedException();
+}
+
 public sealed class InverseBooleanToVisibilityConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)

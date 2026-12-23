@@ -3,6 +3,7 @@ using DpiBypass.App.Infrastructure;
 using DpiBypass.Core;
 using DpiBypass.Core.Connection;
 using DpiBypass.Core.Logging;
+using DpiBypass.Core.Network;
 
 namespace DpiBypass.App.ViewModels;
 
@@ -25,11 +26,20 @@ public sealed partial class MainViewModel
     /// <summary>Which stage the connection control is drawing.</summary>
     public ConnectionPhase ConnectionPhase => _connectionSnapshot.Phase;
 
-    /// <summary>The headline under the ring: "Profiller deneniyor", "Bağlı", and so on.</summary>
+    /// <summary>The headline under the ring: "Koruma kapalı", "Koruma açık", and so on.</summary>
     public string ConnectionTitle => _connectionSnapshot.Title;
 
     /// <summary>One line under the headline. Empty when there is nothing true to say.</summary>
-    public string ConnectionDetail => _connectionSnapshot.Detail;
+    /// <remarks>
+    /// Somebody looking at this for the first time has one question - what do I do now -
+    /// so the two stages the app rests in answer it.
+    /// </remarks>
+    public string ConnectionDetail => _connectionSnapshot switch
+    {
+        { Phase: Core.Connection.ConnectionPhase.Ready, Detail: "" } => "Açmak için yukarıdaki düğmeye bas.",
+        { Phase: Core.Connection.ConnectionPhase.CheckingNetwork, Detail: "" } => "Windows izin isterse “Evet”e bas. Bu yalnızca bir kez sorulur.",
+        var current => current.Detail,
+    };
 
     /// <summary>True while the ring should be turning.</summary>
     public bool IsConnectionWorking => _connectionSnapshot.IsWorking;
@@ -46,6 +56,7 @@ public sealed partial class MainViewModel
     {
         Core.Connection.ConnectionPhase.Connected => "Checkmark",
         Core.Connection.ConnectionPhase.Failed => "Warning",
+        Core.Connection.ConnectionPhase.WaitingForInternet => "WifiOff",
         Core.Connection.ConnectionPhase.Cancelling => "Dismiss",
         Core.Connection.ConnectionPhase.Disconnecting => "Power",
         _ => "Power",
@@ -56,12 +67,13 @@ public sealed partial class MainViewModel
     /// </summary>
     public string ConnectionAction => _connectionSnapshot.Phase switch
     {
-        Core.Connection.ConnectionPhase.Connected => "Bağlantıyı kes",
+        Core.Connection.ConnectionPhase.Connected => "Korumayı kapat",
         Core.Connection.ConnectionPhase.Failed => "Yeniden dene",
+        Core.Connection.ConnectionPhase.WaitingForInternet => "Korumayı kapat",
         Core.Connection.ConnectionPhase.Cancelling => "İptal ediliyor…",
-        Core.Connection.ConnectionPhase.Disconnecting => "Kesiliyor…",
-        _ when _connectionSnapshot.IsWorking => "Bağlanıyor…",
-        _ => "Bağlan",
+        Core.Connection.ConnectionPhase.Disconnecting => "Kapatılıyor…",
+        _ when _connectionSnapshot.IsWorking => "Açılıyor…",
+        _ => "Korumayı aç",
     };
 
     /// <summary>
@@ -149,6 +161,14 @@ public sealed partial class MainViewModel
         }
     }
 
+    /// <summary>What "on" means, in the words of the person who switched it on.</summary>
+    private const string ProtectedDetail = "Discord ve engelli siteler açılabilir. Bu pencereyi kapatsan da çalışmaya devam eder.";
+
+    private string StartingDetail => _service.StatusDetail ?? string.Empty;
+
+    /// <summary>The engine repeats the title when it stops cleanly; only a problem is worth a line.</summary>
+    private string StoppedDetail => _service.StatusDetail is { } detail && detail != "Koruma kapalı" ? detail : string.Empty;
+
     /// <summary>
     /// Maps what the engine says into the stage the screen is showing.
     /// </summary>
@@ -174,9 +194,19 @@ public sealed partial class MainViewModel
                 break;
 
             case ProtectionState.Running:
-                if (!_connection.Report(generation, Core.Connection.ConnectionPhase.Connected, _service.Strategy.Name))
+                if (!_connection.Report(generation, Core.Connection.ConnectionPhase.Connected, ProtectedDetail))
                 {
-                    _connection.Adopt(Core.Connection.ConnectionPhase.Connected, _service.Strategy.Name);
+                    _connection.Adopt(Core.Connection.ConnectionPhase.Connected, ProtectedDetail);
+                }
+
+                break;
+
+            case ProtectionState.Degraded when _service.Internet != InternetState.Online:
+                var waiting = InternetCheck.Describe(_service.Internet);
+                if (_connectionSnapshot.Phase != Core.Connection.ConnectionPhase.WaitingForInternet
+                    || _connectionSnapshot.Detail != waiting)
+                {
+                    _connection.Adopt(Core.Connection.ConnectionPhase.WaitingForInternet, waiting);
                 }
 
                 break;
@@ -188,8 +218,8 @@ public sealed partial class MainViewModel
                 if (!_connection.Report(
                         generation,
                         Core.Connection.ConnectionPhase.Failed,
-                        "Çalışan bir yöntem bulunamadı",
-                        _service.StatusDetail ?? "Bu ağda denenen profillerin hiçbiri hedefe ulaşamadı."))
+                        "Siteler hâlâ açılmıyor",
+                        _service.StatusDetail ?? "Bu ağda denenen yöntemlerin hiçbiri işe yaramadı. Düğmeye basıp yeniden deneyebilirsin."))
                 {
                     _connection.Adopt(Core.Connection.ConnectionPhase.Failed, _service.StatusDetail ?? string.Empty);
                 }
@@ -200,11 +230,11 @@ public sealed partial class MainViewModel
                 if (!_connection.Report(
                         generation,
                         Core.Connection.ConnectionPhase.CheckingNetwork,
-                        _service.StatusDetail ?? string.Empty))
+                        StartingDetail))
                 {
                     if (!_connectionSnapshot.IsWorking)
                     {
-                        _connection.Adopt(Core.Connection.ConnectionPhase.CheckingNetwork, _service.StatusDetail ?? string.Empty);
+                        _connection.Adopt(Core.Connection.ConnectionPhase.CheckingNetwork, StartingDetail);
                     }
                 }
 
@@ -221,7 +251,7 @@ public sealed partial class MainViewModel
             case ProtectionState.Stopped:
                 if (_connectionSnapshot.Phase is not (Core.Connection.ConnectionPhase.Ready or Core.Connection.ConnectionPhase.Failed))
                 {
-                    _connection.Adopt(Core.Connection.ConnectionPhase.Ready, _service.StatusDetail ?? string.Empty);
+                    _connection.Adopt(Core.Connection.ConnectionPhase.Ready, StoppedDetail);
                 }
 
                 break;
@@ -265,8 +295,8 @@ public sealed partial class MainViewModel
             {
                 AppLog.Error("Koruma durdurulamadı", ex);
                 StatusHeadline = "Tam olarak durdurulamadı";
-                StatusDetail = ex.Message;
-                _connection.Report(stopping, Core.Connection.ConnectionPhase.Failed, "Tam olarak durdurulamadı", ex.Message);
+                StatusDetail = UserMessages.For(ex);
+                _connection.Report(stopping, Core.Connection.ConnectionPhase.Failed, "Tam olarak durdurulamadı", StatusDetail);
             }
             finally
             {
@@ -302,8 +332,8 @@ public sealed partial class MainViewModel
         {
             AppLog.Error("Koruma başlatılamadı", ex);
             StatusHeadline = "Başlatılamadı";
-            StatusDetail = ex.Message;
-            _connection.Report(generation, Core.Connection.ConnectionPhase.Failed, "Başlatılamadı", ex.Message);
+            StatusDetail = DescribeStartFailure(ex);
+            _connection.Report(generation, Core.Connection.ConnectionPhase.Failed, "Başlatılamadı", StatusDetail);
         }
         finally
         {
@@ -314,6 +344,22 @@ public sealed partial class MainViewModel
                 Interlocked.Exchange(ref _connectionCancellation, null)?.Dispose();
             }
         }
+    }
+
+    /// <summary>
+    /// Why protection did not start, preferring the engine's own account of it.
+    /// </summary>
+    /// <remarks>
+    /// The engine runs in another process and answers a failed call with a bare code; the
+    /// sentence about what actually happened travels separately, as its status line.
+    /// </remarks>
+    internal string DescribeStartFailure(Exception exception)
+    {
+        const string prefix = "Başlatılamadı: ";
+        return exception is InvalidOperationException { Message: "OPERATION_FAILED" }
+            && _service.StatusDetail is { } detail && detail.StartsWith(prefix, StringComparison.Ordinal)
+                ? detail[prefix.Length..]
+                : UserMessages.For(exception);
     }
 
     private void DisposeConnection()

@@ -1,0 +1,8 @@
+<Project>
+  <!-- Where `cargo build` left the Windows binaries: the release pipeline builds for
+       MSVC, a cross build from Linux for GNU. -->
+  <PropertyGroup>
+    <NativeOutput>$(MSBuildThisFileDirectory)target/x86_64-pc-windows-msvc/release/</NativeOutput>
+    <NativeOutput Condition="!Exists('$(NativeOutput)dpibypass_native.dll')">$(MSBuildThisFileDirectory)target/x86_64-pc-windows-gnu/release/</NativeOutput>
+  </PropertyGroup>
+</Project>

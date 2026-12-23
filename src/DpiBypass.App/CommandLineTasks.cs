@@ -39,7 +39,8 @@ internal static class CommandLineTasks
     /// </summary>
     private static readonly HashSet<string> HeadlessVerbs = new(StringComparer.OrdinalIgnoreCase)
     {
-        "install-autostart", "uninstall-autostart", "restore-dns", "restore-hosts",
+        "install-autostart", "uninstall-autostart", "remember-permission", "forget-permission",
+        "restore-dns", "restore-hosts",
         "dns-watchdog", "health-check",
         "strategies", "isps", "version", "v", "help", "h", "?",
         "status", "test", "search", "domains", "enable", "disable", "hotspot", "vodafone", "latency",
@@ -58,7 +59,8 @@ internal static class CommandLineTasks
     /// </remarks>
     private static readonly HashSet<string> UnattendedVerbs = new(StringComparer.OrdinalIgnoreCase)
     {
-        "install-autostart", "uninstall-autostart", "restore-dns", "restore-hosts",
+        "install-autostart", "uninstall-autostart", "remember-permission", "forget-permission",
+        "restore-dns", "restore-hosts",
     };
 
     /// <summary>
@@ -204,6 +206,7 @@ internal static class CommandLineTasks
         // this headless action; status/catalogue and the normal GUI stay user-level.
         var privileged = verb is "restore-dns" or "restore-hosts" or "dns-watchdog"
             or "install-autostart" or "uninstall-autostart"
+            or "remember-permission" or "forget-permission"
             || verb == "latency" && string.Equals(argument, "restore", StringComparison.OrdinalIgnoreCase);
         if (privileged && !DpiBypass.Core.Interop.Elevation.IsElevated)
         {
@@ -220,6 +223,17 @@ internal static class CommandLineTasks
 
             case "uninstall-autostart":
                 await DisableAutoStartAsync().ConfigureAwait(false);
+                return true;
+
+            // Setup already holds the consent the engine needs; keeping it here is what
+            // makes the prompt during installation the only one.
+            case "remember-permission":
+                Environment.ExitCode = new EngineTask(Environment.ProcessPath ?? string.Empty, AppLog.InfoSink)
+                    .TryRegister() ? 0 : 1;
+                return true;
+
+            case "forget-permission":
+                EngineTask.RemoveAll(AppLog.InfoSink);
                 return true;
 
             case "restore-dns":

@@ -28,6 +28,7 @@ public sealed record ProtectionSnapshot
     public DateTimeOffset? StrategyChosenAt { get; init; } = default!;
     public StrategySelection? LastSelection { get; init; } = default!;
     public bool IsFilterDown { get; init; } = default!;
+    public InternetState Internet { get; init; }
     public DnsMode ActiveDnsMode { get; init; } = default!;
     public string? DnsProviderInUse { get; init; } = default!;
     public long DnsQueriesServed { get; init; } = default!;
@@ -97,6 +98,7 @@ public sealed record ProtectionSnapshot
         StrategyChosenAt = service.StrategyChosenAt,
         LastSelection = service.LastSelection,
         IsFilterDown = service.IsFilterDown,
+        Internet = service.Internet,
         ActiveDnsMode = service.ActiveDnsMode,
         DnsProviderInUse = service.DnsProviderInUse,
         DnsQueriesServed = service.DnsQueriesServed,

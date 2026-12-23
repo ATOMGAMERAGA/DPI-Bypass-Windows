@@ -33,11 +33,17 @@ public enum ConnectionPhase
 
     /// <summary>The attempt ended without a working connection.</summary>
     Failed = 7,
+
+    /// <summary>
+    /// Protection is on and there is no internet for it to work with. Not a failure and
+    /// not something to press a button about: it carries on by itself.
+    /// </summary>
+    WaitingForInternet = 8,
 }
 
 /// <summary>One observable moment of the connection flow.</summary>
 /// <param name="Phase">Which stage.</param>
-/// <param name="Title">The headline, e.g. "Profiller deneniyor".</param>
+/// <param name="Title">The headline, e.g. "Çalışan yöntem aranıyor".</param>
 /// <param name="Detail">One line under it, or empty. Never a percentage.</param>
 /// <param name="Generation">
 /// Which attempt this belongs to. Everything the UI shows carries it, so a screen can be
@@ -106,7 +112,7 @@ public sealed class ConnectionFlow
     private ConnectionSnapshot _current = new(ConnectionPhase.Ready, ReadyTitle, string.Empty, 0);
     private int _generation;
 
-    private const string ReadyTitle = "Hazır";
+    private const string ReadyTitle = "Koruma kapalı";
 
     public ConnectionSnapshot Current
     {
@@ -314,13 +320,14 @@ public sealed class ConnectionFlow
     /// <summary>The Turkish headline for each stage, in the app's voice.</summary>
     public static string TitleOf(ConnectionPhase phase) => phase switch
     {
-        ConnectionPhase.CheckingNetwork => "Ağ kontrol ediliyor",
+        ConnectionPhase.CheckingNetwork => "Koruma açılıyor",
         ConnectionPhase.TryingProfiles => "Profiller deneniyor",
-        ConnectionPhase.Verifying => "Bağlantı doğrulanıyor",
-        ConnectionPhase.Connected => "Bağlı",
+        ConnectionPhase.Verifying => "Siteler deneniyor",
+        ConnectionPhase.Connected => "Koruma açık",
         ConnectionPhase.Cancelling => "İptal ediliyor",
-        ConnectionPhase.Disconnecting => "Bağlantı kesiliyor",
-        ConnectionPhase.Failed => "Bağlanamadı",
+        ConnectionPhase.Disconnecting => "Koruma kapatılıyor",
+        ConnectionPhase.Failed => "Koruma açılamadı",
+        ConnectionPhase.WaitingForInternet => Network.InternetCheck.NoNetworkTitle,
         _ => ReadyTitle,
     };
 
@@ -338,8 +345,15 @@ public sealed class ConnectionFlow
     /// </remarks>
     private static bool MayMoveTo(ConnectionPhase from, ConnectionPhase to)
     {
-        if (to is ConnectionPhase.Cancelling or ConnectionPhase.Failed or ConnectionPhase.Connected)
+        if (to is ConnectionPhase.Cancelling or ConnectionPhase.Failed or ConnectionPhase.Connected
+            or ConnectionPhase.WaitingForInternet)
         {
+            return true;
+        }
+
+        if (from is ConnectionPhase.WaitingForInternet)
+        {
+            // The connection came back: the same attempt picks up from the beginning.
             return true;
         }
 

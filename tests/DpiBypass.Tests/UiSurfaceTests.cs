@@ -236,7 +236,7 @@ public sealed class UiSurfaceTests
         // has three, and the test below pins that count.
         var settings = document
             .Descendants(ns + "TabItem")
-            .Single(tab => tab.Attribute("AutomationProperties.Name")?.Value == "DNS ve ayarlar");
+            .Single(tab => tab.Attribute("AutomationProperties.Name")?.Value == "Ayarlar");
 
         Assert.Contains(toggle, settings.Descendants());
     }

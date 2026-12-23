@@ -21,6 +21,7 @@ public sealed partial class RemoteProtectionClient
     private Task? _updates;
     private ProtectionSnapshot _snapshot;
     private AppSettings _lastSettings;
+    private byte[] _lastSettingsDocument = [];
     private long _eventSequence;
     private bool _disposed;
     private volatile bool _connectionLost;
@@ -28,6 +29,35 @@ public sealed partial class RemoteProtectionClient
     private const int SnapshotFailureLimit = 3;
     private const string EngineUnavailable = "Ayrıcalıklı motor bağlantısı kesildi; yeniden başlatın.";
     private readonly bool _isolatedUiTest;
+    private volatile bool _live = true;
+    private CancellationTokenSource? _watch;
+
+    /// <summary>How often the counters on screen are refreshed while somebody can see them.</summary>
+    private const int LiveInterval = 1000;
+
+    /// <summary>
+    /// How long a quiet engine is left alone while the window is in the notification area.
+    /// </summary>
+    /// <remarks>
+    /// Not a delay on news: anything that changes is answered at once. This only bounds how
+    /// long a pipe is held open with nothing to say.
+    /// </remarks>
+    private const int BackgroundInterval = 30_000;
+
+    /// <summary>
+    /// Whether anybody can see the numbers. Off, the engine is asked only for news.
+    /// </summary>
+    public bool Live
+    {
+        get => _live;
+        set
+        {
+            if (_live == value) return;
+            _live = value;
+            // Coming back on screen: do not wait out a watch that was started for the tray.
+            if (value) try { Volatile.Read(ref _watch)?.Cancel(); } catch (ObjectDisposedException) { }
+        }
+    }
     private Task _saving = Task.CompletedTask;
     private WindowsSocialRuntime? _social;
     public AppSettings Settings { get; }
@@ -82,10 +112,8 @@ public sealed partial class RemoteProtectionClient
         {
             try
             {
-                var response = await _rpc!.SendAsync(Request("__snapshot", []), _stopping.Token).ConfigureAwait(false);
-                Accept(response);
+                await WatchOnceAsync().ConfigureAwait(false);
                 failures = 0;
-                await Task.Delay(1000, _stopping.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (_stopping.IsCancellationRequested) { return; }
             catch (Exception) when (++failures < SnapshotFailureLimit)
@@ -111,6 +139,31 @@ public sealed partial class RemoteProtectionClient
                 return;
             }
         }
+    }
+
+    private async Task WatchOnceAsync()
+    {
+        var live = _live;
+        using var watch = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token);
+        Volatile.Write(ref _watch, watch);
+        if (live != _live) return;
+        try
+        {
+            if (live)
+            {
+                Accept(await _rpc!.SendAsync(Request("__snapshot", []), watch.Token).ConfigureAwait(false));
+                await Task.Delay(LiveInterval, watch.Token).ConfigureAwait(false);
+                return;
+            }
+
+            // A floor under the pace: a sweep reports many times a second, and nobody is looking.
+            await Task.Delay(LiveInterval, watch.Token).ConfigureAwait(false);
+            var request = Request("__watch", [BackgroundInterval]);
+            using var release = watch.Token.Register(() => _ = CancelRequestAsync(_rpc!, request.Id));
+            Accept(await _rpc!.SendAsync(request, watch.Token).ConfigureAwait(false));
+        }
+        catch (OperationCanceledException) when (!_stopping.IsCancellationRequested) { }
+        finally { Volatile.Write(ref _watch, null); }
     }
 
     private ProtectionRequest Request(string method, object?[] arguments) => new()
@@ -280,6 +333,10 @@ public sealed partial class RemoteProtectionClient
             {
                 networkChanged = _snapshot.Network.Key != snapshot.Network.Key;
                 // Preserve unsaved GUI edits while importing independently changed helper settings.
+                // Settings change a few times a day and snapshots arrive every second, so the
+                // property-by-property comparison runs only when the two documents differ.
+                var settingsDocument = JsonSerializer.SerializeToUtf8Bytes(snapshot.Settings, ProtectionWireJson.Options);
+                if (!settingsDocument.AsSpan().SequenceEqual(_lastSettingsDocument))
                 foreach (var property in SettingProperties)
                 {
                     if (property.Name == nameof(AppSettings.SocialAccess)) continue; // active one-session consent is GUI-owned
@@ -287,7 +344,11 @@ public sealed partial class RemoteProtectionClient
                     var previous = JsonSerializer.Serialize(property.GetValue(_lastSettings), property.PropertyType, ProtectionWireJson.Options);
                     if (current == previous) property.SetValue(Settings, property.GetValue(snapshot.Settings));
                 }
-                _lastSettings = Clone(snapshot.Settings);
+                if (!settingsDocument.AsSpan().SequenceEqual(_lastSettingsDocument))
+                {
+                    _lastSettings = Clone(snapshot.Settings);
+                    _lastSettingsDocument = settingsDocument;
+                }
                 _snapshot = snapshot;
             }
             events = response.Events.Where(e => e.Sequence > _eventSequence).OrderBy(e => e.Sequence).ToList();

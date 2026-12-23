@@ -298,21 +298,21 @@ public sealed partial class MainViewModel : ObservableObject
             new ScopeOption(
                 ProtectionScope.DiscordOnly,
                 "Yalnızca Discord",
-                "Sadece Discord uygulamasının ve Discord alan adlarının trafiği işlenir. En düşük etki."),
+                "Yalnızca Discord uygulaması ve Discord sitesi korunur. Başka hiçbir şeye dokunulmaz."),
             new ScopeOption(
                 ProtectionScope.BlockedSites,
-                "Engelli site listesi",
-                "Discord ve Türkiye'de engellendiği bilinen diğer siteler, hangi program açarsa açsın korunur. "
+                "Discord ve engelli siteler",
+                "Discord ve Türkiye'de engellendiği bilinen diğer siteler, hangi programla açarsan aç çalışır. "
                     + "Yeni engelli siteler kendiliğinden bulunup listeye eklenir.",
                 IsRecommended: true),
             new ScopeOption(
                 ProtectionScope.DiscordAndBrowsers,
-                "Engelli siteler + tarayıcılar",
-                "Listeye ek olarak tarayıcılardaki tüm siteler de korunur."),
+                "Engelli siteler ve tarayıcıdaki her site",
+                "Listede olmayan bir site açılmıyorsa bunu dene. Tarayıcıda açılan bütün siteler korunur."),
             new ScopeOption(
                 ProtectionScope.Everything,
                 "Tüm sistem",
-                "Bilgisayardaki bütün programların HTTPS/HTTP bağlantıları korunur."),
+                "Bilgisayardaki bütün programların web bağlantıları korunur."),
         ];
 
         RecheckOptions =
@@ -755,9 +755,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     public string ToggleCaption => _protectionState switch
     {
-        ProtectionState.Starting => "Başlatılıyor…",
-        ProtectionState.Stopping => "Durduruluyor…",
-        _ => _isRunning ? "Korumayı durdur" : "Korumayı başlat",
+        ProtectionState.Starting => "Açılıyor…",
+        ProtectionState.Stopping => "Kapatılıyor…",
+        _ => _isRunning ? "Korumayı kapat" : "Korumayı aç",
     };
 
     public string NetworkName { get => _networkName; private set => Set(ref _networkName, value); }
@@ -925,7 +925,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             AppLog.Error("Lunar Client reklam engeli uygulanamadı", ex);
-            LunarAdBlockLine = $"Reklam engeli uygulanamadı: {ex.Message}";
+            LunarAdBlockLine = $"Reklam engeli uygulanamadı: {UserMessages.For(ex)}";
             LunarAdBlockSeverity = "warn";
         }
         finally
@@ -1933,7 +1933,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or System.IO.IOException or UnauthorizedAccessException)
         {
-            LatencyStatusLine = $"Kayıtlı gecikme sonuçları silinemedi: {ex.Message}";
+            LatencyStatusLine = $"Kayıtlı gecikme sonuçları silinemedi: {UserMessages.For(ex)}";
         }
     }
 
@@ -1956,7 +1956,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             AppLog.Error("Yük altında gecikme ölçümü başarısız", ex);
-            LatencyStatusLine = $"Yük altında ölçüm yapılamadı: {ex.Message}";
+            LatencyStatusLine = $"Yük altında ölçüm yapılamadı: {UserMessages.For(ex)}";
         }
         finally
         {
@@ -2024,7 +2024,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             AppLog.Error("Gecikme yeniden ölçülemedi", ex);
-            LatencyStatusLine = $"Yeniden ölçüm başarısız: {ex.Message}";
+            LatencyStatusLine = $"Yeniden ölçüm başarısız: {UserMessages.For(ex)}";
         }
         finally
         {
@@ -2118,7 +2118,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             AppLog.Error("Ping düşürme durumu değiştirilemedi", ex);
-            LatencyStatusLine = $"Ping düşürme değiştirilemedi: {ex.Message}";
+            LatencyStatusLine = $"Ping düşürme değiştirilemedi: {UserMessages.For(ex)}";
         }
         finally
         {
@@ -2141,7 +2141,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             AppLog.Error("Gecikme ölçümü başarısız", ex);
-            LatencyStatusLine = $"Gecikme ölçülemedi: {ex.Message}";
+            LatencyStatusLine = $"Gecikme ölçülemedi: {UserMessages.For(ex)}";
         }
         finally
         {
@@ -2179,7 +2179,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             AppLog.Error("Gecikme ayarları geri yüklenemedi", ex);
-            LatencyStatusLine = $"Geri yükleme başarısız: {ex.Message}";
+            LatencyStatusLine = $"Geri yükleme başarısız: {UserMessages.For(ex)}";
         }
         finally
         {
@@ -2301,7 +2301,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or System.IO.IOException or UnauthorizedAccessException)
         {
             DomainStatusSeverity = "error";
-            DomainStatus = $"'{domain.Trim()}' eklenemedi: {ex.Message}";
+            DomainStatus = $"'{domain.Trim()}' eklenemedi: {UserMessages.For(ex)}";
             return;
         }
 
@@ -2413,7 +2413,7 @@ public sealed partial class MainViewModel : ObservableObject
             catch (InvalidOperationException ex)
             {
                 Raise();
-                VodafoneStatusLine = ex.Message;
+                VodafoneStatusLine = UserMessages.For(ex);
                 return;
             }
 
@@ -2558,7 +2558,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or System.IO.IOException or UnauthorizedAccessException)
         {
-            HotspotSuggestion = ex.Message;
+            HotspotSuggestion = UserMessages.For(ex);
             return;
         }
 
@@ -2660,7 +2660,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or System.IO.IOException or UnauthorizedAccessException)
         {
-            HotspotSuggestion = $"Eski hotspot ayarları temizlenemedi: {ex.Message}";
+            HotspotSuggestion = $"Eski hotspot ayarları temizlenemedi: {UserMessages.For(ex)}";
             return;
         }
 
@@ -2800,7 +2800,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             AppLog.Error("discord.com testi başarısız", ex);
-            ProbeSummary = $"discord.com testi çalıştırılamadı: {ex.Message}";
+            ProbeSummary = $"discord.com testi çalıştırılamadı: {UserMessages.For(ex)}";
         }
     }
 
@@ -2823,7 +2823,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             AppLog.Error("Discord adresleri testi başarısız", ex);
-            ProbeSummary = $"Discord adresleri test edilemedi: {ex.Message}";
+            ProbeSummary = $"Discord adresleri test edilemedi: {UserMessages.For(ex)}";
         }
     }
 
@@ -2845,7 +2845,9 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             var result = await _service.RetuneAsync(measureThroughput).ConfigureAwait(true);
-            TuningStatus = result?.Winner is null
+            TuningStatus = _service.Internet != InternetState.Online
+                ? $"{InternetCheck.NoNetworkTitle}. {InternetCheck.Describe(_service.Internet)}"
+                : result?.Winner is null
                 ? "Çalışan bir yöntem bulunamadı. Farklı bir DNS modu veya kapsam deneyin."
                 : result.Rationale;
         }
@@ -2859,7 +2861,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             AppLog.Error("Yöntem araması başarısız", ex);
-            TuningStatus = $"Yöntem aranamadı: {ex.Message}";
+            TuningStatus = $"Yöntem aranamadı: {UserMessages.For(ex)}";
         }
         finally
         {
@@ -2918,10 +2920,11 @@ public sealed partial class MainViewModel : ObservableObject
             ? "Koruma duraklatıldı, yeniden açılıyor"
             : _service.State switch
             {
-                ProtectionState.Running => "Koruma etkin",
-                ProtectionState.Degraded => "Koruma etkin, engel sürüyor",
-                ProtectionState.Starting => "Başlatılıyor…",
-                ProtectionState.Stopping => "Durduruluyor…",
+                ProtectionState.Running => "Koruma açık",
+                ProtectionState.Degraded when _service.Internet != InternetState.Online => InternetCheck.NoNetworkTitle,
+                ProtectionState.Degraded => "Koruma açık, site hâlâ açılmıyor",
+                ProtectionState.Starting => "Açılıyor…",
+                ProtectionState.Stopping => "Kapatılıyor…",
                 _ => "Koruma kapalı",
             };
 
@@ -2934,7 +2937,9 @@ public sealed partial class MainViewModel : ObservableObject
                 _ => "off",
             };
 
-        StatusDetail = _service.StatusDetail ?? string.Empty;
+        StatusDetail = _service is { State: ProtectionState.Degraded, Internet: not InternetState.Online }
+            ? InternetCheck.Describe(_service.Internet)
+            : _service.StatusDetail ?? string.Empty;
         RefreshVerification();
         NetworkName = _service.Network.DisplayName;
         IspSummary = _service.Detection?.Summary ?? _service.Isp.DisplayName;
@@ -3047,7 +3052,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or System.IO.IOException or UnauthorizedAccessException)
         {
-            SettingsSaveWarning = $"Ayarlar hâlâ kaydedilemiyor: {ex.Message}";
+            SettingsSaveWarning = $"Ayarlar hâlâ kaydedilemiyor: {UserMessages.For(ex)}";
             return;
         }
 
@@ -3109,7 +3114,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             AppLog.Error("Tanı raporu hazırlanamadı", ex);
             DiagnosticReportSeverity = "error";
-            DiagnosticReportStatus = $"Rapor hazırlanamadı: {ex.Message}";
+            DiagnosticReportStatus = $"Rapor hazırlanamadı: {UserMessages.For(ex)}";
             return;
         }
 
@@ -3198,14 +3203,21 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (_service.State == ProtectionState.Stopped)
         {
-            VerificationSummary = "Koruma kapalıyken doğrulama yapılmaz.";
+            VerificationSummary = string.Empty;
             VerificationSeverity = string.Empty;
+            return;
+        }
+
+        if (_service.Internet != InternetState.Online)
+        {
+            VerificationSummary = "İnternet gelince siteler otomatik denetlenecek.";
+            VerificationSeverity = "warn";
             return;
         }
 
         if (_service.LastProbe is not { } probe)
         {
-            VerificationSummary = "discord.com henüz doğrulanmadı.";
+            VerificationSummary = "discord.com deneniyor…";
             VerificationSeverity = "warn";
             return;
         }
@@ -3215,7 +3227,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (probe.Success)
         {
             VerificationSummary =
-                $"discord.com erişilebilir · {probe.Elapsed.TotalMilliseconds:F0} ms · "
+                $"discord.com açılıyor · {probe.Elapsed.TotalMilliseconds:F0} ms · "
                 + $"son başarılı kontrol {Ago(verified)}";
             VerificationSeverity = "ok";
             return;
@@ -3225,8 +3237,8 @@ public sealed partial class MainViewModel : ObservableObject
         // one that has never worked, and the difference is what tells somebody whether
         // this just broke or never started.
         VerificationSummary = verified is null
-            ? $"discord.com doğrulanamadı · {ProtectionService.DescribeOutcome(probe.Outcome)} · bu oturumda hiç erişilemedi"
-            : $"discord.com şu anda erişilemiyor · {ProtectionService.DescribeOutcome(probe.Outcome)} · "
+            ? $"discord.com açılmadı · {ProtectionService.DescribeOutcome(probe.Outcome)} · bu oturumda hiç erişilemedi"
+            : $"discord.com şu anda açılmıyor · {ProtectionService.DescribeOutcome(probe.Outcome)} · "
                 + $"son başarılı kontrol {Ago(verified)}";
         VerificationSeverity = "error";
     }
