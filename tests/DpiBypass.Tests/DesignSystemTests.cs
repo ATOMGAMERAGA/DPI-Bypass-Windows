@@ -204,6 +204,61 @@ public sealed class DesignSystemTests
     }
 
     /// <summary>
+    /// Everything that is read can be read, on both palettes.
+    /// </summary>
+    /// <remarks>
+    /// WCAG AA for text: 4.5 to one. The dark palette used to put white on its light blue,
+    /// green and amber fills at 1.8 to 2.8 - including the tick that says protection is on.
+    /// </remarks>
+    [Theory]
+    [InlineData("AppOnAccentTextBrush", "AppAccentBrush")]
+    [InlineData("AppOnAccentTextBrush", "AppAccentHoverBrush")]
+    [InlineData("AppOnAccentTextBrush", "AppAccentPressedBrush")]
+    [InlineData("AppOnAccentTextBrush", "AppSuccessBrush")]
+    [InlineData("AppOnAccentTextBrush", "AppWarningBrush")]
+    [InlineData("AppOnAccentTextBrush", "AppDangerBrush")]
+    [InlineData("AppTextPrimaryBrush", "AppCardBackgroundBrush")]
+    [InlineData("AppTextSecondaryBrush", "AppCardBackgroundBrush")]
+    [InlineData("AppTextSecondaryBrush", "AppSubtleBackgroundBrush")]
+    [InlineData("AppTextTertiaryBrush", "AppCardBackgroundBrush")]
+    [InlineData("AppTextTertiaryBrush", "AppSubtleBackgroundBrush")]
+    [InlineData("AppAccentBrush", "AppAccentSoftBrush")]
+    [InlineData("AppAccentBrush", "AppCardBackgroundBrush")]
+    [InlineData("AppSuccessBrush", "AppHeroBackgroundBrush")]
+    [InlineData("AppWarningBrush", "AppHeroBackgroundBrush")]
+    [InlineData("AppDangerBrush", "AppHeroBackgroundBrush")]
+    [InlineData("AppWarningBrush", "AppWarningSoftBrush")]
+    public void TextIsReadableOnEveryFillItSitsOn(string text, string fill)
+    {
+        foreach (var palette in new[] { LightXaml, DarkXaml })
+        {
+            var colours = XDocument.Load(palette).Descendants()
+                .Where(element => element.Name.LocalName == "SolidColorBrush")
+                .ToDictionary(
+                    element => element.Attribute(X + "Key")!.Value,
+                    element => element.Attribute("Color")!.Value);
+
+            var ratio = Contrast(colours[text], colours[fill]);
+            Assert.True(ratio >= 4.5, $"{Path.GetFileName(palette)}: {text} on {fill} is {ratio:0.00} to one.");
+        }
+
+        static double Contrast(string first, string second)
+        {
+            var (a, b) = (Luminance(first), Luminance(second));
+            return (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
+        }
+
+        static double Luminance(string colour)
+        {
+            var channels = Convert.FromHexString(colour.AsSpan(1))
+                .Select(value => value / 255d)
+                .Select(value => value <= 0.03928 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4))
+                .ToArray();
+            return (0.2126 * channels[0]) + (0.7152 * channels[1]) + (0.0722 * channels[2]);
+        }
+    }
+
+    /// <summary>
     /// The motion durations stay inside the bands this app was timed to.
     /// </summary>
     /// <remarks>

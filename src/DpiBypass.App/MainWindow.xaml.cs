@@ -92,7 +92,7 @@ public partial class MainWindow : Window
             if (!ValorantHudLatencySource.TryBringGameToForeground())
             {
                 MessageBox.Show(
-                    "VALORANT penceresi bulunamadı. Oyunu açıp Network RTT sayacını görünür yaptıktan sonra yeniden deneyin.",
+                    "VALORANT penceresi bulunamadı. Oyunu açıp Network RTT sayacını görünür yaptıktan sonra yeniden dene.",
                     "Network RTT alanı",
                     MessageBoxButton.OK,
                     MessageBoxImage.Information);

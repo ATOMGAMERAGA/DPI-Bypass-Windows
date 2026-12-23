@@ -93,7 +93,7 @@ public sealed class LatencyHeadlineTests
         Assert.False(headline.ShowsReduction);
 
         Assert.Equal(
-            "Belirgin bir düşüş doğrulanmadı; mevcut ayarlarınız korundu.",
+            "Belirgin bir düşüş doğrulanmadı; mevcut ayarların korundu.",
             headline.Explanation);
 
         // And the current ping is the re-measured one, labelled as current rather than as

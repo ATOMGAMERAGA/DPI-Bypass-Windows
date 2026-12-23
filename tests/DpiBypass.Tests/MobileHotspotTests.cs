@@ -460,7 +460,7 @@ public sealed class HotspotFindingsTests
         Assert.Contains(
             MobileHotspotDiagnostics.Findings(result),
             finding => finding.Contains("internet erişimi yok", StringComparison.Ordinal));
-        Assert.Contains("paylaşımı kapatıp açın", MobileHotspotDiagnostics.Remediation(result)!, StringComparison.Ordinal);
+        Assert.Contains("paylaşımı kapatıp aç", MobileHotspotDiagnostics.Remediation(result)!, StringComparison.Ordinal);
     }
 
     /// <summary>

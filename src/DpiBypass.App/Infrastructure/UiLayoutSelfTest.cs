@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using DpiBypass.App.ViewModels;
+using DpiBypass.Core.Connection;
 using DpiBypass.Core.Logging;
 using DpiBypass.Core.Onboarding;
 using TabControl = System.Windows.Controls.TabControl;
@@ -24,6 +25,7 @@ internal static class UiLayoutSelfTest
     {
         var tabs = (TabControl)window.FindName("NavigationTabs");
         var originalTab = tabs.SelectedIndex;
+        var originalThemeMode = window.ThemeMode;
         var originalWidth = window.Width;
         var originalHeight = window.Height;
         var deferred = tabs.Items.Cast<TabItem>()
@@ -39,6 +41,9 @@ internal static class UiLayoutSelfTest
             foreach (var theme in new[] { "Light", "Dark" })
             {
                 palette.Source = new Uri($"Theme/{theme}.xaml", UriKind.Relative);
+                // Windows' own controls follow the system theme, not this palette. Without
+                // this a light frame would show their dark-theme text.
+                window.ThemeMode = theme == "Light" ? ThemeMode.Light : ThemeMode.Dark;
                 // 760x560 is the window's own minimum, which is what a 1366x768 laptop
                 // at 125% text scaling has room for: 614 usable DIP of height. The old
                 // minimum of 620 did not fit on that machine at all.
@@ -73,7 +78,9 @@ internal static class UiLayoutSelfTest
                         foreach (var button in Descendants<Button>(window)
                             .Where(b => b.IsVisible && b.Name != "ConnectButton"))
                         {
-                            Require(button.ActualHeight is > 0 and <= 64,
+                            // A help row carries a sentence that wraps in the narrowest window.
+                            var limit = ActionButton.GetDescription(button).Length > 0 ? 84 : 64;
+                            Require(button.ActualHeight > 0 && button.ActualHeight <= limit,
                                 $"Unexpected button height: {button.Content} ({button.ActualHeight})");
                         }
                     }
@@ -106,7 +113,11 @@ internal static class UiLayoutSelfTest
             foreach (var theme in new[] { "Light", "Dark" })
             {
                 palette.Source = new Uri($"Theme/{theme}.xaml", UriKind.Relative);
+                // Windows' own controls follow the system theme, not this palette. Without
+                // this a light frame would show their dark-theme text.
+                window.ThemeMode = theme == "Light" ? ThemeMode.Light : ThemeMode.Dark;
                 SaveBadgeGallery(theme);
+                SavePages(window, tabs, theme);
             }
 
             AppLog.Info(
@@ -117,6 +128,7 @@ internal static class UiLayoutSelfTest
         finally
         {
             palettes.Remove(palette);
+            window.ThemeMode = originalThemeMode;
             window.Width = originalWidth;
             window.Height = originalHeight;
             tabs.SelectedIndex = originalTab;
@@ -473,6 +485,106 @@ internal static class UiLayoutSelfTest
         page.UpdateLayout();
 
         SaveVisual(page, page.DesiredSize, $"badges-{theme}");
+    }
+
+    /// <summary>
+    /// Every page from top to bottom, and the main screen in each state it can be in.
+    /// </summary>
+    /// <remarks>
+    /// The other frames are taken mid-entrance, half faded, and stop at the fold. These are
+    /// what a person sees once the window has settled, so a change to the design can be
+    /// judged on all of it - including the states that need a driver or a broken network.
+    /// </remarks>
+    private static void SavePages(MainWindow window, TabControl tabs, string theme)
+    {
+        var viewModel = (MainViewModel)window.DataContext;
+        var shell = (FrameworkElement)window.FindName("AppShell");
+        window.Width = 1080;
+        window.Height = 780;
+        Settle(shell);
+
+        for (var i = 0; i < tabs.Items.Count; i++)
+        {
+            tabs.SelectedIndex = i;
+            window.UpdateLayout();
+            foreach (var viewer in Descendants<ScrollViewer>(shell)) Settle(viewer);
+            window.UpdateLayout();
+            SaveVisual(window, new Size(window.ActualWidth, window.ActualHeight), $"page{i}-{theme}");
+
+            if (((TabItem)tabs.Items[i]).Content is ScrollViewer { Content: FrameworkElement content })
+            {
+                SaveWhole(content, $"page{i}-{theme}-whole");
+            }
+        }
+
+        VerifyShortcuts(window, tabs);
+
+        tabs.SelectedIndex = 0;
+        var help = (FrameworkElement)window.FindName("HelpCard");
+        double? helpTop = null;
+        foreach (var phase in Enum.GetValues<ConnectionPhase>())
+        {
+            viewModel.PreviewConnection(phase);
+            window.UpdateLayout();
+
+            // The user is looking at this card when they press the button. Whatever stage
+            // follows, the page under it stays where it is.
+            var top = help.TranslatePoint(new Point(), window).Y;
+            helpTop ??= top;
+            Require(Math.Abs(top - helpTop.Value) < 1, $"The status page jumped when the connection became {phase}.");
+
+            foreach (var ring in Descendants<System.Windows.Shapes.Ellipse>(shell))
+            {
+                // The completed ring fades in; show where it ends up.
+                if (ring.Name == "ConnectionRingComplete" && phase == ConnectionPhase.Connected) Settle(ring);
+            }
+
+            SaveVisual(window, new Size(window.ActualWidth, window.ActualHeight), $"state-{phase}-{theme}");
+        }
+
+        viewModel.PreviewConnection(ConnectionPhase.Ready);
+        window.UpdateLayout();
+    }
+
+    /// <summary>Every shortcut on the main screen opens the page it names.</summary>
+    private static void VerifyShortcuts(MainWindow window, TabControl tabs)
+    {
+        tabs.SelectedIndex = 0;
+        window.UpdateLayout();
+        var shortcuts = Descendants<Button>(window).Where(b => b is { IsVisible: true, Tag: string }).ToArray();
+        Require(shortcuts.Length == 4, $"Expected four shortcuts on the main screen, found {shortcuts.Length}.");
+
+        foreach (var shortcut in shortcuts)
+        {
+            tabs.SelectedIndex = 0;
+            shortcut.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            var page = ((string)shortcut.Tag).Split(':')[0];
+            Require(tabs.SelectedIndex.ToString(System.Globalization.CultureInfo.InvariantCulture) == page,
+                $"A shortcut to page {page} opened page {tabs.SelectedIndex}.");
+        }
+    }
+
+    /// <summary>Puts an element at the end of its entrance.</summary>
+    private static void Settle(UIElement element)
+    {
+        element.BeginAnimation(UIElement.OpacityProperty, null);
+        element.SetCurrentValue(UIElement.OpacityProperty, 1d);
+    }
+
+    private static void SaveWhole(FrameworkElement content, string name)
+    {
+        var size = new Size(content.ActualWidth + 40, content.ActualHeight + 40);
+        var drawing = new DrawingVisual();
+        using (var context = drawing.RenderOpen())
+        {
+            context.DrawRectangle((Brush)Application.Current.Resources["AppWindowBackgroundBrush"], null, new Rect(size));
+            context.DrawRectangle(
+                new VisualBrush(content) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top },
+                null,
+                new Rect(20, 20, content.ActualWidth, content.ActualHeight));
+        }
+
+        SaveVisual(drawing, size, name);
     }
 
     private static void SaveFrame(MainWindow window, string scenario)

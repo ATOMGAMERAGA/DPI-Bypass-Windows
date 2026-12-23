@@ -190,10 +190,10 @@ public sealed record LatencyHeadline
         LatencyHeadlineState state,
         double? reduction) => state switch
     {
-        LatencyHeadlineState.Off => "Ping optimizasyonu kapalı. Açtığınızda hedefi kendisi seçer ve "
+        LatencyHeadlineState.Off => "Ping optimizasyonu kapalı. Açtığında hedefi kendisi seçer ve "
             + "yalnız ölçerek doğruladığı iyileştirmeleri uygular.",
-        LatencyHeadlineState.Measuring => "Bağlantınız ölçülüyor. Bu sırada uygulamayı kullanmaya "
-            + "devam edebilirsiniz.",
+        LatencyHeadlineState.Measuring => "Bağlantın ölçülüyor. Bu sırada uygulamayı kullanmaya "
+            + "devam edebilirsin.",
         LatencyHeadlineState.Applying => "Aday ayarlar sırayla deneniyor; yalnız ölçülerek doğrulananlar kalıyor.",
 
         LatencyHeadlineState.Active when reduction is not null =>
@@ -204,9 +204,9 @@ public sealed record LatencyHeadline
 
         // The sentence the reported card should have shown.
         LatencyHeadlineState.Unchanged => status.Remeasure == LatencyRemeasureState.Failed
-            ? "Belirgin bir düşüş doğrulanmadı; mevcut ayarlarınız korundu. Bağlantı şu anda "
+            ? "Belirgin bir düşüş doğrulanmadı; mevcut ayarların korundu. Bağlantı şu anda "
                 + "yeniden ölçülemedi."
-            : "Belirgin bir düşüş doğrulanmadı; mevcut ayarlarınız korundu.",
+            : "Belirgin bir düşüş doğrulanmadı; mevcut ayarların korundu.",
 
         _ => status.Suggestion.Length > 0
             ? status.Suggestion

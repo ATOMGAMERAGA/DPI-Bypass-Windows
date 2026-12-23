@@ -93,7 +93,7 @@ public static class LatencyEndpointSelector
             Survey = bestSurvey,
             Notice = responded || first.Kind == LatencyTargetKind.Reference
                 ? null
-                : $"Seçtiğiniz hedef ({endpoint.Label}) ölçüme yanıt vermedi. "
+                : $"Seçtiğin hedef ({endpoint.Label}) ölçüme yanıt vermedi. "
                     + "Yerine başka bir sunucu ölçülmedi; gösterilecek bir sonuç yok.",
         };
     }

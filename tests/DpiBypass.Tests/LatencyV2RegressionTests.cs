@@ -588,7 +588,7 @@ public sealed class LatencyCardMarkupTests
         var markup = File.ReadAllText(RepoFiles.MainWindowXaml);
 
         Assert.Contains("oyun değil", markup, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("oyununuz sınırlanmaz", markup, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("oyunun sınırlanmaz", markup, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

@@ -50,7 +50,7 @@ public sealed class LatencyRegionSelectorWindow : Window
             Margin = new Thickness(24),
             Child = new TextBlock
             {
-                Text = "VALORANT'taki yalnız sayısal Network RTT değerini sürükleyerek seçin. Esc: iptal",
+                Text = "VALORANT'taki yalnız sayısal Network RTT değerini sürükleyerek seç. Esc: iptal",
                 Foreground = Brushes.White,
                 FontSize = 16,
             },

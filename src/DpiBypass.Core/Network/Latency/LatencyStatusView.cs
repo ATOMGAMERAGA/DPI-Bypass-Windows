@@ -454,28 +454,28 @@ public sealed record LatencyStatusView
         LatencyNextAction action,
         LatencyOptimizationResult result) => (situation, action) switch
     {
-        (LatencySituation.Off, _) => "Bağlantınızı ölçmek için önce bu özelliği açın.",
-        (LatencySituation.NotMeasuredYet, _) => "Başlamak için \"Bağlantımı analiz et\" düğmesine basın.",
-        (LatencySituation.Working, _) => "Ölçüm sürüyor; dilediğiniz an durdurabilirsiniz.",
+        (LatencySituation.Off, _) => "Bağlantını ölçmek için önce bu özelliği aç.",
+        (LatencySituation.NotMeasuredYet, _) => "Başlamak için \"Bağlantımı analiz et\" düğmesine bas.",
+        (LatencySituation.Working, _) => "Ölçüm sürüyor; dilediğin an durdurabilirsin.",
 
         (LatencySituation.VerifiedGain, _) =>
-            "Ayarlar uygulandı. Bir sorun görürseniz \"Ayarları geri al\" ile eski haline dönebilirsiniz.",
+            "Ayarlar uygulandı. Bir sorun görürseniz \"Ayarları geri al\" ile eski haline dönebilirsin.",
 
         (LatencySituation.LoadedGainOnly, _) => result.TrafficGuard?.ThrottleBitsPerSecond is { } cap
             ? $"Kazanç, gönderim hızı {cap / 1_000_000d:F1} Mbit/s ile sınırlandığı sürece geçerlidir."
             : "Kazanç yalnız gönderim sırasında geçerlidir.",
 
         (LatencySituation.NoDifference, LatencyNextAction.LoadTest) =>
-            "Boştaki ping değişmedi. Asıl fark genelde bir şey gönderirken oluşur; yük altında test edin.",
+            "Boştaki ping değişmedi. Asıl fark genelde bir şey gönderirken oluşur; yük altında test et.",
         (LatencySituation.NoDifference, _) =>
-            "Bu testte belirgin bir iyileşme çıkmadı. Koşullar değiştiğinde yeniden ölçebilirsiniz.",
+            "Bu testte belirgin bir iyileşme çıkmadı. Koşullar değiştiğinde yeniden ölçebilirsin.",
 
         (LatencySituation.Incomplete, _) =>
-            "Ölçüm tamamlanmadı. Testi başlatıp istenen aktarımı yaptığınızda sonuç çıkacaktır.",
+            "Ölçüm tamamlanmadı. Testi başlatıp istenen aktarımı yaptığında sonuç çıkacaktır.",
 
         (LatencySituation.NotAvailableNow, LatencyNextAction.AllowRestart) =>
             "Bazı ayarlar yalnız ağ kartı yeniden başlatılınca etkinleşir. İzin verirseniz ölçülebilirler; "
-                + "bağlantınız birkaç saniye kesilir.",
+                + "bağlantın birkaç saniye kesilir.",
         (LatencySituation.NotAvailableNow, LatencyNextAction.LoadTest) =>
             "Bu bilgisayarda değiştirilebilecek bir ağ kartı ayarı yok, ama yük altındaki gecikme ölçülebilir.",
         (LatencySituation.NotAvailableNow, _) =>
@@ -484,7 +484,7 @@ public sealed record LatencyStatusView
         (LatencySituation.RolledBack, _) =>
             "Ayar sonucu kötüleştirdiği için eski değerine döndürüldü; makinede kalıcı bir değişiklik yok.",
         (LatencySituation.RestoreFailed, _) =>
-            "Bazı ayarlar eski haline döndürülemedi. \"Ayarları geri al\" ile hedefli kurtarmayı çalıştırın.",
+            "Bazı ayarlar eski haline döndürülemedi. \"Ayarları geri al\" ile hedefli kurtarmayı çalıştır.",
         (LatencySituation.Offline, _) => "Ölçüm için çalışan bir internet bağlantısı gerekiyor.",
         (LatencySituation.Cancelled, _) => "Ölçüm durduruldu; makine ölçümden önceki durumunda.",
         _ => string.Empty,
@@ -552,7 +552,7 @@ public sealed record LatencyStatusView
             LatencyModeState.Offline => "Bağlantı yok · ölçüm yapılamıyor",
             LatencyModeState.AwaitingRestore => "Geri yükleme bekliyor",
             LatencyModeState.Cancelled => "İptal edildi · özgün ayarlar geri alındı",
-            _ => "Başarısız · ayrıntı için rapora bakın",
+            _ => "Başarısız · ayrıntı için rapora bak",
         };
     }
 

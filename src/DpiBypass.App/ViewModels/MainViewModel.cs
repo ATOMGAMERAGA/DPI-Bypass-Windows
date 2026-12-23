@@ -178,7 +178,7 @@ public sealed partial class MainViewModel : ObservableObject
     private bool _presentationActive = true;
 
     private string _statusHeadline = "Koruma kapalı";
-    private string _statusDetail = "Başlatmak için düğmeye dokunun.";
+    private string _statusDetail = "Başlatmak için düğmeye dokun.";
     private string _statusSeverity = "off";
     private bool _isRunning;
     private bool _isBusy;
@@ -290,7 +290,7 @@ public sealed partial class MainViewModel : ObservableObject
             new DnsOption(
                 DnsMode.SystemDefault,
                 "Sistem ayarına dokunma",
-                "DNS ayarları değiştirilmez. Operatörünüz alan adı yanıtlarını değiştiriyorsa engel aşılamayabilir."),
+                "DNS ayarları değiştirilmez. Operatörün alan adı yanıtlarını değiştiriyorsa engel aşılamayabilir."),
         ];
 
         ScopeOptions =
@@ -349,7 +349,7 @@ public sealed partial class MainViewModel : ObservableObject
             new LatencyTargetOption(
                 LatencyTargetKind.Reference,
                 "Genel internet referansı",
-                "1.1.1.1 · 8.8.8.8 · 9.9.9.9. Genel bağlantı sağlığını gösterir; oyun sunucunuz değildir."),
+                "1.1.1.1 · 8.8.8.8 · 9.9.9.9. Genel bağlantı sağlığını gösterir; oyun sunucun değildir."),
             new LatencyTargetOption(
                 LatencyTargetKind.Application,
                 "Çalışan oyun / uygulama",
@@ -1431,7 +1431,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     public string ValorantRttRegionSummary => _service.Settings.Latency.ValorantRttRegion is { IsValid: true } region
         ? $"Network RTT alanı: {region}"
-        : "Önce VALORANT'ta Network RTT (Text Only) seçeneğini açın ve görüntü modunu Pencereli Tam Ekran yapın.";
+        : "Önce VALORANT'ta Network RTT (Text Only) seçeneğini aç ve görüntü modunu Pencereli Tam Ekran yap.";
 
     public string LatencyCustomTarget
     {
@@ -1546,7 +1546,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             if (string.IsNullOrWhiteSpace(_latencyCustomTarget))
             {
-                InvalidTarget("Ölçülecek bir ana bilgisayar veya IP girin.");
+                InvalidTarget("Ölçülecek bir ana bilgisayar veya IP gir.");
                 return;
             }
 
@@ -1567,7 +1567,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (_selectedLatencyTarget.Kind == LatencyTargetKind.Application
             && string.IsNullOrWhiteSpace(_selectedLatencyProcess))
         {
-            InvalidTarget("Ölçülecek çalışan bir uygulama seçin.");
+            InvalidTarget("Ölçülecek çalışan bir uygulama seç.");
             return;
         }
 
@@ -1760,7 +1760,7 @@ public sealed partial class MainViewModel : ObservableObject
                 $"{idle.MedianRttMs:F0} ms",
                 true,
                 IdleChange(status))
-            : LatencyCard.NotMeasured("Boştaki ping", "Analiz çalıştırın"));
+            : LatencyCard.NotMeasured("Boştaki ping", "Analiz çalıştır"));
 
         LatencyCards.Add(status.UploadLoaded is { } loaded
             ? new LatencyCard(
@@ -1772,7 +1772,7 @@ public sealed partial class MainViewModel : ObservableObject
 
         LatencyCards.Add(status.Idle is { } jitter
             ? new LatencyCard("Ping dalgalanması", $"{jitter.JitterMs:F0} ms", true)
-            : LatencyCard.NotMeasured("Ping dalgalanması", "Analiz çalıştırın"));
+            : LatencyCard.NotMeasured("Ping dalgalanması", "Analiz çalıştır"));
 
         // Loss is null, not zero, whenever the instrument does not count packets - a
         // passive read of the TCP stack's own estimate, for one.
@@ -2787,7 +2787,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (!_isRunning)
         {
-            ProbeSummary = "Test için önce korumayı başlatın. Bu düğme DPI motorunun gerçek sonucunu sınar.";
+            ProbeSummary = "Test için önce korumayı başlat. Bu düğme DPI motorunun gerçek sonucunu sınar.";
             return;
         }
 
@@ -2808,7 +2808,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (!_isRunning)
         {
-            ProbeSummary = "Test için önce korumayı başlatın.";
+            ProbeSummary = "Test için önce korumayı başlat.";
             return;
         }
 
@@ -2848,7 +2848,7 @@ public sealed partial class MainViewModel : ObservableObject
             TuningStatus = _service.Internet != InternetState.Online
                 ? $"{InternetCheck.NoNetworkTitle}. {InternetCheck.Describe(_service.Internet)}"
                 : result?.Winner is null
-                ? "Çalışan bir yöntem bulunamadı. Farklı bir DNS modu veya kapsam deneyin."
+                ? "Çalışan bir yöntem bulunamadı. Farklı bir DNS modu veya kapsam dene."
                 : result.Rationale;
         }
         catch (OperationCanceledException)

@@ -139,7 +139,7 @@ public sealed class HostsFileBlocklist
         catch (UnauthorizedAccessException)
         {
             return HostsBlocklistResult.Failed(
-                "Hosts dosyasına yazılamadı: uygulamayı yönetici olarak çalıştırın.");
+                "Hosts dosyasına yazılamadı: uygulamayı yönetici olarak çalıştır.");
         }
         catch (IOException ex)
         {
@@ -148,7 +148,7 @@ public sealed class HostsFileBlocklist
         catch (System.Security.SecurityException)
         {
             return HostsBlocklistResult.Failed(
-                "Hosts dosyasına erişim reddedildi: uygulamayı yönetici olarak çalıştırın.");
+                "Hosts dosyasına erişim reddedildi: uygulamayı yönetici olarak çalıştır.");
         }
     }
 

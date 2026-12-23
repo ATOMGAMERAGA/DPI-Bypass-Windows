@@ -856,12 +856,12 @@ varyantına geçer. Logo 16 pikselden 1024 piksele kadar her boyutta ayrı ayrı
 gömülüdür ve arayüzde yüksek çözünürlüklü kaynaktan çizilir; böylece tepside,
 görev çubuğunda, kurulum sihirbazında ve %350 ölçeklemede bulanıklaşmaz.
 
-Ana ekranın merkezinde tek bir **bağlantı denetimi** vardır: ortada bağlan/kes
-düğmesi, çevresinde durumu taşıyan bir halka, altında ne olduğunu yazan tek bir
-cümle. Gösterilen her aşama — *Koruma açılıyor → Çalışan yöntem aranıyor →
+Ana ekranın başında tek bir **bağlantı denetimi** vardır: solda bağlan/kes
+düğmesi ve çevresinde durumun rengini taşıyan halka, sağda ne olduğunu ve ne
+yapılacağını yazan başlık ile cümle. Gösterilen her aşama — *Koruma açılıyor → Çalışan yöntem aranıyor →
 Siteler deneniyor → Koruma açık* — motorun gerçekten bildirdiği bir aşamadır;
 sahte yüzde yoktur ve animasyon için hiçbir şey bekletilmez. Hemen altında
-"Bir sorun mu var?" kartı en sık dört durumu çözümüyle birlikte sıralar. Kapalı
+"Bir sorun mu var?" kartı en sık dört durumu sıralar; satırın her yeri çözümü açar. Kapalı
 duran **Ayrıntılar** bölümündeki dört kutucuk ise kararı kolaylaştıran bilgileri taşır: **kullanılan yöntem**, **gecikme**
 (hangi hedefe ve hangi yöntemle ölçüldüğü yazılı), **bağlantı kararlılığı**
 (dalgalanma ve ölçülebiliyorsa paket kaybı) ve **güncel trafik** — bu son

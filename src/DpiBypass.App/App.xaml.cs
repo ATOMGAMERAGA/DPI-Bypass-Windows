@@ -638,7 +638,7 @@ public partial class App : Application
         _tray?.Notify(
             AppPaths.ProductName,
             "Koruma çalışmaya devam ediyor. Pencereyi geri getirmek için saatin yanındaki "
-                + "ok (^) altında bulunan simgeye tıklayın ya da kısayolu yeniden çalıştırın.");
+                + "ok (^) altında bulunan simgeye tıkla ya da kısayolu yeniden çalıştır.");
     }
 
     /// <summary>
@@ -1145,7 +1145,7 @@ public partial class App : Application
             MessageBox.Show(
                 $"{AppPaths.ProductName} bu bilgisayarda başka bir kullanıcı oturumunda çalışıyor.\n\n"
                     + "Koruma tüm bilgisayar için tek bir kopyadan yürütülür. Uygulamayı burada "
-                    + "kullanmak için diğer oturumdan kapatın ya da o oturumu kapatın.",
+                    + "kullanmak için diğer oturumdan kapat ya da o oturumu kapat.",
                 AppPaths.ProductName,
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
@@ -1206,7 +1206,7 @@ public partial class App : Application
         MessageBox.Show(
             $"{AppPaths.ProductName} uygulamasının yanıt vermeyen bir kopyası kapatılamadı.\n\n"
                 + "İkinci bir ağ motoru başlatılmadı. Görev Yöneticisi'nden DPI Bypass işlemini "
-                + "sonlandırıp uygulamayı yeniden açın.",
+                + "sonlandırıp uygulamayı yeniden aç.",
             AppPaths.ProductName,
             MessageBoxButton.OK,
             MessageBoxImage.Warning);

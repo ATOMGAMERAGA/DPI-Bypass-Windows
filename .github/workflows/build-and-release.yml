@@ -311,7 +311,7 @@ jobs:
           - Güncel tarayıcıların iki pakete bölünen bağlantı istekleri artık bütün olarak işlenir; site adı ikinci pakette kaldığında da korunur.
           - Yönetici izni yalnızca bir kez istenir; bilgisayar her açıldığında yeniden sorulmaz.
           - İnternet yokken "İnternet bağlantısı bulunamadı" yazar; bağlantı gelince koruma kendiliğinden sürer.
-          - Daha sade arayüz: tek düğme, anlaşılır yazılar, sık karşılaşılan sorunlar için hazır çözümler.
+          - Yenilenen arayüz: durum rengiyle okunan ana kart, tek tıklamayla açılan yardım satırları, düzenli ayar listeleri ve iki temada da daha okunaklı renkler.
           - Vodafone Sınırsız Modu'nun paket yolu ve DNS kurtarma bekçisi Rust ile yazıldı; daha az bellek ve işlemci kullanır.
           - 14 atlatma yöntemi; ağa göre en hızlısı gerçek bağlantı testleriyle ölçülerek seçilir.
           - Ağ değiştiğinde çalışan yöntem arka planda yeniden bulunur, düzenli denetimle doğrulanır.

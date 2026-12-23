@@ -40,6 +40,9 @@
          badge height; at these type sizes that is about 9 DIP, so 8 let the first letter
          sit on the curve. -->
     <Thickness x:Key="Pad.Badge">10,2</Thickness>
+    <Thickness x:Key="Pad.Row">10,8</Thickness>
+    <Thickness x:Key="Pad.SettingRow">0,12</Thickness>
+    <Thickness x:Key="Border.RowDivider">0,1,0,0</Thickness>
     <Thickness x:Key="Pad.Page">18,14,20,14</Thickness>
     <Thickness x:Key="Pad.TopBar">20,12</Thickness>
 
@@ -103,6 +106,7 @@
     <sys:Double x:Key="IconSize.Body">20</sys:Double>
     <sys:Double x:Key="IconSize.Large">24</sys:Double>
     <sys:Double x:Key="IconSize.Hero">32</sys:Double>
+    <sys:Double x:Key="IconSize.Connect">44</sys:Double>
 
     <!-- ======== Typography ========
          The ramp this app actually uses. It is denser than the Windows 11 ramp on
@@ -120,7 +124,8 @@
     <sys:Double x:Key="Type.Body">13</sys:Double>
     <sys:Double x:Key="Type.BodyLarge">15</sys:Double>
     <sys:Double x:Key="Type.Subtitle">19</sys:Double>
-    <sys:Double x:Key="Type.Title">21</sys:Double>
+    <sys:Double x:Key="Type.Title">23</sys:Double>
+    <sys:Double x:Key="Type.Headline">26</sys:Double>
     <sys:Double x:Key="Type.Display">30</sys:Double>
     <sys:Double x:Key="Type.DisplayLarge">40</sys:Double>
 

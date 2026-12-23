@@ -137,7 +137,7 @@ public sealed partial class MainViewModel
             var status = _service.LatencyStatus;
             if (status?.Idle is null)
             {
-                return "Ping düşürme sayfasından ölçebilirsiniz.";
+                return "Ping düşürme sayfasından ölçebilirsin.";
             }
 
             var target = string.IsNullOrWhiteSpace(status.Target) ? "hedef" : status.Target;

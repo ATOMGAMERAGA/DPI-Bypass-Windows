@@ -50,11 +50,11 @@ public sealed class SocialAccessWindow : Window
         Note(body, "Otomatik modda yalnızca yeterli hedef kanıtı karar üretir. Bu cihazda bağlantı testi otomatik; uygulamadaki hesap ekranını kendin kontrol etmen gerekebilir. HTTP yanıtı içerik/hesap başarısı değildir.");
         body.Children.Add(_enabled); Field(body, "Test modu", _mode); Field(body, "Platform", _platform); Field(body, "Sorun", _problem);
         Field(body, "Kullanım hedefi", _goal); Field(body, "Seçilen işlem", _operation); Field(body, "Özgün kullanım yüzeyi", _surface);
-        Field(body, "Seçtiğiniz içerik URL'si (yalnızca resmî HTTPS video/gönderi)", _url);
+        Field(body, "Seçtiğin içerik URL'si (yalnızca resmî HTTPS video/gönderi)", _url);
         Field(body, "Başlangıç: sorun şu anda aynı içerikte/hesapta var mı?", _baseline);
         body.Children.Add(_allowWeb); body.Children.Add(_network); body.Children.Add(_data);
         foreach (var check in new[] { _enabled, _allowWeb, _network, _data }) check.Margin = new Thickness(0, 8, 0, 4);
-        Note(body, "Otomatik web gözlemi için browser-companion klasöründeki yerel companion ayrıca kurulmalı ve seçilen hedef sekmeye bağlanmalı. Bu sürümün içerik detector'ı YouTube /watch sayfasıyla sınırlıdır. Instagram/native hesap ekranları manuel incelenir. Hesabınıza yalnızca resmî sitede kendiniz giriş yapın.");
+        Note(body, "Otomatik web gözlemi için browser-companion klasöründeki yerel companion ayrıca kurulmalı ve seçilen hedef sekmeye bağlanmalı. Bu sürümün içerik detector'ı YouTube /watch sayfasıyla sınırlıdır. Instagram/native hesap ekranları manuel incelenir. Hesabınıza yalnızca resmî sitede kendiniz giriş yap.");
         _start = Action(body, "Başlat", StartAsync);
         Action(body, "Manuel devam et", () => _runtime.Coordinator.ContinueManuallyAsync());
         Action(body, "Yaptım, otomatik teste devam et", () => _runtime.Coordinator.ResumeObservationAsync());
@@ -93,9 +93,9 @@ public sealed class SocialAccessWindow : Window
     }
     private async Task StartAsync()
     {
-        if (_enabled.IsChecked != true) { _status.Text = "Önce Alpha özelliğini etkinleştirin."; return; }
+        if (_enabled.IsChecked != true) { _status.Text = "Önce Alpha özelliğini etkinleştir."; return; }
         var platform = _platform.SelectedIndex == 0 ? "youtube" : "instagram";
-        if (!SocialTarget.TryCreate(platform, _url.Text.Trim(), out var target)) { _status.Text = "Desteklenen resmî HTTPS içerik URL'sini seçin."; return; }
+        if (!SocialTarget.TryCreate(platform, _url.Text.Trim(), out var target)) { _status.Text = "Desteklenen resmî HTTPS içerik URL'sini seç."; return; }
         var original = _surface.SelectedIndex == 0 ? "OFFICIAL_NATIVE_APP" : "OFFICIAL_WEB";
         var surfaces = _allowWeb.IsChecked == true ? new[] { original, "OFFICIAL_WEB" }.Distinct().ToArray() : [original];
         var problem = _problem.SelectedIndex switch { 0 => ProblemClass.NETWORK_UNREACHABLE, 1 => ProblemClass.AGE_OR_ID_VERIFICATION_REQUIRED,
@@ -132,7 +132,7 @@ public sealed class SocialAccessWindow : Window
         return Task.CompletedTask;
     }
     private async Task RunAsync(Func<Task> action)
-    { try { await action(); } catch (Exception) { _status.Text = "İşlem tamamlanamadı. Etkin kaynak varsa önce Durdur / geri al işlemini kullanın."; } finally { Refresh(); } }
+    { try { await action(); } catch (Exception) { _status.Text = "İşlem tamamlanamadı. Etkin kaynak varsa önce Durdur / geri al işlemini kullan."; } finally { Refresh(); } }
     private Button Action(Panel parent, string label, Func<Task> action)
     { var b = new Button { Content = label, Margin = new Thickness(0, 4, 8, 4), Padding = new Thickness(12, 7, 12, 7) }; b.Click += async (_, _) => await RunAsync(action); parent.Children.Add(b); return b; }
     private static void Field(Panel parent, string label, Control field)

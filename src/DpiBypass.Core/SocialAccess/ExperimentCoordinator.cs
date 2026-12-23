@@ -69,7 +69,7 @@ public sealed class ExperimentCoordinator
             Budget.Restore(entry); _undo = entry.Undo;
             _active = _handlers.FirstOrDefault(h => h.Definition.Id == _undo.HandlerId);
             if (_active is null || _undo.SchemaVersion != 2) { Recovery(); return; }
-            if (await RollbackAsync().ConfigureAwait(false)) Set(ExperimentPhase.PAUSED, "Önceki deneme geri alındı. Yeniden başlatmak için hedefi seçin.", pause: "CONTEXT_CHANGED");
+            if (await RollbackAsync().ConfigureAwait(false)) Set(ExperimentPhase.PAUSED, "Önceki deneme geri alındı. Yeniden başlatmak için hedefi seç.", pause: "CONTEXT_CHANGED");
         }
         catch (Exception) { Recovery(); }
         finally { _serial.Release(); }
@@ -82,7 +82,7 @@ public sealed class ExperimentCoordinator
         {
             if (_clock.GetTimestamp() < _cooldownUntil) throw new InvalidOperationException("Hedefin bekleme süresi henüz dolmadı.");
             if (HasResources || _journal.Exists || State.Phase is not (ExperimentPhase.IDLE or ExperimentPhase.DISABLED or ExperimentPhase.FINISHED or ExperimentPhase.PAUSED))
-                throw new InvalidOperationException("Önce etkin denemeyi durdurun veya kurtarın.");
+                throw new InvalidOperationException("Önce etkin denemeyi durdur veya kurtar.");
             if (!Enum.IsDefined(mode) || goal.PlatformId != target.PlatformId || goal.AllowedSurfaces.Length == 0
                 || goal.RequiredCapabilities.Length == 0 || goal.IdentityContext is not ("SAME_ACCOUNT" or "ANONYMOUS"))
                 throw new ArgumentException("Geçersiz hedef kapsamı.");
@@ -144,7 +144,7 @@ public sealed class ExperimentCoordinator
             if (!MatchesFeedback(e) || !_seenEvents.Add(e.EventId) || _active is null) return;
             if (State.Phase is not (ExperimentPhase.WAITING_FOR_USER or ExperimentPhase.PAUSED)) return;
             _inactivity?.Dispose(); _inactivity = null;
-            if (e.Outcome == UserOutcome.PARTIAL) { Set(ExperimentPhase.WAITING_FOR_USER, "Kısmen çalışıyor. Böyle kullanabilir veya sonraki yönteme geçebilirsiniz."); return; }
+            if (e.Outcome == UserOutcome.PARTIAL) { Set(ExperimentPhase.WAITING_FOR_USER, "Kısmen çalışıyor. Böyle kullanabilir veya sonraki yönteme geçebilirsin."); return; }
             _results.Add(Result(e.Outcome, AutoVerdict.NOT_RUN, "UNKNOWN", "USER_REPORTED", "USER"));
             if (e.Outcome == UserOutcome.RESOLVED)
             {
@@ -349,7 +349,7 @@ public sealed class ExperimentCoordinator
         { SaveUndo("KEPT"); Finish(FinishReason.RESOLVED_AUTO_OBSERVED, "Seçilen işlem otomatik testte çalıştı. Sonuç yalnızca seçilen içerik ve yüzey içindir.", ResourceDisposition.KEPT_ACTIVE); return true; }
         if (decision.Verdict == AutoVerdict.NEEDS_INTERACTION)
         {
-            Set(ExperimentPhase.PAUSED, "Seçilen içerikte oynat düğmesine dokunun; ardından otomatik teste devam edin veya manuel sonucu bildirin.",
+            Set(ExperimentPhase.PAUSED, "Seçilen içerikte oynat düğmesine dokun; ardından otomatik teste devam et veya manuel sonucu bildir.",
                 ResourceDisposition.TRIAL_ACTIVE, c.Candidate.Id, pause: "USER_ACTION_REQUIRED");
             _inactivity?.Dispose();
             _inactivity = _clock.CreateTimer(_ => _ = StopAsync("USER_INACTIVE"), null, TimeSpan.FromMinutes(15), Timeout.InfiniteTimeSpan);
@@ -380,7 +380,7 @@ public sealed class ExperimentCoordinator
     }
     private void WaitForUser()
     {
-        Set(ExperimentPhase.WAITING_FOR_USER, "Aynı hesap ve seçilen içerikte kontrol edin: sorun hâlâ var mı?", ResourceDisposition.TRIAL_ACTIVE, _active!.Definition.Id);
+        Set(ExperimentPhase.WAITING_FOR_USER, "Aynı hesap ve seçilen içerikte kontrol et: sorun hâlâ var mı?", ResourceDisposition.TRIAL_ACTIVE, _active!.Definition.Id);
         _inactivity?.Dispose();
         _inactivity = _clock.CreateTimer(_ => _ = StopAsync("USER_INACTIVE"), null, TimeSpan.FromMinutes(15), Timeout.InfiniteTimeSpan);
     }
@@ -414,7 +414,7 @@ public sealed class ExperimentCoordinator
         _undo = _undo with { Stage = stage };
         _journal.Write(new(_undo, Budget.Attempts, Budget.Requests, Budget.Bytes, Budget.ActiveSeconds, Budget.PageLoads));
     }
-    private void Recovery() => Set(ExperimentPhase.RECOVERY_REQUIRED, "Geri alma doğrulanamadı. Yeni deneme engellendi; Durdur / geri al ile yeniden deneyin.", ResourceDisposition.RECOVERY_REQUIRED);
+    private void Recovery() => Set(ExperimentPhase.RECOVERY_REQUIRED, "Geri alma doğrulanamadı. Yeni deneme engellendi; Durdur / geri al ile yeniden dene.", ResourceDisposition.RECOVERY_REQUIRED);
     private void Finish(FinishReason reason, string message, ResourceDisposition disposition = ResourceDisposition.NONE)
     { _inactivity?.Dispose(); _inactivity = null; Set(ExperimentPhase.FINISHED, message, disposition, _active?.Definition.Id, finish: reason); }
     private void Set(ExperimentPhase phase, string message, ResourceDisposition disposition = ResourceDisposition.NONE,

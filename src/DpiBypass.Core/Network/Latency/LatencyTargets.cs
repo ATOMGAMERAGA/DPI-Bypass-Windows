@@ -192,7 +192,7 @@ public sealed record LatencyTargetSpec
         if (value.Length == 0 || value.Length > 253 || value.Any(character =>
                 !char.IsAsciiLetterOrDigit(character) && character is not ('.' or '-' or '_' or ':')))
         {
-            error = "Geçerli bir ana bilgisayar adı veya IP adresi girin.";
+            error = "Geçerli bir ana bilgisayar adı veya IP adresi gir.";
             return false;
         }
 
@@ -713,7 +713,7 @@ public sealed class LatencyTargetResolver : ILatencyTargetResolver
         else if (flows.Count == 0 && _flows is not null)
         {
             notices.Add("Akış gözlemi açıldıktan sonra yeni bağlantı görülmedi. UDP oyunun sunucusunu "
-                + "bulabilmek için oyuna yeniden bağlanın.");
+                + "bulabilmek için oyuna yeniden bağlan.");
         }
 
         return new LatencyTargetResolution
@@ -744,7 +744,7 @@ public sealed class LatencyTargetResolver : ILatencyTargetResolver
     private static string DescribeNothingFound(string processName, ProcessEndpointSet endpoints)
         => endpoints.HasUdpSockets
             ? $"'{processName}' yalnız UDP soketi kullanıyor ve akış gözlemi başladıktan sonra yeni bir "
-                + "bağlantı kurmadı. Oyuna yeniden bağlanın ya da sunucu adresini 'Özel hedef' alanına yazın."
+                + "bağlantı kurmadı. Oyuna yeniden bağlan ya da sunucu adresini 'Özel hedef' alanına yaz."
             : $"'{processName}' için etkin bir uzak bağlantı bulunamadı.";
 
     private static IReadOnlySet<uint> ProcessIdsFor(string processName)

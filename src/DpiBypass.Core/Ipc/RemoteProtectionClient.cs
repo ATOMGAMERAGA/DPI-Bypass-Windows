@@ -27,7 +27,7 @@ public sealed partial class RemoteProtectionClient
     private volatile bool _connectionLost;
     /// <summary>Consecutive status polls that may fail before the helper is declared gone.</summary>
     private const int SnapshotFailureLimit = 3;
-    private const string EngineUnavailable = "Ayrıcalıklı motor bağlantısı kesildi; yeniden başlatın.";
+    private const string EngineUnavailable = "Ayrıcalıklı motor bağlantısı kesildi; yeniden başlat.";
     private readonly bool _isolatedUiTest;
     private volatile bool _live = true;
     private CancellationTokenSource? _watch;
@@ -249,7 +249,7 @@ public sealed partial class RemoteProtectionClient
                         }
                         _snapshot = _snapshot with
                         {
-                            StatusDetail = _connectionLost ? EngineUnavailable : "Ayar koruma motoruna iletilemedi; tekrar deneyin.",
+                            StatusDetail = _connectionLost ? EngineUnavailable : "Ayar koruma motoruna iletilemedi; tekrar dene.",
                         };
                     }
                     Changed?.Invoke();
@@ -310,7 +310,7 @@ public sealed partial class RemoteProtectionClient
                 catch (Exception)
                 {
                     var failure = new ConfigSaveResult(ConfigSaveFailure.AccessDenied, "HELPER_UNAVAILABLE");
-                    lock (_snapshotGate) _snapshot = _snapshot with { LastSaveFailure = failure, StatusDetail = "Ayarlar yardımcı sürece kaydedilemedi; tekrar deneyin." };
+                    lock (_snapshotGate) _snapshot = _snapshot with { LastSaveFailure = failure, StatusDetail = "Ayarlar yardımcı sürece kaydedilemedi; tekrar dene." };
                     SaveStatusChanged?.Invoke(failure);
                     Changed?.Invoke();
                 }

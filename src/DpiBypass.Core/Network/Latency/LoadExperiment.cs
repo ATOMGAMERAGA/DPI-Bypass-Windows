@@ -175,13 +175,13 @@ public sealed class ObservedLoadExperiment : ILoadExperiment
 
     public string Instruction(LoadDirection direction) => direction == LoadDirection.Upload
         ? "Şimdi büyük bir dosya göndermeye başlayın (bulut yedeklemesi, video yükleme, oyun yayını). "
-          + "Uygulama hiçbir veri göndermez; yalnız sizin trafiğiniz sürerken gecikmeyi ölçer."
-        : "Şimdi büyük bir indirme başlatın (oyun güncellemesi, büyük dosya). "
-          + "Uygulama hiçbir veri indirmez; yalnız sizin trafiğiniz sürerken gecikmeyi ölçer.";
+          + "Uygulama hiçbir veri göndermez; yalnız senin trafiğin sürerken gecikmeyi ölçer."
+        : "Şimdi büyük bir indirme başlat (oyun güncellemesi, büyük dosya). "
+          + "Uygulama hiçbir veri indirmez; yalnız senin trafiğin sürerken gecikmeyi ölçer.";
 
     public string StopInstruction(LoadDirection direction) => direction == LoadDirection.Upload
-        ? "Şimdi gönderimi durdurun ve hattın boşalmasını bekleyin."
-        : "Şimdi indirmeyi durdurun ve hattın boşalmasını bekleyin.";
+        ? "Şimdi gönderimi durdur ve hattın boşalmasını bekle."
+        : "Şimdi indirmeyi durdur ve hattın boşalmasını bekle.";
 
     public async Task<bool> WaitForQuietLinkAsync(
         NetworkFingerprint network,

@@ -594,7 +594,7 @@ internal static class CommandLineTasks
         if (response is null)
         {
             WriteConsole(
-                $"{AppPaths.ProductName} çalışmıyor. Önce uygulamayı başlatın, sonra bu komutu yeniden çalıştırın.");
+                $"{AppPaths.ProductName} çalışmıyor. Önce uygulamayı başlat, sonra bu komutu yeniden çalıştır.");
             return true;
         }
 

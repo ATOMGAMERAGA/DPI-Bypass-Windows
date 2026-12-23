@@ -82,17 +82,15 @@
         <Setter Property="CornerRadius" Value="{StaticResource Radius.Card}" />
         <Setter Property="Padding" Value="{StaticResource Pad.Card}" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
-        <Style.Triggers>
-            <Trigger Property="IsMouseOver" Value="True">
-                <Setter Property="BorderBrush" Value="{DynamicResource AppCardHoverBorderBrush}" />
-            </Trigger>
-        </Style.Triggers>
     </Style>
+
+    <!-- A card does not react to the pointer: it is not a button, and an edge that lights
+         up under the cursor says it is one. The rows inside it that can be pressed do. -->
 
     <Style x:Key="HeroCardStyle" TargetType="Border" BasedOn="{StaticResource CardStyle}">
         <Setter Property="Background" Value="{DynamicResource AppHeroBackgroundBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource AppHeroBorderBrush}" />
-        <Setter Property="Padding" Value="20,18" />
+        <Setter Property="Padding" Value="{StaticResource Pad.Card}" />
     </Style>
 
     <!-- A quiet stat tile: one label and one value, used in rows of the status page. -->
@@ -239,6 +237,23 @@
     <Style x:Key="InfoTileValueStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyStyle}">
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Margin" Value="0,3,0,0" />
+    </Style>
+
+    <!-- What an empty box is for. Its Tag is the box's own text, so it goes the moment
+         there is one; the box still carries its own accessible name. -->
+    <Style x:Key="PlaceholderStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyStyle}">
+        <Setter Property="Foreground" Value="{DynamicResource AppTextTertiaryBrush}" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Visibility" Value="Collapsed" />
+        <Style.Triggers>
+            <Trigger Property="Tag" Value="">
+                <Setter Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="Tag" Value="{x:Null}">
+                <Setter Property="Visibility" Value="Visible" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <!-- A card that reads as a caution rather than a plain panel: used for the
@@ -632,6 +647,90 @@
         </Style.Triggers>
     </Style>
 
+    <!--
+      A row that is one button: what is wrong, what will happen, and the word for it.
+
+      The whole row is the target. It used to be a sentence with a small button at the far
+      end, so somebody who recognised their problem still had to travel across the window
+      to find where to press, past four buttons that looked exactly alike.
+    -->
+    <Style x:Key="HelpRowStyle" TargetType="Button">
+        <Setter Property="Foreground" Value="{DynamicResource AppTextPrimaryBrush}" />
+        <Setter Property="FontSize" Value="{StaticResource Type.Body}" />
+        <Setter Property="Padding" Value="{StaticResource Pad.Row}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="AutomationProperties.HelpText"
+                Value="{Binding (infra:ActionButton.Description), RelativeSource={RelativeSource Self}}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Chrome"
+                            Background="Transparent"
+                            BorderBrush="Transparent"
+                            BorderThickness="{StaticResource Border.Hairline}"
+                            CornerRadius="{StaticResource Radius.Tile}"
+                            Padding="{TemplateBinding Padding}"
+                            SnapsToDevicePixels="True">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0"
+                                    Width="36" Height="36"
+                                    Margin="0,0,14,0"
+                                    VerticalAlignment="Center"
+                                    CornerRadius="{StaticResource Radius.Tile}"
+                                    Background="{DynamicResource AppAccentSoftBrush}">
+                                <infra:FluentIcon Symbol="{TemplateBinding infra:ActionButton.Symbol}"
+                                                  Size="{StaticResource IconSize.Body}"
+                                                  Foreground="{DynamicResource AppAccentBrush}" />
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Text="{TemplateBinding Content}"
+                                           Style="{StaticResource BodyStyle}"
+                                           FontWeight="SemiBold" />
+                                <TextBlock Text="{TemplateBinding infra:ActionButton.Description}"
+                                           Style="{StaticResource HintStyle}"
+                                           Margin="0,2,0,0" />
+                            </StackPanel>
+                            <TextBlock x:Name="Verb"
+                                       Grid.Column="2"
+                                       Text="{TemplateBinding infra:ActionButton.Verb}"
+                                       Style="{StaticResource CaptionStyle}"
+                                       FontWeight="SemiBold"
+                                       Margin="16,0,8,0"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource AppAccentBrush}" />
+                            <infra:FluentIcon Grid.Column="3"
+                                              Symbol="ChevronRight"
+                                              Size="{StaticResource IconSize.Small}"
+                                              Foreground="{DynamicResource AppTextTertiaryBrush}" />
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppSubtleBackgroundBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource AppAccentSoftBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AppFocusStrokeBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Chrome" Property="Opacity" Value="0.5" />
+                            <Setter Property="Cursor" Value="Arrow" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- Small square button for a single glyph. Its whole job is one icon, so the
          caller must set ToolTip and AutomationProperties.Name - there is no text
          to fall back on. -->
@@ -879,6 +978,86 @@
         </Setter>
     </Style>
 
+    <!--
+      One setting, as a row: what it is, what it does, and the switch at the end - the
+      shape Windows' own Settings uses. The explanation is part of the control, so the
+      whole row switches it and a screen reader reads both lines together.
+
+      Rows are separated by a hairline; the first one in a group turns it off with
+      BorderThickness="0".
+    -->
+    <Style x:Key="SettingSwitchStyle" TargetType="CheckBox" BasedOn="{StaticResource SwitchStyle}">
+        <Setter Property="BorderBrush" Value="{DynamicResource AppDividerBrush}" />
+        <Setter Property="BorderThickness" Value="{StaticResource Border.RowDivider}" />
+        <Setter Property="Padding" Value="{StaticResource Pad.SettingRow}" />
+        <Setter Property="AutomationProperties.HelpText"
+                Value="{Binding (infra:ActionButton.Description), RelativeSource={RelativeSource Self}}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="CheckBox">
+                    <Border Background="Transparent"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            Padding="{TemplateBinding Padding}"
+                            SnapsToDevicePixels="True">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <ContentPresenter RecognizesAccessKey="True"
+                                                  TextBlock.FontWeight="SemiBold" />
+                                <TextBlock x:Name="Description"
+                                           Text="{TemplateBinding infra:ActionButton.Description}"
+                                           Style="{StaticResource CaptionStyle}"
+                                           Margin="0,2,0,0" />
+                            </StackPanel>
+                            <Border x:Name="Track"
+                                    Grid.Column="1"
+                                    Width="42"
+                                    Height="22"
+                                    Margin="20,0,0,0"
+                                    VerticalAlignment="Center"
+                                    Background="{DynamicResource AppToggleOffBrush}"
+                                    BorderBrush="{DynamicResource AppNeutralBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="11">
+                                <Ellipse x:Name="Thumb"
+                                         Width="16"
+                                         Height="16"
+                                         Margin="2"
+                                         HorizontalAlignment="Left"
+                                         Fill="{DynamicResource AppToggleThumbBrush}" />
+                            </Border>
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="infra:ActionButton.Description" Value="">
+                            <Setter TargetName="Description" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Track" Property="Background" Value="{DynamicResource AppAccentBrush}" />
+                            <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
+                            <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource AppFocusStrokeBrush}" />
+                            <Setter TargetName="Track" Property="BorderThickness" Value="2" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.5" />
+                            <Setter Property="Cursor" Value="Arrow" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- The ping switch, labelled with the preference it carries rather than with the
          outcome of the last run. After SwitchStyle rather than beside the rest of the ping
          card's styles: BasedOn is a StaticResource, and one of those can only see what the
@@ -1016,10 +1195,31 @@
     </Style>
 
     <!--
+      The soft disc between the ring and the button, in the colour of the state. It is what
+      makes "on", "waiting" and "failed" readable from across a room, and it is a flat fill:
+      a glow would be a blur, which this window does not pay for.
+    -->
+    <Style x:Key="ConnectionHaloStyle" TargetType="Ellipse">
+        <Setter Property="Fill" Value="{DynamicResource AppAccentSoftBrush}" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding ConnectionPhase}" Value="Connected">
+                <Setter Property="Fill" Value="{DynamicResource AppSuccessSoftBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding ConnectionPhase}" Value="WaitingForInternet">
+                <Setter Property="Fill" Value="{DynamicResource AppWarningSoftBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding ConnectionPhase}" Value="Failed">
+                <Setter Property="Fill" Value="{DynamicResource AppDangerSoftBrush}" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!--
       The travelling arc.
 
       StrokeDashArray is in multiples of StrokeThickness, so at thickness 3 the ring's
-      553 DIP circumference is 184 units: a 46/139 pattern draws one quarter of the
+      515 DIP circumference is 172 units: a 43/129 pattern draws one quarter of the
       circle and leaves the rest open. It turns by rotating the whole ellipse, which is
       a composited transform rather than a per-frame geometry rebuild.
 
@@ -1032,7 +1232,7 @@
     <Style x:Key="ConnectionRingArcStyle" TargetType="Ellipse">
         <Setter Property="Stroke" Value="{DynamicResource AppAccentBrush}" />
         <Setter Property="StrokeThickness" Value="3" />
-        <Setter Property="StrokeDashArray" Value="46 139" />
+        <Setter Property="StrokeDashArray" Value="43 129" />
         <Setter Property="StrokeDashCap" Value="Round" />
         <Setter Property="Fill" Value="Transparent" />
         <Setter Property="Opacity" Value="0" />
@@ -1130,8 +1330,8 @@
         <Setter Property="Foreground" Value="{DynamicResource AppOnAccentTextBrush}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-        <Setter Property="Width" Value="132" />
-        <Setter Property="Height" Value="132" />
+        <Setter Property="Width" Value="116" />
+        <Setter Property="Height" Value="116" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
@@ -1151,7 +1351,7 @@
 
                         <infra:FluentIcon x:Name="Glyph"
                                           Symbol="{Binding ConnectionSymbol}"
-                                          Size="{StaticResource IconSize.Hero}"
+                                          Size="{StaticResource IconSize.Connect}"
                                           Foreground="{TemplateBinding Foreground}"
                                           RenderTransformOrigin="0.5,0.5">
                             <infra:FluentIcon.RenderTransform>
@@ -1234,7 +1434,7 @@
                         </DataTrigger>
 
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter TargetName="Root" Property="Opacity" Value="0.6" />
+                            <Setter TargetName="Root" Property="Opacity" Value="0.75" />
                             <Setter Property="Cursor" Value="Arrow" />
                         </Trigger>
                     </ControlTemplate.Triggers>
@@ -1246,15 +1446,17 @@
     <!-- The headline under the ring. It changes often, so it changes with a short
          cross-fade rather than snapping - which at this size reads as a jump. -->
     <Style x:Key="ConnectionTitleStyle" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="{StaticResource Type.Subtitle}" />
+        <Setter Property="FontSize" Value="{StaticResource Type.Headline}" />
+        <Setter Property="FontFamily" Value="{StaticResource Type.FamilyDisplay}" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{DynamicResource AppTextPrimaryBrush}" />
-        <Setter Property="HorizontalAlignment" Value="Center" />
-        <Setter Property="TextAlignment" Value="Center" />
         <Setter Property="TextWrapping" Value="Wrap" />
         <Style.Triggers>
             <DataTrigger Binding="{Binding ConnectionPhase}" Value="Connected">
                 <Setter Property="Foreground" Value="{DynamicResource AppSuccessBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding ConnectionPhase}" Value="WaitingForInternet">
+                <Setter Property="Foreground" Value="{DynamicResource AppWarningBrush}" />
             </DataTrigger>
             <DataTrigger Binding="{Binding ConnectionPhase}" Value="Failed">
                 <Setter Property="Foreground" Value="{DynamicResource AppDangerBrush}" />
@@ -1262,10 +1464,10 @@
         </Style.Triggers>
     </Style>
 
-    <Style x:Key="ConnectionDetailStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionStyle}">
-        <Setter Property="HorizontalAlignment" Value="Center" />
-        <Setter Property="TextAlignment" Value="Center" />
-        <Setter Property="MaxWidth" Value="360" />
+    <Style x:Key="ConnectionDetailStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyStyle}">
+        <Setter Property="Foreground" Value="{DynamicResource AppTextSecondaryBrush}" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="MaxWidth" Value="460" />
         <Setter Property="Margin" Value="0,6,0,0" />
         <Style.Triggers>
             <Trigger Property="Text" Value="">

@@ -524,7 +524,7 @@ public sealed class LatencyTargetTests
 
         Assert.False(resolution.Succeeded);
         Assert.Contains("UDP", resolution.Failure, StringComparison.Ordinal);
-        Assert.Contains("yeniden bağlanın", resolution.Failure, StringComparison.Ordinal);
+        Assert.Contains("yeniden bağlan", resolution.Failure, StringComparison.Ordinal);
     }
 
     /// <summary>

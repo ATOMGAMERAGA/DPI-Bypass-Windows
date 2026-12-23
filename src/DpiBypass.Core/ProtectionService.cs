@@ -324,7 +324,7 @@ public sealed partial class ProtectionService : IProtectionController
     /// Shown to the user as it stands, so the helper passes it across the process boundary
     /// verbatim; every other failure travels as a bare code.
     /// </summary>
-    public const string NotOnlineMessage = "Şu anda bir ağa bağlı değilsiniz.";
+    public const string NotOnlineMessage = "Şu anda bir ağa bağlı değilsin.";
 
     public AppSettings Settings { get; }
 
@@ -800,7 +800,7 @@ public sealed partial class ProtectionService : IProtectionController
             if (!Elevation.IsElevated)
             {
                 throw new InvalidOperationException(
-                    "DPI Bypass yönetici hakları olmadan çalışamaz. Uygulamayı yönetici olarak başlatın.");
+                    "DPI Bypass yönetici hakları olmadan çalışamaz. Uygulamayı yönetici olarak başlat.");
             }
 
             SetState(ProtectionState.Starting, "Başlatılıyor…");
