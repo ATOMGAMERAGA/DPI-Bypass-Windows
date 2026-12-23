@@ -50,9 +50,12 @@ public static class WindowsReceiveWindow
             foreach (var setting in services.ExecQuery(
                 "SELECT AutoTuningLevelLocal, AutoTuningLevelEffective FROM MSFT_NetTCPSetting WHERE SettingName = 'Internet'"))
             {
+                // By name and not as setting.AutoTuningLevelLocal: that works once per
+                // process. The runtime remembers the number a property had on the first
+                // object, and every one of these objects hands out its own.
                 return Judge(
-                    Convert.ToInt32((object?)setting.AutoTuningLevelLocal ?? -1),
-                    Convert.ToInt32((object?)setting.AutoTuningLevelEffective ?? 0));
+                    Convert.ToInt32((object?)setting.Properties_.Item("AutoTuningLevelLocal").Value ?? -1),
+                    Convert.ToInt32((object?)setting.Properties_.Item("AutoTuningLevelEffective").Value ?? 0));
             }
         }
         catch (Exception ex)

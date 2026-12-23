@@ -14,10 +14,16 @@ namespace DpiBypass.Tests;
 public sealed class SpeedDriverTests(ITestOutputHelper output)
 {
     /// <summary>
-    /// A file made for measuring lines, and large enough that no second request is needed:
-    /// servers that hand out small ones start refusing after a few seconds at this speed.
+    /// Discord's setup, at the address its download page sends to. Large enough for few
+    /// requests to do; servers made for measuring refuse after a few seconds at this speed.
     /// </summary>
-    private const string Source = "https://ash-speed.hetzner.com/10GB.bin";
+    private static readonly Lazy<Task<Uri>> Source = new(async () =>
+    {
+        using var client = new HttpClient();
+        using var response = await client.GetAsync(DownloadThroughputProbe.DiscordInstaller, HttpCompletionOption.ResponseHeadersRead);
+        response.EnsureSuccessStatusCode();
+        return response.RequestMessage!.RequestUri!;
+    });
 
     /// <summary>
     /// Only the first packets of a connection pass through the app, so a download has to be
@@ -60,9 +66,7 @@ public sealed class SpeedDriverTests(ITestOutputHelper output)
         try
         {
             var normal = await DownloadAsync(1, 3);
-            await Dump("before");
             await Netsh("disabled");
-            await Dump("after");
             Assert.Equal(ReceiveWindowState.Limited, WindowsReceiveWindow.Read(Say));
             var limited = await DownloadAsync(1, 3);
 
@@ -94,54 +98,8 @@ public sealed class SpeedDriverTests(ITestOutputHelper output)
 
     private void Say(string line) => output.WriteLine($"engine: speed: {line}");
 
-    private async Task Netsh(string level)
-    {
-        var result = await ProcessRunner.RunAsync("netsh.exe", ["interface", "tcp", "set", "global", $"autotuninglevel={level}"]);
-        output.WriteLine($"engine: speed: netsh {level} said {result.ExitCode} {result.StandardOutput.Trim()} {result.StandardError.Trim()}");
-    }
-
-    private Task Dump(string when)
-    {
-        foreach (var query in new[]
-        {
-            "SELECT * FROM MSFT_NetTCPSetting",
-            "SELECT * FROM MSFT_NetTCPSetting WHERE SettingName = 'Internet'",
-            "SELECT AutoTuningLevelLocal, AutoTuningLevelEffective FROM MSFT_NetTCPSetting WHERE SettingName = 'Internet'",
-        })
-        {
-            for (var attempt = 0; attempt < 3; attempt++)
-            {
-                var step = "create";
-                try
-                {
-                    dynamic locator = Activator.CreateInstance(Type.GetTypeFromProgID("WbemScripting.SWbemLocator")!)!;
-                    step = "connect";
-                    dynamic services = locator.ConnectServer(".", @"root\StandardCimv2");
-                    step = "query";
-                    dynamic found = services.ExecQuery(query);
-                    step = "enumerate";
-                    var values = new List<string>();
-                    foreach (var setting in found)
-                    {
-                        step = "local";
-                        var local = (object?)setting.AutoTuningLevelLocal;
-                        step = "effective";
-                        var effective = (object?)setting.AutoTuningLevelEffective;
-                        values.Add($"{local ?? "null"}/{effective ?? "null"} {local?.GetType().Name}");
-                        step = "next";
-                    }
-
-                    Say($"{when}: {query} -> {string.Join(", ", values)}");
-                }
-                catch (Exception ex)
-                {
-                    Say($"{when}: {query} -> {step}: {ex.GetType().Name} 0x{ex.HResult:X8} {ex.Message.Trim()}");
-                }
-            }
-        }
-
-        return Task.CompletedTask;
-    }
+    private static Task Netsh(string level)
+        => ProcessRunner.RunAsync("netsh.exe", ["interface", "tcp", "set", "global", $"autotuninglevel={level}"]);
 
     private static double Middle(List<double> speeds) => speeds.Order().ElementAt(speeds.Count / 2);
 
@@ -151,6 +109,7 @@ public sealed class SpeedDriverTests(ITestOutputHelper output)
     /// <summary>Megabits per second over the given time, not counting the first half second.</summary>
     private static async Task<double> DownloadAsync(int connections, double seconds)
     {
+        var source = await Source.Value;
         long received = 0;
         using var stop = new CancellationTokenSource();
         var transfers = Enumerable.Range(0, connections).Select(_ => Task.Run(async () =>
@@ -161,7 +120,7 @@ public sealed class SpeedDriverTests(ITestOutputHelper output)
             {
                 try
                 {
-                    await using var body = await client.GetStreamAsync(Source, stop.Token);
+                    await using var body = await client.GetStreamAsync(source, stop.Token);
                     while (await body.ReadAsync(buffer, stop.Token) is > 0 and var read)
                     {
                         Interlocked.Add(ref received, read);
@@ -180,6 +139,7 @@ public sealed class SpeedDriverTests(ITestOutputHelper output)
         var speed = (Interlocked.Read(ref received) - from) * 8 / clock.Elapsed.TotalSeconds / 1e6;
         await stop.CancelAsync();
         await Task.WhenAll(transfers);
+        Assert.True(speed > 0, $"nothing arrived from {source.Host}");
         return speed;
     }
 }
