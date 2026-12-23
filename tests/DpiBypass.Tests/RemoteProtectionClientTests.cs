@@ -136,7 +136,7 @@ public sealed class RemoteProtectionClientTests
             await allowConnection.Task.WaitAsync(token);
             return harness.Rpc();
         }, settings);
-        settings.Appearance = AppearanceMode.Mica;
+        settings.Appearance = AppearanceMode.Acrylic;
         client.SaveSettings();
         await connectionRequested.Task.WaitAsync(TimeSpan.FromSeconds(5));
         harness.Controller.Settings.Networks["new-network"] = new NetworkProfile
@@ -145,7 +145,7 @@ public sealed class RemoteProtectionClientTests
         };
         allowConnection.TrySetResult();
         await client.ProbeAsync("fixture.example");
-        Assert.Equal(AppearanceMode.Mica, harness.Controller.Settings.Appearance);
+        Assert.Equal(AppearanceMode.Acrylic, harness.Controller.Settings.Appearance);
         Assert.True(harness.Controller.Settings.Networks.ContainsKey("new-network"));
     }
 

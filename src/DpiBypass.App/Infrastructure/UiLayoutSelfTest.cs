@@ -17,6 +17,7 @@ using Button = System.Windows.Controls.Button;
 using Point = System.Windows.Point;
 using Size = System.Windows.Size;
 using Brush = System.Windows.Media.Brush;
+using Color = System.Windows.Media.Color;
 using Orientation = System.Windows.Controls.Orientation;
 using HorizontalAlignment = System.Windows.HorizontalAlignment;
 
@@ -109,6 +110,7 @@ internal static class UiLayoutSelfTest
                     window.UpdateLayout();
                     SaveFrame(window, $"settings-{theme}-{width:0}");
 
+                    VerifyMaterial(window, tabs, theme, width);
                     VerifyWelcome(window, $"{theme}-{width:0}");
                     VerifyUpdate(window, $"{theme}-{width:0}");
 
@@ -481,6 +483,49 @@ internal static class UiLayoutSelfTest
             viewModel.PreviewUpdate(UpdateStage.None);
             window.UpdateLayout();
         }
+    }
+
+    /// <summary>
+    /// With a material behind the window the cards let it through, and without one they are
+    /// solid again. The material itself is painted here: no test machine composes one.
+    /// </summary>
+    private static void VerifyMaterial(MainWindow window, TabControl tabs, string theme, double width)
+    {
+        var background = window.Background;
+        var section = (Border)FindPageElement(window, "AppearanceSection");
+        byte Opacity() => ((SolidColorBrush)section.Background).Color.A;
+        Require(Opacity() == 255, "A card on a flat window is see-through.");
+
+        // Mica is one base colour with the wallpaper's hue in it. Two hues make it visible
+        // whether a surface lets it through.
+        var (from, to) = theme == "Dark"
+            ? (Color.FromRgb(0x2A, 0x1E, 0x2E), Color.FromRgb(0x18, 0x26, 0x24))
+            : (Color.FromRgb(0xF6, 0xEC, 0xF4), Color.FromRgb(0xEA, 0xF4, 0xF2));
+        try
+        {
+            window.Background = new LinearGradientBrush(from, to, 20);
+            MaterialSurfaces.Show(window);
+            window.UpdateLayout();
+            Require(Opacity() is > 100 and < 200, "The cards hide the window's material.");
+
+            if (width == 1080)
+            {
+                SaveFrame(window, $"mica-settings-{theme}");
+                var page = tabs.SelectedIndex;
+                tabs.SelectedIndex = 0;
+                window.UpdateLayout();
+                SaveFrame(window, $"mica-status-{theme}");
+                tabs.SelectedIndex = page;
+            }
+        }
+        finally
+        {
+            MaterialSurfaces.Hide(window);
+            window.Background = background;
+            window.UpdateLayout();
+        }
+
+        Require(Opacity() == 255, "The cards stayed see-through on a flat window.");
     }
 
     /// <summary>The offer to undo Windows' own download limit, before and after it is taken.</summary>

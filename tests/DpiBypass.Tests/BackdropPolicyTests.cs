@@ -174,16 +174,15 @@ public sealed class BackdropPolicyTests
     }
 
     /// <summary>
-    /// A user who explicitly picked a material and did not get it has to be told; one who
-    /// left it on "system" got exactly what that setting promises and has nothing to be
-    /// warned about.
+    /// A user who picked acrylic and did not get it has to be told. Mica is what everybody
+    /// starts with, and on a Windows without it the flat surface is not a fault to report.
     /// </summary>
     [Fact]
-    public void OnlyAnExplicitChoiceCountsAsADowngrade()
+    public void NotHavingTheDefaultIsNotADowngrade()
     {
         var unsupported = Healthy(build: 22000);
 
-        Assert.True(BackdropPolicy.Decide(AppearanceMode.Mica, unsupported).Downgraded);
+        Assert.False(BackdropPolicy.Decide(AppearanceMode.Mica, unsupported).Downgraded);
         Assert.True(BackdropPolicy.Decide(AppearanceMode.Acrylic, unsupported).Downgraded);
         Assert.False(BackdropPolicy.Decide(AppearanceMode.System, unsupported).Downgraded);
     }
@@ -214,50 +213,67 @@ public sealed class BackdropPolicyTests
         }
     }
 
-    /// <summary>A file written before the setting existed keeps the machine's old answer.</summary>
-    [Fact]
-    public void TheOldOptOutIsCarriedIntoTheNewSetting()
-    {
-        using var directory = new TempDirectory();
-        var settingsPath = Path.Combine(directory.Path, "settings.json");
-        File.WriteAllText(settingsPath, """{ "DisableWindowBackdrop": true }""");
-
-        var store = new ConfigStore(settingsPath, Path.Combine(directory.Path, "profiles.json"));
-        var settings = store.Load();
-
-        Assert.Equal(AppearanceMode.Plain, settings.Appearance);
-    }
-
-    /// <summary>And a machine that never opted out starts on the system default.</summary>
-    [Fact]
-    public void AFileWithoutTheSettingStartsOnTheSystemDefault()
-    {
-        using var directory = new TempDirectory();
-        var settingsPath = Path.Combine(directory.Path, "settings.json");
-        File.WriteAllText(settingsPath, """{ "StartMinimised": false }""");
-
-        var store = new ConfigStore(settingsPath, Path.Combine(directory.Path, "profiles.json"));
-        var settings = store.Load();
-
-        Assert.Equal(AppearanceMode.System, settings.Appearance);
-        Assert.False(settings.DisableWindowBackdrop);
-    }
-
     /// <summary>
-    /// Picking the flat surface keeps the legacy flag in step, so an older build reading
-    /// the same file does not turn the material back on.
+    /// Mica is the default, and a file from before that is moved to it whatever it said:
+    /// nothing in it tells a user's own choice of the flat surface from the app's.
     /// </summary>
+    [Theory]
+    [InlineData("""{ "StartMinimised": false }""")]
+    [InlineData("""{ "Appearance": 0 }""")]
+    [InlineData("""{ "Appearance": 42 }""")]
+    [InlineData("""{ "Appearance": 3, "DisableWindowBackdrop": true }""")]
+    [InlineData("""{ "DisableWindowBackdrop": true }""")]
+    public void AnOlderFileStartsOnMica(string file)
+    {
+        var settings = Load(file);
+
+        Assert.Equal(AppearanceMode.Mica, settings.Appearance);
+        Assert.False(settings.DisableWindowBackdrop);
+        Assert.True(settings.MicaIntroduced);
+    }
+
+    /// <summary>Once, though. What is picked afterwards is the user's and stays.</summary>
+    [Theory]
+    [InlineData(AppearanceMode.Mica)]
+    [InlineData(AppearanceMode.Acrylic)]
+    [InlineData(AppearanceMode.Plain)]
+    public void AChoiceMadeSinceIsKept(AppearanceMode chosen)
+    {
+        var settings = Load($$"""{ "MicaIntroduced": true, "Appearance": {{(int)chosen}} }""");
+
+        Assert.Equal(chosen, settings.Appearance);
+
+        // The old name for the flat surface, so that an older build does not undo it.
+        Assert.Equal(chosen == AppearanceMode.Plain, settings.DisableWindowBackdrop);
+    }
+
+    /// <summary>Acrylic was always somebody's own choice, so an older file keeps it.</summary>
     [Fact]
-    public void ChoosingTheFlatSurfaceAlsoSetsTheLegacyFlag()
+    public void AcrylicInAnOlderFileIsKept()
+        => Assert.Equal(AppearanceMode.Acrylic, Load("""{ "Appearance": 2 }""").Appearance);
+
+    /// <summary>The flat surface picked on a first run has to outlive that run.</summary>
+    [Fact]
+    public void AFirstRunsChoiceSurvivesTheNextStart()
     {
         using var directory = new TempDirectory();
-        var settingsPath = Path.Combine(directory.Path, "settings.json");
-        File.WriteAllText(settingsPath, """{ "Appearance": 3 }""");
-
-        var store = new ConfigStore(settingsPath, Path.Combine(directory.Path, "profiles.json"));
+        var store = Store(directory);
         var settings = store.Load();
+        Assert.Equal(AppearanceMode.Mica, settings.Appearance);
 
-        Assert.Equal(AppearanceMode.Plain, settings.Appearance);
-        Assert.True(settings.DisableWindowBackdrop);
+        settings.Appearance = AppearanceMode.Plain;
+        store.Save(settings);
+
+        Assert.Equal(AppearanceMode.Plain, Store(directory).Load().Appearance);
     }
+
+    private static AppSettings Load(string file)
+    {
+        using var directory = new TempDirectory();
+        File.WriteAllText(Path.Combine(directory.Path, "settings.json"), file);
+        return Store(directory).Load();
+    }
+
+    private static ConfigStore Store(TempDirectory directory)
+        => new(Path.Combine(directory.Path, "settings.json"), Path.Combine(directory.Path, "profiles.json"));
 }

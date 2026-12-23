@@ -82,6 +82,9 @@ public partial class App : Application
     /// </summary>
     private static readonly TimeSpan RedundantActivationWindow = TimeSpan.FromMinutes(1);
 
+    /// <summary>Launches closer together than this are one impatient double-click.</summary>
+    private static readonly TimeSpan SameLaunch = TimeSpan.FromSeconds(3);
+
     /// <summary>How long the UI self test waits for a window before reporting failure.</summary>
     private static readonly TimeSpan SelfTestBudget = TimeSpan.FromSeconds(40);
 
@@ -1022,7 +1025,7 @@ public partial class App : Application
             return;
         }
 
-        _window.ApplyAppearance(_service?.Settings.Appearance ?? AppearanceMode.System);
+        _window.ApplyAppearance(_service?.Settings.Appearance ?? AppearanceMode.Mica);
     }
 
     /// <summary>
@@ -1478,10 +1481,15 @@ public partial class App : Application
     /// perfectly. Someone launching the application again, twice, while this process
     /// says its window is already up and not minimised, is telling us the one thing we
     /// cannot measure. So the material goes, on this machine, permanently.
+    /// <para>
+    /// Which is a lot to conclude, so two innocent explanations are left out: a shortcut
+    /// clicked too often in one go, and somebody who has pressed a button in this window
+    /// and can therefore see it.
+    /// </para>
     /// </remarks>
     private void NoteRedundantActivation(WindowObservation before)
     {
-        if (_window is not { BackdropActive: true }
+        if (_window is not { BackdropActive: true, UsedOnBackdrop: false }
             || before.Minimised
             || !WindowHealthEvaluator.Evaluate(before).IsReachable)
         {
@@ -1490,6 +1498,11 @@ public partial class App : Application
         }
 
         var now = DateTime.UtcNow;
+        if (now - _lastRedundantActivation < SameLaunch)
+        {
+            return;
+        }
+
         _redundantActivations = now - _lastRedundantActivation <= RedundantActivationWindow
             ? _redundantActivations + 1
             : 1;
@@ -1512,16 +1525,9 @@ public partial class App : Application
     /// <summary>Remembers that this machine must never be offered the material again.</summary>
     private void PersistBackdropOptOut()
     {
-        var service = _service;
-        if (service is null || service.Settings.DisableWindowBackdrop)
-        {
-            return;
-        }
-
         try
         {
-            service.Settings.DisableWindowBackdrop = true;
-            service.SaveSettings();
+            _viewModel?.GiveUpBackdrop();
         }
         catch (Exception ex)
         {

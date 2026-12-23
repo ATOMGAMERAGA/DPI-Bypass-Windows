@@ -20,7 +20,7 @@ public partial class MainWindow : Window
 {
     private readonly MainViewModel _viewModel;
     private readonly ThemeManager? _theme;
-    private AppearanceMode _appearance = AppearanceMode.System;
+    private AppearanceMode _appearance = AppearanceMode.Mica;
     private bool _backdropActive;
     private bool _backdropSuppressed;
     private nint _backdropHandle;
@@ -63,6 +63,7 @@ public partial class MainWindow : Window
         _viewModel.SetPresentationActive(false);
 
         Loaded += OnWindowLoaded;
+        AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler((_, _) => UsedOnBackdrop |= _backdropActive), handledEventsToo: true);
         Readiness = WindowReadiness.Created;
         StartupTrace.Mark("MainWindow ctor bitti");
     }
@@ -121,6 +122,12 @@ public partial class MainWindow : Window
 
     /// <summary>Whether the client area is currently handed to the compositor.</summary>
     public bool BackdropActive => _backdropActive;
+
+    /// <summary>
+    /// Whether a button in this window was pressed while the compositor was painting it.
+    /// Somebody who does that can see the window.
+    /// </summary>
+    public bool UsedOnBackdrop { get; private set; }
 
     /// <summary>The appearance the user asked for, whatever this machine could deliver.</summary>
     public AppearanceMode Appearance => _appearance;
@@ -281,7 +288,11 @@ public partial class MainWindow : Window
             _backdropActive = outcome.Applied;
             _backdropHandle = outcome.Applied ? new WindowInteropHelper(this).Handle : nint.Zero;
 
-            if (!outcome.Applied)
+            if (outcome.Applied)
+            {
+                MaterialSurfaces.Show(this);
+            }
+            else
             {
                 RestoreOpaqueBackground();
             }
@@ -457,6 +468,8 @@ public partial class MainWindow : Window
     /// </remarks>
     private void RestoreOpaqueBackground()
     {
+        MaterialSurfaces.Hide(this);
+
         if (Background is null or SolidColorBrush { Color.A: 0 })
         {
             SetResourceReference(BackgroundProperty, "AppWindowBackgroundBrush");
@@ -522,7 +535,11 @@ public partial class MainWindow : Window
     {
         WindowBackdrop.UpdateTitleBarTheme(this, isDark);
 
-        if (!_backdropActive)
+        if (_backdropActive)
+        {
+            MaterialSurfaces.Show(this);
+        }
+        else
         {
             // Re-pointed rather than left alone: the backdrop path replaces this with a
             // local transparent brush, and a window that came back from it has no
