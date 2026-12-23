@@ -529,9 +529,9 @@ belirler; bunu hiçbir program düşüremez ve kart bunu yazar. Aktarımlar tam 
 biraz altında kalır. Yalnız bu bilgisayarın trafiği yönetilir.
 
 **Ölçülen.** Gerçek Windows ve gerçek aktarımlarla, 20/5 Mbit/s'lik bir modem
-taklidinin arkasında, dört koşuda: yükleme sürerken ping 368-399 ms'den 2-24 ms'ye,
+taklidinin arkasında, sekiz koşuda: yükleme sürerken ping 368-399 ms'den 2-24 ms'ye,
 indirme sürerken 47-70 ms'den 2-17 ms'ye indi; her seferinde hattın sakin hâlinin en
-fazla 2 ms üstüne. Yükleme hızının %96-98'i, indirme hızının %89-92'si korundu.
+fazla 3 ms üstüne. Yükleme hızının %94-98'i, indirme hızının %89-95'i korundu.
 Aktarımın ilk bir iki saniyesinde ping yine yükselebilir. Gerçek bir operatör
 hattında henüz ölçülmedi. Ayrıntı: [LATENCY-RESEARCH.md, 4.5](LATENCY-RESEARCH.md).
 
@@ -901,13 +901,14 @@ Tasarım gereği yok denecek kadar az:
   pencerede kalır ve 50 ms uzaktaki bir sunucudan 10 Mbit/s'yi geçemez. Uygulama böyle
   bir bilgisayarda ilk sayfada haber verir. "Düzelt" derseniz Windows'un kendi ayarına
   (`autotuninglevel=normal`) döndürür. Sormadan değiştirmez.
-- **Ölçülen.** GitHub'ın saniyede birkaç gigabitlik hattı olan Windows makinesinde, iki
-  ayrı koşuda, Discord'un sunucusundan dört bağlantıyla: koruma kapalıyken ortanca 5,2 ve
-  8,8, açıkken 4,4 ve 5,6 Gbit/s. Yani bu hızlarda korumanın bir bedeli var: indirilen
-  paketlere dokunulmaz ama sürücü giden her onay paketine bakar. Koruma açıkken görülen
-  en düşük ölçüm 2,2 Gbit/s'dir; 1 Gbit/s'ye kadar bir hatta sınırı uygulamanın koyması
-  beklenmez. Alma penceresi kapatıldığında tek indirme 4,3'ten 0,05'e ve 2,0'dan 0,25
-  Gbit/s'ye düştü, "Düzelt" ile 5,1 ve 2,6 Gbit/s'ye döndü. Ev hatlarında ölçülmedi.
+- **Ölçülen.** GitHub'ın Windows makinelerinde, Discord'un sunucusundan dört bağlantıyla:
+  1 Gbit/s'lik indirme koruma açıkken de kapalıyken de 1000 Mbit/s; işlemci kullanımı
+  bir makinede %10'dan %12'ye, ötekinde %16'dan %21'e çıktı. Çok daha hızlı hatlarda
+  korumanın bedeli var: altı koşuda, 5-13 Gbit/s'lik indirme %16-56 yavaşladı. Hiçbir
+  pakete uymayan bir süzgeç de aynı bedeli getiriyor; yani bu, WinDivert sürücüsünün açık
+  olmasından gelir. Alma penceresi kapatıldığında tek indirme altı koşuda 2,0-4,3
+  Gbit/s'den 50-350 Mbit/s'ye düştü, "Düzelt" ile 2,5-5,4 Gbit/s'ye döndü. Ev hatlarında
+  ölçülmedi.
 - Trafik bir vekil sunucudan (proxy) veya VPN'den geçmez; paketler doğrudan
   hedefe gider.
 - Otomatik ayarlama, çalışan yöntemler arasından en düşük gecikmeliyi seçer;
