@@ -289,10 +289,14 @@ jobs:
 
           ### Bu sürümde
 
+          - Yönetici izni yalnızca bir kez istenir; bilgisayar her açıldığında yeniden sorulmaz.
+          - İnternet yokken "İnternet bağlantısı bulunamadı" yazar; bağlantı gelince koruma kendiliğinden sürer.
+          - Daha sade arayüz: tek düğme, anlaşılır yazılar, sık karşılaşılan sorunlar için hazır çözümler.
+          - Vodafone Sınırsız Modu'nun paket yolu ve DNS kurtarma bekçisi Rust ile yazıldı; daha az bellek ve işlemci kullanır.
           - 14 atlatma yöntemi; ağa göre en hızlısı gerçek bağlantı testleriyle ölçülerek seçilir.
           - Ağ değiştiğinde çalışan yöntem arka planda yeniden bulunur, düzenli denetimle doğrulanır.
           - Yeni engelli siteler kendiliğinden ölçülüp listeye eklenir; liste arayüzden düzenlenebilir.
-          - Vodafone Sınırsız Modu: ağ tercihleri ile IPv4/IPv6, DNS, RTT, kayıp, MTU ve en iyi çaba VPN tanılaması; eski TTL/kota gizleme mekanizması yoktur.
+          - Vodafone Sınırsız Modu: ağ tercihleri ile IPv4/IPv6, DNS, RTT, kayıp, MTU ve en iyi çaba VPN tanılaması.
           - Beta Ping Düşürme: eşli A/B turlarıyla median/p95/p99/jitter ölçer; kazanç tekrarlanmazsa ayarı geri alır.
           - Şifreli DNS: Cloudflare birincil, Google ve Quad9 yedek.
           - Kapsam seçimi: yalnızca Discord, engelli site listesi, + tarayıcılar veya tüm sistem.

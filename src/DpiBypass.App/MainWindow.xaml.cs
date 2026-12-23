@@ -600,7 +600,14 @@ public partial class MainWindow : Window
 
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
         {
-            target.BringIntoView();
+            // To the top, not merely into view: a section whose first line shows at the
+            // bottom edge does not look like the thing that was asked for.
+            DependencyObject? parent = target;
+            while (parent is not null and not ScrollViewer) parent = VisualTreeHelper.GetParent(parent);
+            if (parent is ScrollViewer page)
+            {
+                page.ScrollToVerticalOffset(page.VerticalOffset + target.TranslatePoint(default, page).Y - 8);
+            }
 
             // Focus follows the scroll, so a keyboard user lands in the section rather
             // than having the page move under a caret that is still where it was.

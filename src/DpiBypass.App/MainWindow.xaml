@@ -479,7 +479,7 @@
                     <DataTemplate>
                 <ScrollViewer Style="{StaticResource PageSurfaceStyle}">
                     <StackPanel>
-                        <TextBlock Text="Ne korunsun?" Style="{StaticResource PageTitleStyle}" />
+                        <TextBlock Text="Neler korunsun?" Style="{StaticResource PageTitleStyle}" />
                         <TextBlock Style="{StaticResource CaptionStyle}"
                                    Margin="0,0,0,14"
                                    Text="Emin değilsen önerilen seçenekte bırak. Listede olmayan bir site açılmıyorsa bir alttakini dene." />
@@ -603,7 +603,7 @@
                                       Style="{StaticResource SwitchStyle}"
                                       IsChecked="{Binding AutoDiscover, Mode=TwoWay}" />
                             <TextBlock Style="{StaticResource CaptionStyle}"
-                                       Margin="26,4,0,0"
+                                       Margin="52,4,0,0"
                                        Text="Açtığınız yeni bir alan adı atlatmasız açılmayıp atlatmayla açılıyorsa sessizce sınanır ve kalıcı olarak listeye eklenir." />
                         </StackPanel>
                     </Border>
@@ -864,7 +864,7 @@
                                           AutomationProperties.Name="Her otomatik taramada hızı da ölç"
                                           IsChecked="{Binding MeasureThroughputDuringTuning, Mode=TwoWay}" />
                                 <TextBlock Style="{StaticResource HintStyle}"
-                                           Margin="26,0,0,10"
+                                           Margin="52,0,0,10"
                                            TextWrapping="Wrap"
                                            Text="Kapalıyken tarama erişim, kararlılık ve gecikmeyi ölçer; hız ölçülmez ve sonuçta &quot;hız testi yapılmadı&quot; yazar. Ağ her değiştiğinde tarama çalıştığı için bu seçenek mobil veri kullanımını artırabilir." />
 
@@ -967,14 +967,14 @@
                                           Style="{StaticResource SwitchStyle}"
                                           IsChecked="{Binding StartWithWindows, Mode=TwoWay}" />
                                 <TextBlock Style="{StaticResource CaptionStyle}"
-                                           Margin="26,0,0,10"
+                                           Margin="52,0,0,10"
                                            Text="Bilgisayar açıldığında uygulama da açılır. Yönetici izni yalnızca ilk kez sorulur." />
                                 <CheckBox Content="Açılışta pencere gösterme"
                                           Margin="0,0,0,4"
                                           Style="{StaticResource SwitchStyle}"
                                           IsChecked="{Binding StartMinimised, Mode=TwoWay}" />
                                 <TextBlock Style="{StaticResource CaptionStyle}"
-                                           Margin="26,0,0,10"
+                                           Margin="52,0,0,10"
                                            Text="Uygulama saatin yanındaki simgede çalışır. Pencereyi açmak için o simgeye çift tıkla." />
                                 <CheckBox Content="Uygulama açılınca korumayı da aç"
                                           Margin="0,0,0,0"
@@ -991,7 +991,7 @@
                                           AutomationProperties.Name="Açılışta karşılamayı göster"
                                           IsChecked="{Binding ShowWelcomeOnStartup, Mode=TwoWay}" />
                                 <TextBlock Style="{StaticResource CaptionStyle}"
-                                           Margin="26,4,0,0"
+                                           Margin="52,4,0,0"
                                            Text="Uygulamayı elle açtığınızda kısa bir karşılama görürsünüz. Windows ile sessiz başlangıçta ve tepsiden geri dönüşte gösterilmez." />
 
                                 <Button Content="Tanıtımı yeniden göster"
@@ -1033,16 +1033,29 @@
                                            TextWrapping="Wrap"
                                            Text="Telefonunun internetini bilgisayarla paylaşırken aç. Evdeki internette gerekmez. Önce telefonunun Wi-Fi'ına bağlan, sonra bu anahtarı aç; bağlı olduğun ağ kendiliğinden kaydedilir." />
 
+                                <!-- Silent while it would only repeat the switch; still
+                                     here with the mode off, because the reason it could
+                                     not be switched on is said on this line. -->
                                 <TextBlock Text="{Binding VodafoneStatusLine}"
-                                           Style="{StaticResource LatencyHeadlineStyle}"
                                            Margin="0,10,0,0"
                                            TextWrapping="Wrap"
-                                           Foreground="{Binding HotspotStatusSeverity, Converter={StaticResource SeverityBrushConverter}}" />
+                                           Foreground="{Binding HotspotStatusSeverity, Converter={StaticResource SeverityBrushConverter}}">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock" BasedOn="{StaticResource LatencyHeadlineStyle}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding VodafoneStatusLine}" Value="Kapalı">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
 
                                 <!-- Whether the rule is actually installed, and the packet
                                      counter that proves it. The switch being on is not the
                                      same claim, and the card must not let the two blur. -->
                                 <TextBlock Text="{Binding VodafoneRewriteLine}"
+                                           Visibility="{Binding VodafoneModeEnabled, Converter={StaticResource BoolToVisibilityConverter}}"
                                            Style="{StaticResource BodyStyle}"
                                            Margin="0,6,0,0"
                                            TextWrapping="Wrap"
@@ -1050,6 +1063,7 @@
                                            Foreground="{Binding VodafoneRewriteSeverity, Converter={StaticResource SeverityBrushConverter}}" />
 
                                 <TextBlock Text="{Binding HotspotCheckedAt}"
+                                           Visibility="{Binding HasHotspotResult, Converter={StaticResource BoolToVisibilityConverter}}"
                                            Style="{StaticResource HintStyle}"
                                            Margin="0,4,0,0" />
 
@@ -1144,7 +1158,7 @@
                                                   Style="{StaticResource SwitchStyle}"
                                                   IsChecked="{Binding HotspotDiagnostics, Mode=TwoWay}" />
                                         <TextBlock Style="{StaticResource HintStyle}"
-                                                   Margin="26,2,0,0"
+                                                   Margin="52,2,0,0"
                                                    TextWrapping="Wrap"
                                                    Text="Kayıtlı bir ağa geçtiğinizde kontrolü kendiliğinden çalıştırır. Kapalıyken yukarıdaki düğme yine kullanılabilir." />
 
@@ -1154,7 +1168,7 @@
                                                   AutomationProperties.Name="Paylaşılan bağdaştırıcıda giden IPv6 trafiğini kapat"
                                                   IsChecked="{Binding VodafoneDropIPv6, Mode=TwoWay}" />
                                         <TextBlock Style="{StaticResource HintStyle}"
-                                                   Margin="26,2,0,0"
+                                                   Margin="52,2,0,0"
                                                    TextWrapping="Wrap"
                                                    Text="Telefon paylaşımı sırasında bilgisayara ayrı bir IPv6 adresi verilir; TTL ne olursa olsun bu tek başına paylaşımı belli eder. Ad çözümleme ve komşu keşfi geçmeye devam eder, bağlantınız kopmaz. Kapalı bırakmak yalnızca IPv6 gerektiren bir işiniz varsa mantıklıdır." />
                                     </StackPanel>
@@ -1719,7 +1733,7 @@
                                                   Style="{StaticResource SwitchStyle}"
                                                   IsChecked="{Binding AllowAdapterRestart, Mode=TwoWay}" />
                                         <TextBlock Style="{StaticResource HintStyle}"
-                                                   Margin="26,4,0,0"
+                                                   Margin="52,4,0,0"
                                                    TextWrapping="Wrap"
                                                    Text="Çoğu ağ kartı ayarı yalnız kart yeniden başlatıldığında etkinleşir. İzin verilmezse bu ayarlar hiç ölçülmez. İzin verirseniz bağlantınız işlem sırasında birkaç saniye kesilir; uzak masaüstü oturumlarında hiçbir koşulda yapılmaz." />
 
@@ -2006,7 +2020,7 @@
                                           AutomationProperties.Name="Uygulama içi hareketi azalt"
                                           IsChecked="{Binding ReduceMotion, Mode=TwoWay}" />
                                 <TextBlock Style="{StaticResource CaptionStyle}"
-                                           Margin="26,4,0,0"
+                                           Margin="52,4,0,0"
                                            Text="Bağlantı halkası ve sayfa geçişleri gibi animasyonlar kapanır. Windows'un kendi animasyon tercihi kapalıysa bu ayardan bağımsız olarak zaten uygulanır." />
 
                                 <Expander Style="{StaticResource AdvancedExpanderStyle}" Margin="0,14,0,0">

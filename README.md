@@ -202,13 +202,13 @@ Ayrıca:
 
 ## Neyin korunacağını siz seçiyorsunuz
 
-Arayüzdeki **Kapsam** sekmesinde dört seçenek var:
+Arayüzdeki **Neler korunsun** sekmesinde dört seçenek var:
 
 - **Yalnızca Discord** — sadece Discord uygulamasının trafiği ve Discord alan
   adları. Sisteme etkisi en düşük seçenek. Kurulu Discord sürümleri (kararlı,
   PTB, Canary, Microsoft Store) otomatik algılanır ve trafik, paketi açan
   sürecin kimliğine göre eşleştirilir.
-- **Engelli site listesi (önerilen)** — yerleşik, öğrenilen ve elle eklenen tüm
+- **Discord ve engelli siteler (önerilen)** — yerleşik, öğrenilen ve elle eklenen tüm
   alan adları, hangi program açarsa açsın korunur.
 - **Engelli siteler + tarayıcılar** — buna ek olarak kurulu tarayıcılardaki tüm
   siteler.
@@ -393,7 +393,7 @@ ve **GeoEdge**'in denetlediğini söyler. Başlatıcıda bunu kapatan bir seçen
 yoktur. Bu anahtar, reklamın geldiği adları makinenin çözmeyi reddetmesini
 sağlar.
 
-**DNS ve ayarlar** sayfasındaki *Lunar Client reklam engeli* anahtarı açıldığında
+**Ayarlar** sayfasındaki *Lunar Client reklam engeli* anahtarı açıldığında
 iki katman birden devreye girer:
 
 | Katman | Nerede çalışır | Neyi kapsar |
@@ -848,22 +848,23 @@ görev çubuğunda, kurulum sihirbazında ve %350 ölçeklemede bulanıklaşmaz.
 
 Ana ekranın merkezinde tek bir **bağlantı denetimi** vardır: ortada bağlan/kes
 düğmesi, çevresinde durumu taşıyan bir halka, altında ne olduğunu yazan tek bir
-cümle. Gösterilen her aşama — *Ağ kontrol ediliyor → Profiller deneniyor →
-Bağlantı doğrulanıyor → Bağlı* — motorun gerçekten bildirdiği bir aşamadır;
-sahte yüzde yoktur ve animasyon için hiçbir şey bekletilmez. Altındaki dört
-kutucuk kararı kolaylaştıran bilgileri taşır: **etkin profil**, **gecikme**
+cümle. Gösterilen her aşama — *Koruma açılıyor → Çalışan yöntem aranıyor →
+Siteler deneniyor → Koruma açık* — motorun gerçekten bildirdiği bir aşamadır;
+sahte yüzde yoktur ve animasyon için hiçbir şey bekletilmez. Hemen altında
+"Bir sorun mu var?" kartı en sık dört durumu çözümüyle birlikte sıralar. Kapalı
+duran **Ayrıntılar** bölümündeki dört kutucuk ise kararı kolaylaştıran bilgileri taşır: **kullanılan yöntem**, **gecikme**
 (hangi hedefe ve hangi yöntemle ölçüldüğü yazılı), **bağlantı kararlılığı**
 (dalgalanma ve ölçülebiliyorsa paket kaybı) ve **güncel trafik** — bu son
 değer o anda akan trafiktir, hattın azami hızı değildir. Ölçülmemiş her değer
 "Ölçülmedi" yazar.
 
-Sekmeler: **Durum** (bağlantı denetimi, karar bilgileri, discord.com testi,
-sayaçlar), **Kapsam**, **Siteler**, **Ağ ve yöntem**, **DNS ve ayarlar**,
+Sekmeler: **Durum** (açma düğmesi, sık karşılaşılan durumlar, ayrıntılar),
+**Neler korunsun**, **Siteler**, **Yöntem**, **Ayarlar**,
 **Günlük**.
 
 ### Görünüm: Sistem / Mica / Acrylic cam / Düz
 
-"DNS ve ayarlar" sayfasındaki **Görünüm** kartı pencere arka planını seçer:
+"Ayarlar" sayfasındaki **Görünüm** kartı pencere arka planını seçer:
 
 | Seçenek | Ne yapar |
 | --- | --- |
@@ -972,9 +973,13 @@ gösterilir.
 
 Kurulumda uygulama Windows'un **Başlangıç Uygulamaları** listesine eklenir. Bu
 kayıt, **normal kullanıcı** olarak çalışan `DpiBypass-Autostart` görevini tetikler.
-Ağ işlemi gerektiğinde ayrı motor helper'ı için yönetici onayı istenir. Görev
+Ağ işlemleri için yönetici onayı **bir kez** istenir: kurulumda ya da korumayı ilk
+açtığınızda. O onayla yalnızca bu kullanıcının başlatabildiği, tetikleyicisi olmayan
+bir motor görevi kaydedilir ve sonraki açılışlarda onun üzerinden devam edilir. Bu,
+Program Files altına kurulmuş uygulama için geçerlidir; başka bir klasörden
+çalıştırılan taşınabilir kopya her seferinde sorar. Görev
 kaydedilemezse uygulama doğrudan `Run` anahtarına düşer. İstemiyorsanız Windows Başlangıç
-Uygulamaları'ndan veya **DNS ve ayarlar** sekmesinden kapatabilirsiniz.
+Uygulamaları'ndan veya **Ayarlar** sekmesinden kapatabilirsiniz.
 
 **Görev artık kendi oturum açma tetikleyicisine sahiptir.** Önceden tek başlatma
 yolu `Run` kaydıydı: o kayıt herhangi bir sebeple kaybolduğunda (temizlik aracı,
@@ -1015,9 +1020,29 @@ Ayarlar → Uygulamalar üzerinden normal şekilde kaldırılır. Kaldırma sır
 engeli bloğu silinir, oturum açma görevi silinir ve WinDivert sürücü servisi
 kaldırılır.
 
+## Rust ile yazılan parçalar
+
+`native/` altında, dış bağımlılığı olmayan iki küçük Rust programı vardır:
+
+- **`DpiBypass.Native.dll`** — Vodafone Sınırsız Modu'nun paket yolu. Açık
+  bağlantıların *her* paketi buradan geçtiği için tek ağır döngü budur. Paketleri
+  tek tek yerine 64'lük gruplar hâlinde alıp yollar. Yüklenemezse uygulama aynı işi
+  yapan C# döngüsüne döner; iki döngünün aynı baytları ürettiği testle karşılaştırılır.
+- **`DpiBypass.Recovery.exe`** — motor beklenmedik biçimde kapanırsa DNS'i geri
+  yükleyen bekçi. Koruma açık kaldığı sürece bellekte durur; .NET sürümüne göre
+  yaklaşık 50 MB daha az özel bellek kullanır.
+
+DPI atlatma motoru C#'ta kaldı: sürücü ona bağlantı başına yalnızca ilk el sıkışma
+paketini verir, dolayısıyla taşımanın ölçülebilir bir kazancı olmazdı.
+
 ## Kaynaktan derleme
 
+Rust araç zinciri kuruluysa önce `native/` derlenir; kurulu değilse uygulama C#
+karşılıklarıyla derlenir ve çalışır.
+
 ```powershell
+cargo test --manifest-path native/Cargo.toml
+Push-Location native; cargo build --release --target x86_64-pc-windows-msvc; Pop-Location
 git clone https://github.com/ATOMGAMERAGA/DPI-Bypass-Windows.git
 cd DPI-Bypass-Windows
 
@@ -1108,7 +1133,7 @@ sürüm (`1.0.0.42` gibi) olarak otomatik yayınlanır.
 | Kurulum "Installing / Please wait while Setup installs..." ekranında, ilerleme çubuğu bomboşken takılı kalıyor | Kurulum, ilk dosyayı yazmadan önce makinedeki kopyayı kapatır: uygulamayı DNS'i ve ağ kartı ayarlarını geri alsın diye birkaç kez çalıştırır ve her birinin bitmesini **süresiz** beklerdi. Bu çalıştırmalar gizli başlatıldığından ekrana gelen herhangi bir pencere — eski sürümlerde `--restore-hosts` komutuna işin yerine ana pencereyle yanıt verilmesi, yarım kaldırılmış bir kurulumda .NET'in "çalışma zamanı bulunamadı" kutusu, açılış hatası iletisi — kimsenin göremediği, kapatamadığı sonsuz bir bekleme demekti; görüntü de tam olarak budur: sıfırda duran bir çubuk. Artık her adımın bir süre sınırı var, sınırı aşan adım bırakılıp kuruluma devam edilir, ne beklendiği de çubuğun üstünde yazar; uygulama kurulum adına çalışırken hiçbir iletişim kutusu göstermez ve kendi süresi dolduğunda kendini sonlandırır. Sürerse `%TEMP%\dpibypass-setup-*.log` dosyasındaki "Gave up after" satırlarını bildirin |
 | Pencere açılıyor ama içi boş / saydam görünüyor | Windows'ta *Ayarlar → Kişiselleştirme → Renkler → Saydamlık efektleri* kapalıysa ya da donanım hızlandırma yoksa uygulama düz renkli arka plana kendiliğinden geçer — pencere zaten açıkken de denetlenir. Geçmediyse günlükteki "Pencere arka planı" satırını bildirin |
 | Pencere geç geliyor / bir süre boş duruyor | Çalışan kopya meşgulse elle açılan kısayol artık onu kapatmak yerine bekliyor, ve motor günlükleri arayüzü kilitlemeyecek şekilde toplu işleniyor. Sorun sürüyorsa günlükteki "Çalışan kopya meşgul" satırına bakın |
-| Windows açılışında uygulama hiç başlamıyor | Başlatmanın tamamı tek bir `Run` kaydına bağlıydı; o kayıt silindiğinde açılışta hiçbir şey olmuyordu. Görev artık kendi oturum açma tetikleyicisiyle çalışır ve ayar açıkken eksik kayıt her açılışta yeniden kurulur. Sürümü güncelleyip **DNS ve ayarlar** sekmesinden "Windows ile başlat"ı bir kez kapatıp açın; günlükte "Autostart registration is incomplete" satırı onarımın yapıldığını söyler. Windows Ayarları → Uygulamalar → Başlangıç'ta anahtar kapalıysa uygulama bilerek başlamaz |
+| Windows açılışında uygulama hiç başlamıyor | Başlatmanın tamamı tek bir `Run` kaydına bağlıydı; o kayıt silindiğinde açılışta hiçbir şey olmuyordu. Görev artık kendi oturum açma tetikleyicisiyle çalışır ve ayar açıkken eksik kayıt her açılışta yeniden kurulur. Sürümü güncelleyip **Ayarlar** sekmesinden "Windows ile başlat"ı bir kez kapatıp açın; günlükte "Autostart registration is incomplete" satırı onarımın yapıldığını söyler. Windows Ayarları → Uygulamalar → Başlangıç'ta anahtar kapalıysa uygulama bilerek başlamaz |
 | Durum uzun süre "Başlatılıyor…" kalıyor | Her ağ bağdaştırıcısının DNS değişikliği ayrı bir `powershell.exe` idi; birkaç bağdaştırıcısı olan makinede bu tek başına bir dakikaya yaklaşıyordu. Artık hepsi tek çağrıda uygulanır ve durum satırı hangi adımda olduğunu yazar ("Ad çözümleme ayarlanıyor…", "Ağ sürücüsü açılıyor…"). Yine uzun sürüyorsa o günün günlüğündeki `DNS set to` satırının zaman damgasını bildirin |
 | Fare tekerleği sayfayı kaydırmıyor / açılır liste kendiliğinden değişiyor | Liste veya açılır kutu üzerindeyken tekerlek sayfaya ulaşmıyordu, açılır kutular ise tekerleği seçim değiştirmek için kullanıyordu. Artık liste sonuna geldiğinde tekerlek sayfaya devredilir ve açılır kutu, listesi açık değilken tekerleğe hiç dokunmaz |
 | "Başka bir kullanıcı oturumunda çalışıyor" | Koruma bilgisayar başına tek kopyadır. Diğer Windows oturumunda açık olan kopyayı kapatın |
