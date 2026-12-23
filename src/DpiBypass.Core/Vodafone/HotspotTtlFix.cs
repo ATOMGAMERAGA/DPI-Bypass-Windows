@@ -83,15 +83,25 @@ public sealed class HotspotTtlFix : IHotspotTtlFix
     private WinDivertHandle? _handle;
     private CancellationTokenSource _stopping = new();
     private Thread? _worker;
-    private long _rewritten;
-    private long _ipv6Dropped;
-    private long _ipv6Forwarded;
-    private long _checksumFailures;
+
+    /// <summary>
+    /// The packet counters, pinned because the native loop writes them directly.
+    /// </summary>
+    private readonly long[] _counters = GC.AllocateArray<long>(NativeTtlLoop.CounterSlots, pinned: true);
+
     private int _checksumFailureLogged;
 
     /// <summary>One bit per handshake kind already reported: 1 login, 2 transfer.</summary>
     private int _minecraftSplitLogged;
     private int _minecraftSplitFailureLogged;
+
+    private volatile bool _nativeFaulted;
+
+    /// <summary>Off only in the test that compares the two loops on the real driver.</summary>
+    internal bool UseNativeLoop { get; init; } = true;
+
+    /// <summary>Reads the native loop has made; fewer than the packets when they come in bulk.</summary>
+    internal long NativeBatches => Interlocked.Read(ref _counters[NativeTtlLoop.Batches]);
 
     private readonly NativeHopLimit _native;
 
@@ -111,9 +121,9 @@ public sealed class HotspotTtlFix : IHotspotTtlFix
     public TtlFixSettings Settings { get; private set; } = TtlFixSettings.Default;
 
     /// <summary>Packets whose TTL we actually rewrote. Proof the rule is doing something.</summary>
-    public long RewrittenPackets => Interlocked.Read(ref _rewritten);
+    public long RewrittenPackets => Interlocked.Read(ref _counters[NativeTtlLoop.Rewritten]);
 
-    public long DroppedIPv6Packets => Interlocked.Read(ref _ipv6Dropped);
+    public long DroppedIPv6Packets => Interlocked.Read(ref _counters[NativeTtlLoop.IPv6Dropped]);
 
     /// <summary>
     /// Outbound IPv6 packets the drop deliberately let through.
@@ -124,7 +134,7 @@ public sealed class HotspotTtlFix : IHotspotTtlFix
     /// the card can show that the exemption is doing something rather than leaving the
     /// user to infer it from DNS having stopped failing.
     /// </remarks>
-    public long ForwardedIPv6Packets => Interlocked.Read(ref _ipv6Forwarded);
+    public long ForwardedIPv6Packets => Interlocked.Read(ref _counters[NativeTtlLoop.IPv6Forwarded]);
 
     /// <summary>
     /// Packets put back the way they arrived because the checksum could not be redone.
@@ -135,7 +145,7 @@ public sealed class HotspotTtlFix : IHotspotTtlFix
     /// stall the connection rather than merely leave it recognisable. Those packets go
     /// out unmodified instead, which costs the feature and not the link.
     /// </remarks>
-    public long ChecksumFailures => Interlocked.Read(ref _checksumFailures);
+    public long ChecksumFailures => Interlocked.Read(ref _counters[NativeTtlLoop.ChecksumFailures]);
 
     /// <summary>
     /// Starts rewriting on one adapter, replacing any rule already in place.
@@ -185,10 +195,8 @@ public sealed class HotspotTtlFix : IHotspotTtlFix
             InterfaceIndex = interfaceIndex;
             IsActive = true;
 
-            Interlocked.Exchange(ref _rewritten, 0);
-            Interlocked.Exchange(ref _ipv6Dropped, 0);
-            Interlocked.Exchange(ref _ipv6Forwarded, 0);
-            Interlocked.Exchange(ref _checksumFailures, 0);
+
+            Array.Clear(_counters);
             Interlocked.Exchange(ref _checksumFailureLogged, 0);
             Interlocked.Exchange(ref _minecraftSplitLogged, 0);
             Interlocked.Exchange(ref _minecraftSplitFailureLogged, 0);
@@ -200,7 +208,14 @@ public sealed class HotspotTtlFix : IHotspotTtlFix
             var handle = _handle;
             var stopping = _stopping.Token;
 
-            _worker = new Thread(() => Loop(handle, stopping))
+            var problem = "it is switched off or failed earlier";
+            var native = _nativeFaulted || !UseNativeLoop ? null : NativeTtlLoop.TryGet(out problem);
+            if (native is null)
+            {
+                _log?.Invoke($"Native packet path unavailable, using the built-in one: {problem}");
+            }
+
+            _worker = new Thread(() => Work(native, handle, settings, stopping))
             {
                 IsBackground = true,
                 Name = "DpiBypass.TtlFix",
@@ -256,6 +271,7 @@ public sealed class HotspotTtlFix : IHotspotTtlFix
             }
 
             _stopping.Cancel();
+            Interlocked.Exchange(ref _counters[NativeTtlLoop.Stop], 1);
             _handle.Shutdown();
 
             try
@@ -329,6 +345,110 @@ public sealed class HotspotTtlFix : IHotspotTtlFix
             : $"outbound and ifIdx == {interfaceIndex} and ({ipv4} or {ipv6})";
     }
 
+    /// <summary>Moves packets until the rule is removed, and takes it down if that ends early.</summary>
+    private void Work(NativeTtlLoop? native, WinDivertHandle handle, TtlFixSettings settings, CancellationToken stopping)
+    {
+        try
+        {
+            if (native is null)
+            {
+                Loop(handle, stopping);
+            }
+            else if (native.Run(handle.DangerousGetHandle(), settings, _counters, OnNativeEvent) is var result
+                && !stopping.IsCancellationRequested)
+            {
+                // Negative is a fault of the library rather than of the driver, and the
+                // next rule should not be handed to it again.
+                _nativeFaulted |= result < 0;
+                _log?.Invoke($"TTL fix worker stopped: the native loop returned {result}.");
+            }
+        }
+        catch (Exception ex)
+        {
+            _log?.Invoke($"TTL fix worker stopped: {ex.Message}");
+        }
+        finally
+        {
+            if (!stopping.IsCancellationRequested)
+            {
+                // The kernel rule outlives the worker: WinDivert keeps diverting matched
+                // packets into a queue nobody drains and the driver drops them once it
+                // fills, which black-holes the adapter while IsActive still claims all is
+                // well. Clear() joins this very thread, so it has to run somewhere else.
+                _log?.Invoke("Removing the TTL rule so the adapter is not left black-holed.");
+
+                // Task.Run, not QueueUserWorkItem: an exception escaping a work item
+                // is unhandled on a thread pool thread and ends the process, and the
+                // teardown below touches a cancellation source a concurrent stop may
+                // already have disposed. A faulted task is merely observed and logged.
+                _ = Task.Run(() => TearDownAfterFailure(handle))
+                    .ContinueWith(
+                        t => _log?.Invoke($"TTL rule teardown failed: {t.Exception?.GetBaseException().Message}"),
+                        TaskContinuationOptions.OnlyOnFaulted);
+            }
+        }
+    }
+
+    private void OnNativeEvent(NativeTtlEvent kind)
+    {
+        switch (kind)
+        {
+            case NativeTtlEvent.Drift:
+                ReassertAfterDrift();
+                break;
+            case NativeTtlEvent.LoginSplit:
+            case NativeTtlEvent.TransferSplit:
+                NoteMinecraftSplit(kind == NativeTtlEvent.TransferSplit);
+                break;
+            case NativeTtlEvent.SplitFailed:
+                NoteMinecraftSplitFailure();
+                break;
+            case NativeTtlEvent.ChecksumFailed:
+                NoteChecksumFailure();
+                break;
+        }
+    }
+
+    private void ReassertAfterDrift()
+    {
+        _log?.Invoke("Vodafone: ordinary packets are leaving at the wrong TTL again; "
+            + "re-applying the adapter's hop limit.");
+        _ = _native.Reassert();
+    }
+
+    private void NoteChecksumFailure()
+    {
+        if (Interlocked.Exchange(ref _checksumFailureLogged, 1) == 0)
+        {
+            _log?.Invoke("TTL fix: checksum could not be recalculated; "
+                + "affected packets are forwarded unmodified.");
+        }
+    }
+
+    /// <summary>
+    /// Once per kind. A server that moves the player between lobbies does this over and
+    /// over, and the transfer line is what shows that step is being handled rather than
+    /// only the first login.
+    /// </summary>
+    private void NoteMinecraftSplit(bool transfer)
+    {
+        var kind = transfer ? 2 : 1;
+        if ((Interlocked.Or(ref _minecraftSplitLogged, kind) & kind) == 0)
+        {
+            _log?.Invoke($"Vodafone: Minecraft Java {(transfer ? "transfer" : "login")} "
+                + "handshake segmented (4-byte prefix).");
+        }
+    }
+
+    private void NoteMinecraftSplitFailure()
+    {
+        if (Interlocked.Exchange(ref _minecraftSplitFailureLogged, 1) == 0)
+        {
+            _log?.Invoke("Vodafone: Minecraft segmentation failed; forwarding the original packet.");
+        }
+    }
+
+    /// <summary>The managed loop, for when the native library is not there to run.</summary>
     private void Loop(WinDivertHandle handle, CancellationToken stopping)
     {
         var buffer = ArrayPool<byte>.Shared.Rent(MaxPacket);
@@ -366,15 +486,13 @@ public sealed class HotspotTtlFix : IHotspotTtlFix
                 {
                     if (RecalculateIpChecksum(packet, ref address))
                     {
-                        Interlocked.Increment(ref _rewritten);
+                        Interlocked.Increment(ref _counters[NativeTtlLoop.Rewritten]);
 
                         // A stream of these means the adapter is no longer sending at the
                         // value natively and every game packet is being diverted again.
                         if (!address.Impostor && _drift.NoteRewrite(DateTime.UtcNow.Ticks))
                         {
-                            _log?.Invoke("Vodafone: ordinary packets are leaving at the wrong TTL again; "
-                                + "re-applying the adapter's hop limit.");
-                            _ = _native.Reassert();
+                            ReassertAfterDrift();
                         }
                     }
                     else
@@ -384,13 +502,9 @@ public sealed class HotspotTtlFix : IHotspotTtlFix
                         // back the way it arrived costs the rewrite for this packet and
                         // keeps the connection working, which is the right way round.
                         packet[rewrite.Offset] = rewrite.Previous;
-                        Interlocked.Increment(ref _checksumFailures);
+                        Interlocked.Increment(ref _counters[NativeTtlLoop.ChecksumFailures]);
 
-                        if (Interlocked.Exchange(ref _checksumFailureLogged, 1) == 0)
-                        {
-                            _log?.Invoke("TTL fix: checksum could not be recalculated; "
-                                + "affected packets are forwarded unmodified.");
-                        }
+                        NoteChecksumFailure();
                     }
                 }
 
@@ -406,55 +520,22 @@ public sealed class HotspotTtlFix : IHotspotTtlFix
                         && handle.Send(first, ref firstAddress)
                         && handle.Send(second, ref secondAddress))
                     {
-                        // Once per kind. A server that moves the player between lobbies
-                        // does this over and over, and the transfer line is what shows
-                        // that step is being handled rather than only the first login.
-                        var kind = transfer ? 2 : 1;
-                        if ((Interlocked.Or(ref _minecraftSplitLogged, kind) & kind) == 0)
-                        {
-                            _log?.Invoke($"Vodafone: Minecraft Java {(transfer ? "transfer" : "login")} "
-                                + "handshake segmented (4-byte prefix).");
-                        }
+                        NoteMinecraftSplit(transfer);
 
                         continue;
                     }
 
                     // If only the prefix was sent, the unchanged original overlaps it
                     // with identical bytes. TCP reassembly safely supplies the remainder.
-                    if (Interlocked.Exchange(ref _minecraftSplitFailureLogged, 1) == 0)
-                    {
-                        _log?.Invoke("Vodafone: Minecraft segmentation failed; forwarding the original packet.");
-                    }
+                    NoteMinecraftSplitFailure();
                 }
 
                 handle.Send(packet, ref address);
             }
         }
-        catch (Exception ex)
-        {
-            _log?.Invoke($"TTL fix worker stopped: {ex.Message}");
-        }
         finally
         {
             ArrayPool<byte>.Shared.Return(buffer);
-
-            if (!stopping.IsCancellationRequested)
-            {
-                // The kernel rule outlives the worker: WinDivert keeps diverting matched
-                // packets into a queue nobody drains and the driver drops them once it
-                // fills, which black-holes the adapter while IsActive still claims all is
-                // well. Clear() joins this very thread, so it has to run somewhere else.
-                _log?.Invoke("Removing the TTL rule so the adapter is not left black-holed.");
-
-                // Task.Run, not QueueUserWorkItem: an exception escaping a work item
-                // is unhandled on a thread pool thread and ends the process, and the
-                // teardown below touches a cancellation source a concurrent stop may
-                // already have disposed. A faulted task is merely observed and logged.
-                _ = Task.Run(() => TearDownAfterFailure(handle))
-                    .ContinueWith(
-                        t => _log?.Invoke($"TTL rule teardown failed: {t.Exception?.GetBaseException().Message}"),
-                        TaskContinuationOptions.OnlyOnFaulted);
-            }
         }
     }
 
@@ -510,18 +591,18 @@ public sealed class HotspotTtlFix : IHotspotTtlFix
                 switch (HotspotIpv6Policy.Decide(packet))
                 {
                     case Ipv6Disposition.Drop:
-                        Interlocked.Increment(ref _ipv6Dropped);
+                        Interlocked.Increment(ref _counters[NativeTtlLoop.IPv6Dropped]);
                         return false;
 
                     // Never reaches the operator, and neighbour discovery is discarded by
                     // the receiver unless its hop limit is still 255. Rewriting it would
                     // break the plumbing the exemption exists to protect.
                     case Ipv6Disposition.ForwardOnLink:
-                        Interlocked.Increment(ref _ipv6Forwarded);
+                        Interlocked.Increment(ref _counters[NativeTtlLoop.IPv6Forwarded]);
                         return true;
 
                     default:
-                        Interlocked.Increment(ref _ipv6Forwarded);
+                        Interlocked.Increment(ref _counters[NativeTtlLoop.IPv6Forwarded]);
                         break;
                 }
             }

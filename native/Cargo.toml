@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["engine", "recovery"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
+# Unwinding stays on: a panic in the packet loop is caught at the C boundary and hands
+# the traffic back to Windows. Aborting would take the whole engine with it.
+panic = "unwind"

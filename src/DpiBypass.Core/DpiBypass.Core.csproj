@@ -23,6 +23,17 @@
     </Content>
   </ItemGroup>
 
+  <!-- The Rust packet path. A checkout without a Rust toolchain still builds and runs;
+       HotspotTtlFix then uses its own loop. -->
+  <Import Project="../../native/native.props" />
+  <ItemGroup Condition="Exists('$(NativeOutput)dpibypass_native.dll')">
+    <Content Include="$(NativeOutput)dpibypass_native.dll">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <Link>DpiBypass.Native.dll</Link>
+    </Content>
+  </ItemGroup>
+
   <ItemGroup>
     <!-- So the tests can pin implementation details that must not drift, such as the
          exact kernel filter the TTL fix installs. -->

@@ -6,6 +6,7 @@
     <UseWPF>true</UseWPF>
     <!-- Only for the tray icon; WPF has no first party shell notification area API. -->
     <UseWindowsForms>true</UseWindowsForms>
+    <StartupObject>DpiBypass.App.Program</StartupObject>
     <AssemblyName>DpiBypass</AssemblyName>
     <RootNamespace>DpiBypass.App</RootNamespace>
     <ApplicationIcon>Assets\dpibypass.ico</ApplicationIcon>
@@ -86,13 +87,20 @@
     </Content>
   </ItemGroup>
 
-  <!-- The same self-contained apphost under a different process name is the DNS
-       crash watchdog. Keeping it separate means ending/crashing DpiBypass.exe does
-       not also remove the process whose only job is to put system DNS back. -->
+  <!-- DpiBypass.Recovery.exe waits for the engine to end and puts system DNS back if it
+       died. Separately named, so ending DpiBypass.exe does not also remove the process
+       whose only job is to clean up after it; and written in Rust, because it is resident
+       for as long as protection is on and only ever waits. Without a Rust build the same
+       apphost under that name does the job, at the price of a second .NET runtime. -->
+  <Import Project="../../native/native.props" />
   <Target Name="CreateDnsRecoveryHost" AfterTargets="Publish">
-    <Copy SourceFiles="$(PublishDir)$(AssemblyName).exe"
+    <PropertyGroup>
+      <RecoveryHost>$(NativeOutput)dpibypass-recovery.exe</RecoveryHost>
+      <RecoveryHost Condition="!Exists('$(RecoveryHost)')">$(PublishDir)$(AssemblyName).exe</RecoveryHost>
+    </PropertyGroup>
+    <Copy SourceFiles="$(RecoveryHost)"
           DestinationFiles="$(PublishDir)DpiBypass.Recovery.exe"
-          Condition="Exists('$(PublishDir)$(AssemblyName).exe')" />
+          Condition="Exists('$(RecoveryHost)')" />
   </Target>
 
 </Project>

@@ -52,6 +52,16 @@ jobs:
         shell: pwsh
         run: ./tools/fetch-windivert.ps1
 
+      - name: Build and test the Rust packet path and recovery process
+        shell: pwsh
+        working-directory: native
+        run: |
+          rustup target add x86_64-pc-windows-msvc
+          cargo test --locked --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw 'Rust tests failed' }
+          cargo build --locked --release --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw 'Rust build failed' }
+
       - name: Restore
         shell: pwsh
         run: |
@@ -61,10 +71,16 @@ jobs:
 
       - name: Run the unit tests
         shell: pwsh
+        env:
+          # The library was built above, so a test that cannot find it has to fail; and
+          # this machine is thrown away afterwards, so the real driver may be loaded.
+          DPIBYPASS_REQUIRE_NATIVE: '1'
+          DPIBYPASS_DRIVER_TESTS: '1'
         run: >
           dotnet test tests/DpiBypass.Tests/DpiBypass.Tests.csproj
           --configuration Release
           --logger "trx;LogFileName=tests.trx"
+          --logger "console;verbosity=normal"
           --results-directory artifacts/test-results
 
       - name: Run the script and resource tests
@@ -108,13 +124,17 @@ jobs:
       - name: Check the payload is complete
         shell: pwsh
         run: |
-          $required = @('DpiBypass.exe', 'DpiBypass.Recovery.exe', 'DpiBypass.Core.dll', 'WinDivert.dll', 'WinDivert64.sys')
+          $required = @('DpiBypass.exe', 'DpiBypass.Recovery.exe', 'DpiBypass.Core.dll', 'DpiBypass.Native.dll', 'WinDivert.dll', 'WinDivert64.sys')
           $missing = @()
           foreach ($name in $required) {
             if (-not (Test-Path "artifacts/publish/$name")) { $missing += $name }
           }
           if ($missing.Count -gt 0) {
             throw "Publish output is missing: $($missing -join ', ')"
+          }
+          # Both names have a .NET stand-in for checkouts without Rust; a release must not.
+          if ((Get-Item 'artifacts/publish/DpiBypass.Recovery.exe').Length -eq (Get-Item 'artifacts/publish/DpiBypass.exe').Length) {
+            throw 'DpiBypass.Recovery.exe is the .NET copy, not the Rust build.'
           }
           # A driver that is not validly signed will not load, so fail here rather
           # than shipping an installer that cannot start the engine. Only the .sys is

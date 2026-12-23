@@ -180,7 +180,6 @@ public partial class App : Application
 
         StartupTrace.Mark("App.OnStartup girildi");
 
-        PinWorkingDirectory();
         StartupTrace.Mark($"çalışma klasörü sabitlendi: {AppContext.BaseDirectory}");
 
         // Startup runs before the dispatcher loop, so an exception escaping here kills
@@ -195,39 +194,6 @@ public partial class App : Application
         {
             ReportFatal(ex);
             Shutdown(1);
-        }
-    }
-
-    /// <summary>
-    /// Moves the process off whatever directory it was launched from, onto its own.
-    /// </summary>
-    /// <remarks>
-    /// A process inherits the current directory of whoever started it, and the things
-    /// that start this one are not careful with it: the installer runs the app from a
-    /// temporary folder it deletes as it exits, and the one line installer runs it
-    /// from a shell whose directory may not even exist by then. A current directory
-    /// that has been deleted is not a harmless detail on Windows - every
-    /// <c>CreateProcess</c> made from it fails with "the system cannot find the path
-    /// specified", so registering the logon task and configuring DNS both report a
-    /// path error that has nothing to do with either. It is also where the loader
-    /// looks first for a DLL or an executable named without a path, which is a
-    /// planting risk in a process running as administrator. The install folder cannot
-    /// be deleted while the running executable is in it, so it is always a valid
-    /// answer.
-    /// </remarks>
-    private static void PinWorkingDirectory()
-    {
-        try
-        {
-            var install = AppContext.BaseDirectory;
-            if (!string.IsNullOrEmpty(install) && Directory.Exists(install))
-            {
-                Directory.SetCurrentDirectory(install);
-            }
-        }
-        catch (Exception)
-        {
-            // Nothing here is fatal; the helpers all resolve absolute paths anyway.
         }
     }
 
@@ -252,14 +218,6 @@ public partial class App : Application
     /// error dialog and nothing else.
     /// </para>
     /// </remarks>
-    private async Task RunEngineHelperAsync(string[] args)
-    {
-        var result = 1;
-        try { result = await EngineHelper.RunAsync(args); }
-        catch (Exception) { AppLog.Error("Ayrıcalıklı motor başlatılamadı veya kapatıldı."); }
-        finally { AppLog.Shutdown(); Shutdown(result); }
-    }
-
     private void Start(StartupEventArgs e)
     {
         AppPaths.MigrateLegacyState();
@@ -268,23 +226,6 @@ public partial class App : Application
         AppLog.Info($"{AppPaths.ProductName} başlatılıyor · {AppPaths.Author}");
         AppLog.Info($"Sürüm {typeof(App).Assembly.GetName().Version?.ToString(4) ?? "-"} · "
             + $"klasör: {AppPaths.InstallDirectory} · komut satırı: {(e.Args.Length == 0 ? "(yok)" : string.Join(' ', e.Args))}");
-
-        if (e.Args.Length > 0 && e.Args[0] == EngineHelper.Switch)
-        {
-            _ = RunEngineHelperAsync(e.Args); return;
-        }
-
-        // The installer, the uninstaller and the command line share this executable.
-        if (CommandLineTasks.IsHeadlessVerb(e.Args))
-        {
-            // Before anything that could stop and wait. Setup starts its housekeeping
-            // hidden and then waits for it to exit, so on that path this process may
-            // never put up a dialog and may never run without a deadline.
-            CommandLineTasks.BeginUnattended(e.Args);
-            InstallExceptionHandlers();
-            _ = RunHeadlessAsync(e.Args);
-            return;
-        }
 
         _selfTest = StartupPlan.HasSwitch(e.Args, SelfTestSwitch);
 
@@ -1363,25 +1304,6 @@ public partial class App : Application
             AppLog.Error("Bildirim alanı simgesi oluşturulamadı", ex);
             _tray = null;
             return false;
-        }
-    }
-
-    private async Task RunHeadlessAsync(string[] args)
-    {
-        var exitCode = 0;
-        try
-        {
-            await CommandLineTasks.TryRunAsync(args).ConfigureAwait(true);
-            exitCode = Environment.ExitCode;
-        }
-        catch (Exception ex)
-        {
-            AppLog.Error("Komut çalıştırılamadı", ex);
-            exitCode = 1;
-        }
-        finally
-        {
-            Shutdown(exitCode);
         }
     }
 

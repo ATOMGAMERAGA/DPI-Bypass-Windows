@@ -1,0 +1,11 @@
+[package]
+name = "dpibypass-native"
+description = "The per-packet path of Vodafone Sinirsiz Modu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "dpibypass_native"
+crate-type = ["cdylib", "rlib"]

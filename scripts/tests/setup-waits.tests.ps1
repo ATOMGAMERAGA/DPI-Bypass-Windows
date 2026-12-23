@@ -31,14 +31,16 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSCommandPath))
 $commandLinePath = Join-Path $root 'src/DpiBypass.App/CommandLineTasks.cs'
 $appPath = Join-Path $root 'src/DpiBypass.App/App.xaml.cs'
+$programPath = Join-Path $root 'src/DpiBypass.App/Program.cs'
 $installerPath = Join-Path $root 'installer/DpiBypass.iss'
 
-foreach ($path in @($commandLinePath, $appPath, $installerPath)) {
+foreach ($path in @($commandLinePath, $appPath, $programPath, $installerPath)) {
     if (-not (Test-Path $path)) { throw "not found: $path" }
 }
 
 $commandLine = Get-Content -Path $commandLinePath -Raw
 $app = Get-Content -Path $appPath -Raw
+$program = Get-Content -Path $programPath -Raw
 $installer = Get-Content -Path $installerPath -Raw
 
 $failures = New-Object System.Collections.Generic.List[string]
@@ -159,9 +161,9 @@ Test-Case 'the verbs the installer runs are marked unattended and carry a deadli
 }
 
 Test-Case 'an unattended run is armed before anything that could block' {
-    $start = Get-MethodBody $app 'private void Start(StartupEventArgs e)'
+    $start = Get-MethodBody $program 'private static int RunHeadless(string[] args)'
     $arm = $start.IndexOf('CommandLineTasks.BeginUnattended', [StringComparison]::Ordinal)
-    $run = $start.IndexOf('RunHeadlessAsync', [StringComparison]::Ordinal)
+    $run = $start.IndexOf('TryRunAsync', [StringComparison]::Ordinal)
 
     if ($arm -lt 0) { throw 'startup never marks an unattended run' }
     if ($run -lt 0) { throw 'the headless path was not found' }

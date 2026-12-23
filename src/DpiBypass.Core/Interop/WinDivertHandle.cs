@@ -43,6 +43,9 @@ public sealed class WinDivertHandle : IDisposable
         }
     }
 
+    /// <summary>The raw handle, for a native reader that is stopped by <see cref="Shutdown"/>.</summary>
+    internal nint DangerousGetHandle() => Current;
+
     public static WinDivertHandle Open(string filter, WinDivertLayer layer, short priority, WinDivertFlags flags)
     {
         var handle = WinDivertNative.Open(filter, layer, priority, flags);
