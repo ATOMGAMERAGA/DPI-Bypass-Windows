@@ -170,7 +170,7 @@ function Wait-Window([string] $Burst) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $script:window = [IntPtr]::Zero
     while ($clock.Elapsed.TotalSeconds -lt 40) {
-        $found = [Desk]::FindWindowW($null, 'DPI Bypass')
+        $found = [Desk]::FindWindowW([NullString]::Value, 'DPI Bypass')
         if ($found -ne [IntPtr]::Zero -and [Desk]::IsWindowVisible($found)) {
             $script:window = $found
             if ($Burst) { Get-Burst $Burst 1600 }
