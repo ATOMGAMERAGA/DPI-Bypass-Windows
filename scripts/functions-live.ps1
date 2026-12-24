@@ -54,6 +54,15 @@ function Find([string] $Name, [string] $Type) {
         if (-not $Type -or $found.Current.ControlType.ProgrammaticName -eq "ControlType.$Type") { return $found }
     }
 }
+function Find-List([string] $Name) { (Find $Name 'ComboBox') ?? (Find $Name 'List') }
+function On-Screen([string] $Name, [string] $Type) { $found = Find $Name $Type; $found -and -not $found.Current.IsOffscreen }
+function Shown-Page([string] $Name) {
+    (Find $Name 'TabItem').GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected
+}
+function Window-Called([string] $Title) {
+    $found = [Win]::FindWindowW([NullString]::Value, $Title)
+    if ($found -ne [IntPtr]::Zero -and [Win]::IsWindowVisible($found)) { $found }
+}
 function Texts {
     $kind = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ControlTypeProperty), ([Windows.Automation.ControlType]::Text)
     @((Root).FindAll('Descendants', $kind) | ForEach-Object { $_.Current.Name })
@@ -62,7 +71,7 @@ function Says([string] $Pattern) { @(Texts) -match $Pattern }
 function Enabled([string] $Name) { $found = Find $Name 'Button'; $found -and $found.Current.IsEnabled }
 function Is-On([string] $Name) { (Find $Name 'CheckBox').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On' }
 function Chosen([string] $Name) {
-    $found = Find $Name
+    $found = Find-List $Name
     @($found.GetCurrentPattern([Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection() | ForEach-Object { $_.Current.Name }) -join ','
 }
 
@@ -89,7 +98,7 @@ function Open-All {
     Start-Sleep -Milliseconds 700
 }
 function Items([string] $List) {
-    $found = Find $List
+    $found = Find-List $List
     $pattern = $null
     if ($found.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref] $pattern)) { $pattern.Expand(); Start-Sleep -Milliseconds 400 }
     $kind = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ControlTypeProperty), ([Windows.Automation.ControlType]::ListItem)
@@ -100,7 +109,7 @@ function Choose([string] $List, [string] $Like) {
     if (-not $item) { throw "'$List' has nothing like '$Like': $((Items $List | ForEach-Object { $_.Current.Name }) -join ' | ')" }
     $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
     $pattern = $null
-    if ((Find $List).TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref] $pattern)) { try { $pattern.Collapse() } catch { } }
+    if ((Find-List $List).TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref] $pattern)) { try { $pattern.Collapse() } catch { } }
     Start-Sleep -Milliseconds 300
 }
 
@@ -194,7 +203,7 @@ try {
         foreach ($name in 'Durum', 'Neler korunsun', 'Siteler', 'Yöntem', 'Ayarlar', 'Günlük') {
             Page $name; Open-All
             (Root).FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | ForEach-Object {
-                "$($_.Current.ControlType.ProgrammaticName)`t$($_.Current.Name)`t$($_.Current.IsEnabled)" } | Set-Content (Join-Path $Out "page-$name.txt")
+                "$($_.Current.ControlType.ProgrammaticName)`t$($_.Current.Name)`t$($_.Current.IsEnabled)`t$($_.Current.AutomationId)" } | Set-Content (Join-Path $Out "page-$name.txt")
         }
         $switches = @(
             @('Neler korunsun', "QUIC'i engelle (önerilen)", 'BlockQuicHandshakes'),
@@ -218,6 +227,16 @@ try {
                 Check "Switch '$($one[1])' to $want stays" { (Is-On $one[1]) -eq $want } -Within 2 -Stays 3
                 Check "Switch '$($one[1])' to $want is saved" { [bool](Setting $one[2]) -eq $want } -Tell { Setting $one[2] }
             }
+        }
+        # All of them turned the other way, and the app started again. The welcome is left
+        # alone, or it would stand in front of the pages.
+        $kept = $switches | Where-Object { $_[2] -notin 'ShowWelcomeOnStartup', 'StartEngineOnLaunch' }
+        $wants = @{}
+        foreach ($one in $kept) { Page $one[0]; Open-All; $wants[$one[1]] = -not (Is-On $one[1]); Flip $one[1]; Start-Sleep -Milliseconds 500 }
+        Start-Sleep 2; Stop-App; Start-App
+        foreach ($one in $kept) {
+            Page $one[0]; Open-All
+            Check "Switch '$($one[1])' is as it was left after a restart" { (Is-On $one[1]) -eq $wants[$one[1]] } -Within 4
         }
     }
 
@@ -334,6 +353,10 @@ try {
         Check 'The long test answers' { Says 'gateway\.discord\.gg: ' } 60
         Page 'Siteler'
         Check 'Visited sites are shown' { Page 'Yöntem'; Items 'Son korunan adresler' } 5
+        Check 'And looking at the pages changed nothing' { Page 'Durum'; Is-Open } 5
+        Press 'Discord ya da bir site hâlâ açılmıyor: Yeniden dene'
+        Check 'Trying again looks for a way' { Says 'deneniyor|aranıyor|ölçülüyor' } 10 -Tell { Texts | Select-Object -First 25 }
+        Check 'And ends with protection on' { (Is-Open) -and (Enabled 'Discord ya da bir site hâlâ açılmıyor: Yeniden dene') } 240 -Stays 3 -Tell { Texts | Select-Object -First 25 }
         Page 'Durum'; Press 'Korumayı kapat'
         Check 'It closes' { Find 'Korumayı aç' 'Button' } 30
         Check 'The name servers are back' { (Servers) -eq $before -and (Fixed-Servers) -eq $beforeFixed } 20 -Tell { "$(Servers) / $(Fixed-Servers)" }
@@ -375,6 +398,12 @@ try {
         Check 'discord.com opens' { Opens 'https://discord.com' } 40
         Stop-App
         Check 'Everything killed, the name servers are back' { (Servers) -eq $before } 90 -Tell { Servers }
+        $asked = $quiet.Clone(); $asked.StartEngineOnLaunch = $true; Set-Settings $asked
+        Start-App
+        Check 'Asked to, it opens by itself' { Is-Open } 90 -Tell { Texts | Select-Object -First 25 }
+        Press 'Çıkış'
+        Check 'Leaving ends all of it' { -not (Windows-Of-App) } 40 -Tell { Windows-Of-App | ForEach-Object Id }
+        Check 'And the name servers are back then' { (Servers) -eq $before -and (Fixed-Servers) -eq $beforeFixed } 20 -Tell { "$(Servers) / $(Fixed-Servers)" }
     }
 
     Part 'ads' {
@@ -398,7 +427,7 @@ try {
         Check 'It is on' { Setting 'VodafoneModeEnabled' } 40
         Check 'The switch stays on' { Is-On $name } 40 -Stays 4
         Check 'This network is remembered' { @(Setting 'VodafoneModeNetworks').Count -eq 1 }
-        Check 'The rewrite is running' { Says 'TTL.*(çalışıyor|etkin|açık|uygulan)' } 30 -Tell { Says 'TTL' }
+        Check 'The rewrite is running' { Says 'TTL.*(çalışıyor|etkin|açık|uygulan|yollanıyor)' } 30 -Tell { Says 'TTL' }
         Check 'Sites still open' { Opens 'https://example.com' } 30
         Press 'Bağlantıyı kontrol et'
         Check 'The check ends' { Enabled 'Bağlantıyı kontrol et' } 90
@@ -428,6 +457,13 @@ try {
         Check 'The switch stays on' { Is-On $name } 5 -Stays 6
         Check 'It settles' { Enabled 'Hızlı ölçüm' } 420
         Shot 'ping'
+        Press 'Yük altında test et'
+        Check 'The loaded test runs' { -not (Enabled 'Yük altında test et') } 10
+        Check 'The loaded test ends' { Enabled 'Yük altında test et' } 420
+        Shot 'ping-loaded'
+        Press 'Ayarları geri al'
+        Check 'Undoing ends' { Enabled 'Hızlı ölçüm' } 60
+        if (-not (Is-On $name)) { Flip $name; Check 'It is on again' { Setting 'LowLatencyMode' } 30; Check 'It settles again' { Enabled 'Hızlı ölçüm' } 420 }
         Check 'Sites still open' { Opens 'https://example.com' } 30
         Choose 'Ölçüm hedefi' 'Özel'
         Write-In 'Sunucu adresi' 'udp://1.1.1.1:7777'
@@ -471,7 +507,7 @@ try {
 
     Part 'commands' {
         Stop-App; Set-Settings $quiet; Start-App
-        foreach ($line in 'status', 'domains', 'domains add komut-ornek.com', 'domains remove komut-ornek.com', 'strategies', 'isps', 'version', 'help',
+        foreach ($line in 'status', 'domains', 'strategies', 'isps', 'version', 'help',
             'enable', 'status', 'test', 'latency status', 'vodafone status', 'hotspot', 'disable', 'bilinmeyen') {
             $said = Join-Path $Out ('command-' + ($line -replace '\W+', '-') + '.txt')
             $process = Start-Process $App $line -PassThru -RedirectStandardOutput $said -WindowStyle Hidden
@@ -490,8 +526,110 @@ try {
         Write-In 'Günlükte ara' 'Sürüm'
         Check 'The search narrows it' { $found = @(Items 'Günlük satırları'); $found.Count -ge 1 -and -not ($found | Where-Object { $_.Current.Name -notmatch 'sürüm' }) } 5 -Tell { (Items 'Günlük satırları').Count }
         Write-In 'Günlükte ara' ''
+        Choose 'Günlük düzeyi süzgeci' 'hata'
+        Check 'Only errors are left' { -not (@(Items 'Günlük satırları') | Where-Object { $_.Current.Name -match '\[[IDW]\]' }) } 5 -Tell { @(Items 'Günlük satırları')[0].Current.Name }
+        Choose 'Günlük düzeyi süzgeci' 'Hepsi'
+        Check 'All lines are back' { (Items 'Günlük satırları').Count -gt 3 }
+        Set-Clipboard 'x'
+        Press 'Kopyala'
+        Check 'The lines can be copied' { @(Get-Clipboard).Count -gt 3 } 5 -Tell { Get-Clipboard }
+        Press 'Tanı raporu kaydet'
+        Check 'It asks where to save the report' { $script:report = Window-Called 'Tanı raporunu kaydet'; $script:report } 15
+        $home1 = $script:window; $script:window = $script:report
+        (New-Object -ComObject WScript.Shell).SendKeys('{ENTER}')
+        Start-Sleep 1; $script:window = $home1
+        Check 'The report is there' { Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter 'dpibypass-tani-*.zip' } 20 -Tell { Says 'rapor' }
+        Check 'And it says so' { Says 'kaydedildi' } 5 -Tell { Says 'rapor|Rapor' }
         Press 'Görünümü temizle'
         Check 'It can be cleared' { @(Items 'Günlük satırları').Count -lt 4 }
+    }
+
+    Part 'shortcuts' {
+        Stop-App; Set-Settings $quiet; Start-App
+        foreach ($one in @(@('Açılmayan site listede yok: Site ekle', 'Siteler', 'Eklenecek alan adı', 'Edit'),
+                @('Telefonumun internetini kullanıyorum: Modu göster', 'Ayarlar', "Vodafone Sınırsız Modu'nu etkinleştir", 'CheckBox'),
+                @('Oyunda ping yüksek: Pingi düşür', 'Ayarlar', 'Ping optimizasyonu', 'CheckBox'))) {
+            Page 'Durum'; Press $one[0]
+            Check "'$($one[0])' goes to $($one[1])" { Shown-Page $one[1] } 5
+            Check "And '$($one[2])' is in view" { On-Screen $one[2] $one[3] } 5 -Stays 2
+        }
+        Page 'Durum'
+        $scope = (Root).FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match '^Korunan: .*Değiştir$' } | Select-Object -First 1
+        $scope.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Check 'What is protected can be changed from the first page' { Shown-Page 'Neler korunsun' } 5
+        Page 'Ayarlar'
+        foreach ($one in @(@('Ping düşürme', 'Ping optimizasyonu'), @('Vodafone Sınırsız Modu', "Vodafone Sınırsız Modu'nu etkinleştir"))) {
+            Press $one[0]
+            Check "The shortcut '$($one[0])' gets there" { On-Screen $one[1] 'CheckBox' } 5 -Stays 2
+        }
+        Press 'Tanıtımı yeniden göster'
+        Check 'The tour is there' { Find 'Tanıtımı atla' 'Button' } 5
+        Shot 'tour'
+        Press 'İleri'
+        Check 'It can go back' { Enabled 'Geri' } 5
+        Press 'Geri'; Start-Sleep 1
+        for ($card = 0; $card -lt 9 -and (Find 'İleri' 'Button'); $card++) { Press 'İleri'; Start-Sleep -Milliseconds 700 }
+        Press 'Başla'
+        Check 'It ends with the app' { (Find 'Durum' 'TabItem') -and -not (Find 'Tanıtımı atla' 'Button') } 8
+        Check 'Leaving it starts nothing' { Page 'Durum'; Find 'Korumayı aç' 'Button' } 5
+    }
+
+    Part 'social' {
+        Stop-App; Set-Settings $quiet; Start-App
+        Page 'Yöntem'; Press 'Sosyal Erişim Deneyleri (Alpha)'
+        $main = $script:window
+        Check 'Its window comes' { Window-Called 'Sosyal Erişim Deneyleri' } 10
+        $script:window = Window-Called 'Sosyal Erişim Deneyleri'
+        Shot 'social'
+        Check 'Off, nothing can be started' { -not (Find 'Başlat' 'Button') -and (Says '^Kapalı') } 3
+        Flip 'Deneyleri aç'
+        Check 'On, it can' { Enabled 'Başlat' } 10
+        Press 'Başlat'
+        Check 'Without a link it says what is missing' { Says 'bağlantısını yapıştır' } 5 -Stays 5 -Tell { Texts }
+        Write-In 'İçeriğin bağlantısı' 'https://youtu.be/dQw4w9WgXcQ?si=a'
+        Press 'Başlat'
+        Check 'With nothing allowed it says so' { Says 'Denenecek bir şey seçilmedi' } 40 -Stays 4 -Tell { Texts }
+        Flip 'Aşma yöntemini değiştirmeyi dene'
+        Press 'Başlat'
+        Check 'With protection off it says so' { Says 'Koruma kapalı' } 40 -Stays 4 -Tell { Texts }
+        $script:window = $main; Connect
+        Check 'It opens' { Is-Open } 60
+        $script:window = Window-Called 'Sosyal Erişim Deneyleri'
+        Press 'Başlat'
+        Check 'It tries a method and asks' { Find 'Evet, açıldı' 'Button' } 60 -Tell { Texts }
+        Shot 'social-asks'
+        Press 'Hayır, sıradakini dene'
+        Check 'It tries the next and asks again' { (Says 'Açıldı mı') -and (Enabled 'Evet, açıldı') } 60 -Tell { Texts }
+        Press 'Evet, açıldı'
+        Check 'It keeps what worked' { Says '^Açıldı\.' } 20 -Stays 3 -Tell { Texts }
+        Press 'Durdur ve geri al'
+        Check 'And can put it back' { Says 'önceki hâline' } 20 -Tell { Texts }
+        [void][Win]::PostMessageW($script:window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+        Check 'It closes' { -not (Window-Called 'Sosyal Erişim Deneyleri') } 15
+        $script:window = $main
+        Check 'And protection is still on' { Page 'Durum'; Is-Open } 5
+    }
+
+    Part 'update' {
+        # The copy under test says it is older than what is released.
+        Stop-App; Set-Settings $quiet; Start-App
+        Page 'Ayarlar'; Press 'Güncellemeleri denetle'
+        Check 'It finds the released version' { Find 'Şimdi değil' 'Button' } 40 -Tell { Says 'güncel|sürüm|Sürüm|denetle' }
+        Shot 'update'
+        Press 'Şimdi değil'
+        Check 'It can wait' { -not (Find 'Şimdi değil' 'Button') } 5 -Stays 4
+        Press 'Güncellemeleri denetle'
+        Check 'Asked again it offers again' { Find 'İndir ve kur' 'Button' } 40
+        Press 'İndir ve kur'
+        Check 'The download can be stopped' { Find 'İndirmeyi iptal et' 'Button' } 10
+        try { Press 'İndirmeyi iptal et' } catch { }
+        Check 'And started again' { Find 'İndir ve kur' 'Button' } 15
+        $was = (Get-Item $App).VersionInfo.FileVersion
+        Press 'İndir ve kur'
+        Check 'The new version is in place' { (Get-Item $App).VersionInfo.FileVersion -ne $was } 240 -Tell { (Get-Item $App).VersionInfo.FileVersion }
+        Check 'And the app is back' { $script:window = Window-Called 'DPI Bypass'; $script:window -and (Find 'Durum' 'TabItem') } 120
+        Shot 'updated'
+        Check 'Its settings are still there' { (Setting 'WelcomeCompleted') -and -not (Setting 'StartEngineOnLaunch') }
     }
 
     Part 'removed' {

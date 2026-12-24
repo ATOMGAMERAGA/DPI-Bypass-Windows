@@ -27,7 +27,7 @@ public sealed partial class RemoteProtectionClient
     private volatile bool _connectionLost;
     /// <summary>Consecutive status polls that may fail before the helper is declared gone.</summary>
     private const int SnapshotFailureLimit = 3;
-    private const string EngineUnavailable = "Ayrıcalıklı motor bağlantısı kesildi; yeniden başlat.";
+    private const string EngineUnavailable = "Koruma motoru beklenmedik şekilde kapandı. Korumayı yeniden açınca kendini toparlar.";
     private readonly bool _isolatedUiTest;
     private volatile bool _live = true;
     private CancellationTokenSource? _watch;
@@ -85,7 +85,16 @@ public sealed partial class RemoteProtectionClient
         Settings.SocialAccess, () => State is ProtectionState.Running or ProtectionState.Degraded && !IsFilterDown,
         host => CanProtectHost(host, "chrome.exe"), host => CanProtectHost(host, "DpiBypass.exe"));
 
-    private async Task<ProtectionRpcClient> ConnectionAsync(CancellationToken token)
+    /// <summary>How many times somebody has answered "no" to the permission prompt.</summary>
+    private int _refusals;
+
+    /// <param name="refusals">
+    /// How many refusals there had been when this was asked for. One answer is enough for
+    /// everything that was already waiting for it: at start-up that is several things, and
+    /// each used to put the same question up again. Zero means never ask a second time,
+    /// which is right for a setting being saved behind the user's back.
+    /// </param>
+    private async Task<ProtectionRpcClient> ConnectionAsync(CancellationToken token, int refusals)
     {
         // A helper that is known to be gone fails at once. Trying its pipe again cost every
         // later click a five second connect timeout on the UI thread - a frozen window
@@ -98,11 +107,82 @@ public sealed partial class RemoteProtectionClient
         try
         {
             if (_rpc is not null) return _rpc;
-            _rpc = await _connect(token).ConfigureAwait(false);
+            if (_refusals != refusals) throw new InvalidOperationException(PermissionDeclined);
+            try
+            {
+                _rpc = await _connect(token).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException ex) when (ex.Message == PermissionDeclined)
+            {
+                Interlocked.Increment(ref _refusals);
+                throw;
+            }
+
             _updates = Task.Run(UpdateLoopAsync);
+            if (_saveFailedHere) SaveSettingsWithoutBlockingWindow();
             return _rpc;
         }
         finally { _connectionGate.Release(); }
+    }
+
+    private const string PermissionDeclined = "PERMISSION_DECLINED";
+
+    /// <summary>
+    /// Starts a new helper in place of one that is gone, because the user asked for
+    /// protection and there is nothing else that could give it to them.
+    /// </summary>
+    /// <returns>Whether there was one to replace.</returns>
+    private async Task<bool> ReviveAsync(CancellationToken token)
+    {
+        if (!_connectionLost) return false;
+        await _connectionGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            if (!_connectionLost) return false;
+            _rpc = null;
+
+            // A new helper counts from one. Kept, the old numbers would make everything it
+            // says look like something already heard.
+            lock (_snapshotGate)
+            {
+                _snapshot = _snapshot with { Sequence = 0 };
+                Interlocked.Exchange(ref _eventSequence, 0);
+            }
+
+            _connectionLost = false;
+        }
+        finally { _connectionGate.Release(); }
+
+        try
+        {
+            await ConnectionAsync(token, Volatile.Read(ref _refusals)).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            _connectionLost = true;
+            throw;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Protection on. If the engine had died, everything it was doing besides comes back too.
+    /// </summary>
+    private async Task StartReviving(CancellationToken token)
+    {
+        var revived = await ReviveAsync(token).ConfigureAwait(false);
+        await CallAsync(nameof(StartAsync), [], token).ConfigureAwait(false);
+        if (!revived) return;
+
+        _ = Quietly(() => CallAsync(nameof(StartIndependentFeaturesAsync), [], _stopping.Token));
+        _ = Quietly(() => CallAsync(nameof(RunStartupHotspotCheckAsync), [], _stopping.Token));
+
+        static async Task Quietly(Func<Task> work)
+        {
+            try { await work().ConfigureAwait(false); }
+            catch (Exception) { /* The switches of both show whether they are on. */ }
+        }
     }
 
     private async Task UpdateLoopAsync()
@@ -174,6 +254,8 @@ public sealed partial class RemoteProtectionClient
     };
     private async Task<ProtectionResponse> InvokeAsync(string method, object?[] arguments, CancellationToken token)
     {
+        var refusals = Volatile.Read(ref _refusals);
+
         // A queued network-settings save may first roll back Alpha. Its rollback
         // RPC must not wait for the save task that is awaiting that same rollback.
         if (method is not (nameof(TryAcquireExperiment) or nameof(TryWriteExperiment)
@@ -182,7 +264,7 @@ public sealed partial class RemoteProtectionClient
         if (_social is not null && (InvalidatesSocialContext(method)
             || method == nameof(SaveSettings) && (Settings.DnsMode != _lastSettings.DnsMode || Settings.Scope != _lastSettings.Scope)))
             await _social.Coordinator.StopAsync("CONTEXT_CHANGED").ConfigureAwait(false);
-        var rpc = await ConnectionAsync(token).ConfigureAwait(false);
+        var rpc = await ConnectionAsync(token, refusals).ConfigureAwait(false);
         var request = Request(method, arguments);
         using var registration = token.Register(() => _ = CancelRequestAsync(rpc, request.Id));
         var response = await rpc.SendAsync(request, token).ConfigureAwait(false);
@@ -230,7 +312,7 @@ public sealed partial class RemoteProtectionClient
                 {
                     if (_social is not null && InvalidatesSocialContext(method))
                         await _social.Coordinator.StopAsync("CONTEXT_CHANGED").ConfigureAwait(false);
-                    var rpc = await ConnectionAsync(_stopping.Token).ConfigureAwait(false);
+                    var rpc = await ConnectionAsync(_stopping.Token, refusals: 0).ConfigureAwait(false);
                     var response = await rpc.SendAsync(Request(method, arguments), _stopping.Token).ConfigureAwait(false);
                     Accept(response);
                     if (!response.Ok) throw new InvalidOperationException(response.Error ?? "HELPER_OPERATION_FAILED");
@@ -301,14 +383,17 @@ public sealed partial class RemoteProtectionClient
                 {
                     await previous.ConfigureAwait(false);
                     if (changesNetwork && _social is not null) await _social.Coordinator.StopAsync("CONTEXT_CHANGED").ConfigureAwait(false);
-                    var rpc = await ConnectionAsync(_stopping.Token).ConfigureAwait(false);
+                    var rpc = await ConnectionAsync(_stopping.Token, refusals: 0).ConfigureAwait(false);
                     var request = Request(nameof(SaveSettings), []) with { Settings = pending };
                     var response = await rpc.SendAsync(request, _stopping.Token).ConfigureAwait(false);
                     Accept(response);
                     if (!response.Ok) throw new InvalidOperationException("SETTINGS_SAVE_FAILED");
+                    ClearLocalSaveFailure();
                 }
+                catch (OperationCanceledException) when (_stopping.IsCancellationRequested) { }
                 catch (Exception)
                 {
+                    _saveFailedHere = true;
                     var failure = new ConfigSaveResult(ConfigSaveFailure.AccessDenied, "HELPER_UNAVAILABLE");
                     lock (_snapshotGate) _snapshot = _snapshot with { LastSaveFailure = failure, StatusDetail = "Ayarlar yardımcı sürece kaydedilemedi; tekrar dene." };
                     SaveStatusChanged?.Invoke(failure);
@@ -316,6 +401,31 @@ public sealed partial class RemoteProtectionClient
                 }
             });
         }
+    }
+
+    private volatile bool _saveFailedHere;
+
+    /// <summary>
+    /// The helper only reports a save that changed from working to failing or back. A failure
+    /// to reach it at all happened on this side, so this side has to take the warning down.
+    /// </summary>
+    private void ClearLocalSaveFailure()
+    {
+        if (!_saveFailedHere) return;
+        _saveFailedHere = false;
+        SaveStatusChanged?.Invoke(LastSaveFailure);
+    }
+
+    /// <summary>
+    /// Sends the settings as they are here and has them written. The helper's own copy is
+    /// not enough: what could not be saved may never have reached it.
+    /// </summary>
+    private async Task<bool> SendAndSaveAsync()
+    {
+        await CallAsync(nameof(SaveSettings), [], default).ConfigureAwait(false);
+        var saved = await CallAsync<bool>(nameof(RetrySave), [], default).ConfigureAwait(false);
+        if (saved) ClearLocalSaveFailure();
+        return saved;
     }
 
     private static readonly PropertyInfo[] SettingProperties = typeof(AppSettings).GetProperties()

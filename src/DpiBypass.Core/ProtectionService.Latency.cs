@@ -105,6 +105,7 @@ public sealed partial class ProtectionService
         }
 
         run.Source.Dispose();
+        SettleLatencyResult();
         ReleaseIdleLatencyResources();
         Changed?.Invoke();
     }
@@ -135,7 +136,7 @@ public sealed partial class ProtectionService
 
         try
         {
-            PublishLatency(Working(LatencyOptimizationStatus.QuickTesting, "Hızlı test çalışıyor…"));
+            ShowTestRunning(LatencyOptimizationStatus.QuickTesting, "Hızlı test çalışıyor…");
 
             if (Settings.Latency.TargetKind == LatencyTargetKind.Application)
             {
@@ -191,7 +192,7 @@ public sealed partial class ProtectionService
                 Instruction = string.Empty,
             });
 
-            PublishLatency(Working(LatencyOptimizationStatus.LoadTesting, "Derin test başlatılıyor…"));
+            ShowTestRunning(LatencyOptimizationStatus.LoadTesting, "Derin test başlatılıyor…");
 
             // Started here rather than at launch: the observer exists for this run and is
             // closed with it, so nothing is watching connections while nobody asked.
@@ -229,6 +230,7 @@ public sealed partial class ProtectionService
             }
 
             run.Dispose();
+            SettleLatencyResult();
             ReleaseIdleLatencyResources();
             _latencyGate.Release();
             Changed?.Invoke();
@@ -503,6 +505,32 @@ public sealed partial class ProtectionService
             AppLog.Info($"latency.profile: kayıtlı sonuçlar silinemedi ({ex.Message}).");
             return false;
         }
+    }
+
+    private LatencyOptimizationResult? _testRunning;
+    private LatencyOptimizationResult? _beforeTest;
+
+    /// <summary>Says a test is running, remembering what was on screen before it.</summary>
+    private void ShowTestRunning(LatencyOptimizationStatus status, string line)
+    {
+        _beforeTest = _latencyResult;
+        _testRunning = Working(status, line);
+        PublishLatency(_testRunning);
+    }
+
+    /// <summary>
+    /// Takes "a test is running" down when the test ended without a result of its own:
+    /// stopped by the user, or measuring a target that has been changed since.
+    /// </summary>
+    private void SettleLatencyResult()
+    {
+        if (_testRunning is not null && ReferenceEquals(_latencyResult, _testRunning))
+        {
+            _latencyResult = _beforeTest!;
+        }
+
+        _testRunning = null;
+        _beforeTest = null;
     }
 
     private LatencyOptimizationResult PublishLatency(LatencyOptimizationResult result)

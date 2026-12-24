@@ -198,10 +198,10 @@
                                                Visibility="{Binding VerificationSummary, Mode=OneWay, Converter={StaticResource EmptyToCollapsedConverter}}"
                                                AutomationProperties.LiveSetting="Polite" />
 
-                                    <!-- One slot, two contents: what is protected while the app
-                                         is at rest, and the way out while it is working. They
-                                         are never needed together, so neither reserves an empty
-                                         gap for the other. -->
+                                    <!-- One slot, three contents: what is protected while the
+                                         app is at rest, the way out while it is working, and the
+                                         off switch while the ring is offering another try. Never
+                                         needed together, so none reserves a gap for another. -->
                                     <Grid Margin="0,16,0,0" MinHeight="36">
                                         <Button Style="{StaticResource SecondaryActionButtonStyle}"
                                                 infra:ActionButton.Symbol="Target"
@@ -211,7 +211,7 @@
                                                 Click="OnHelpTopic"
                                                 ToolTip="{Binding SelectedScope.Title, Mode=OneWay}"
                                                 AutomationProperties.Name="{Binding SelectedScope.Title, Mode=OneWay, StringFormat='Korunan: {0}. Değiştir'}"
-                                                Visibility="{Binding CanCancelConnection, Converter={StaticResource InverseBoolToVisibilityConverter}}">
+                                                Visibility="{Binding ShowsScope, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
                                             <TextBlock TextTrimming="CharacterEllipsis">
                                                 <Run Text="Korunan:" Foreground="{DynamicResource AppTextSecondaryBrush}" />
                                                 <Run Text="{Binding SelectedScope.Title, Mode=OneWay}" />
@@ -225,6 +225,14 @@
                                                 infra:Motion.Reveal="4"
                                                 Command="{Binding CancelConnectionCommand}"
                                                 Visibility="{Binding CanCancelConnection, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                        <Button Content="Korumayı kapat"
+                                                MinWidth="120"
+                                                HorizontalAlignment="Left"
+                                                Style="{StaticResource SecondaryActionButtonStyle}"
+                                                infra:ActionButton.Symbol="Power"
+                                                infra:Motion.Reveal="4"
+                                                Command="{Binding ToggleCommand}"
+                                                Visibility="{Binding CanTurnOff, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
                                     </Grid>
                                 </StackPanel>
                             </Grid>
@@ -318,7 +326,7 @@
                                         infra:ActionButton.Verb="Yeniden dene"
                                         Style="{StaticResource HelpRowStyle}"
                                         AutomationProperties.Name="Discord ya da bir site hâlâ açılmıyor: Yeniden dene"
-                                        Command="{Binding RetuneCommand}" />
+                                        Command="{Binding RetryCommand}" />
 
                                 <Button Content="Açılmayan site listede yok"
                                         infra:ActionButton.Description="Adresini yazıp korunan sitelere eklersin."
@@ -978,6 +986,12 @@
                                           infra:ActionButton.Description="Bilgisayar açıldığında uygulama da açılır. Yönetici izni yalnızca ilk kez sorulur."
                                           Style="{StaticResource SettingSwitchStyle}"
                                           IsChecked="{Binding StartWithWindows, Mode=TwoWay}" />
+                                <TextBlock Text="{Binding AutoStartProblem, Mode=OneWay}"
+                                           Tag="error"
+                                           Style="{StaticResource SeverityStatusLineStyle}"
+                                           Margin="0,0,0,8"
+                                           Visibility="{Binding AutoStartProblem, Mode=OneWay, Converter={StaticResource EmptyToCollapsedConverter}}"
+                                           AutomationProperties.LiveSetting="Polite" />
                                 <CheckBox Content="Açılışta pencere gösterme"
                                           infra:ActionButton.Description="Uygulama saatin yanındaki simgede çalışır. Pencereyi açmak için o simgeye çift tıkla."
                                           Style="{StaticResource SettingSwitchStyle}"

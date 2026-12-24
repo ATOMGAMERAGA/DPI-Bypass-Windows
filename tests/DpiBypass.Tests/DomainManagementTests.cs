@@ -65,6 +65,82 @@ public sealed class DomainManagementTests : IDisposable
         Assert.Empty(_service.Settings.ExtraDomains);
     }
 
+    /// <summary>What people really put in the box is what is in the address bar.</summary>
+    [Theory]
+    [InlineData("https://www.ornek.com/bir/sayfa?a=1#b", "ornek.com")]
+    [InlineData("ornek.com/", "ornek.com")]
+    [InlineData("*.ornek.com:8443", "ornek.com")]
+    [InlineData("\"ornek.com\"", "ornek.com")]
+    [InlineData("https://ben:sifre@ornek.com", "ornek.com")]
+    [InlineData("ORNEK.COM.TR", "ornek.com.tr")]
+    [InlineData("SİTE.COM", "site.com")]
+    [InlineData("türkçe.com", "xn--trke-2oa7j.com")]
+    [InlineData("www.com", "www.com")]
+    [InlineData("alt.ornek.com", "alt.ornek.com")]
+    public void APastedAddressIsUnderstood(string typed, string site)
+    {
+        Assert.True(_service.AddDomain(typed));
+        Assert.Equal([site], _service.Settings.ExtraDomains);
+    }
+
+    [Theory]
+    [InlineData("iki kelime.com")]
+    [InlineData("192.168.1.1")]
+    [InlineData("http://10.0.0.1:8080/")]
+    [InlineData("[::1]")]
+    [InlineData("1.2.3")]
+    [InlineData("ornek..com")]
+    [InlineData("https://")]
+    [InlineData("ornek.com:abc")]
+    public void WhatIsNoSiteIsRefused(string typed)
+    {
+        Assert.False(_service.AddDomain(typed));
+        Assert.Empty(_service.Settings.ExtraDomains);
+    }
+
+    [Fact]
+    public void AddressesOlderVersionsStoredAreRepaired()
+    {
+        var file = Path.Combine(_directory, "eski.json");
+        File.WriteAllText(file, """{ "ExtraDomains": ["https://www.ornek.com/a", "ornek.com", "baska.com", " "] }""");
+
+        var settings = new ConfigStore(file, Path.Combine(_directory, "networks.json")).Load();
+
+        Assert.Equal(["ornek.com", "baska.com"], settings.ExtraDomains);
+    }
+
+    /// <summary>A shipped site that was taken off and is typed in again is simply back.</summary>
+    [Fact]
+    public void TypingInARemovedShippedSiteBringsItBackOnce()
+    {
+        Assert.False(_service.AddDomain("discord.com"));
+        _service.RemoveDomain("discord.com");
+        Assert.True(_service.AddDomain("https://discord.com/app"));
+
+        Assert.Empty(_service.Settings.ExcludedDomains);
+        Assert.Empty(_service.Settings.ExtraDomains);
+        Assert.Single(_service.ProtectedDomains(), "discord.com");
+    }
+
+    /// <summary>It is still blocked here, so discovery would find it again within minutes.</summary>
+    [Fact]
+    public void ARemovedDiscoveredSiteStaysAway()
+    {
+        var learned = new LearnedDomainStore(Path.Combine(_directory, "bulunan.json"));
+        learned.Add("ornek.com");
+        var service = new ProtectionService(new ConfigStore(
+            Path.Combine(_directory, "s2.json"), Path.Combine(_directory, "n2.json")), learned);
+
+        Assert.True(service.RemoveDomain("ornek.com"));
+
+        Assert.DoesNotContain("ornek.com", service.ProtectedDomains());
+        Assert.Contains("ornek.com", service.Settings.ExcludedDomains);
+        var matcher = new TargetMatcher();
+        matcher.ExcludedDomains.Replace(service.Settings.ExcludedDomains);
+        Assert.True(matcher.IsExcluded("www.ornek.com"));
+        Assert.False(matcher.IsExcluded("baskaornek.com"));
+    }
+
     [Fact]
     public void RemovingAManualDomainDropsItFromTheList()
     {

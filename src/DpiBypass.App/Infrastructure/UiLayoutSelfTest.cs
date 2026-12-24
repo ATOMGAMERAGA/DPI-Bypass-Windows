@@ -698,6 +698,7 @@ internal static class UiLayoutSelfTest
         }
 
         SavePingStates(window, tabs, viewModel, theme);
+        SaveSocialAccess(viewModel, theme);
         VerifySmallestWindow(window, tabs, theme);
         VerifyShortcuts(window, tabs);
 
@@ -726,6 +727,26 @@ internal static class UiLayoutSelfTest
 
         viewModel.PreviewConnection(ConnectionPhase.Ready);
         window.UpdateLayout();
+    }
+
+    private static void SaveSocialAccess(MainViewModel viewModel, string theme)
+    {
+        viewModel.SocialAccessCommand.Execute(null);
+        var form = Application.Current.Windows.OfType<SocialAccessWindow>().Single();
+        form.ThemeMode = theme == "Light" ? ThemeMode.Light : ThemeMode.Dark;
+        form.UpdateLayout();
+        SaveWhole((FrameworkElement)((ScrollViewer)form.Content).Content, $"social-{theme}");
+
+        // Off, it offers nothing to press but the switch.
+        Require(!Descendants<Button>(form).Any(button => button.IsVisible && button.Content is "Başlat"),
+            "The experiments can be started while they are switched off.");
+        form.Preview(on: true);
+        form.UpdateLayout();
+        foreach (var box in Descendants<System.Windows.Controls.Control>(form)
+            .Where(control => control is System.Windows.Controls.ComboBox or System.Windows.Controls.TextBox))
+            Require(AutomationProperties.GetName(box).Length > 0 || box.TemplatedParent is not null, "A field of the experiments has no name.");
+        SaveWhole((FrameworkElement)((ScrollViewer)form.Content).Content, $"social-{theme}-open");
+        form.Dismiss();
     }
 
     /// <summary>Every page in the smallest window: all of it there, and its title readable.</summary>

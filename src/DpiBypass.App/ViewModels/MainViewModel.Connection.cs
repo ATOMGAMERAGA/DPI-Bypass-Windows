@@ -51,6 +51,15 @@ public sealed partial class MainViewModel
 
     public bool ConnectionFailed => _connectionSnapshot.IsFailed;
 
+    /// <summary>
+    /// Protection is on and the sites still do not open. The ring offers another try then,
+    /// so switching it off needs a button of its own.
+    /// </summary>
+    public bool CanTurnOff => _connectionSnapshot.IsFailed && _isRunning;
+
+    /// <summary>What is protected: shown whenever nothing more pressing needs the space.</summary>
+    public bool ShowsScope => !CanCancelConnection && !CanTurnOff;
+
     /// <summary>The glyph in the middle of the ring, which changes with the stage.</summary>
     public string ConnectionSymbol => _connectionSnapshot.Phase switch
     {
@@ -100,7 +109,7 @@ public sealed partial class MainViewModel
         }
     }
 
-    /// <summary>Raised when a connection attempt ends without a working connection.</summary>
+    /// <summary>The ring: what it does is what <see cref="ConnectionAction"/> says.</summary>
     public AsyncRelayCommand ConnectCommand { get; private set; } = null!;
 
     public RelayCommand CancelConnectionCommand { get; private set; } = null!;
@@ -111,7 +120,7 @@ public sealed partial class MainViewModel
         _connection.Changed += OnConnectionChanged;
 
         ConnectCommand = new AsyncRelayCommand(
-            ToggleAsync,
+            PressAsync,
             () => !_connectionSnapshot.IsWorking);
 
         CancelConnectionCommand = new RelayCommand(
@@ -136,10 +145,14 @@ public sealed partial class MainViewModel
         Raise(nameof(CanCancelConnection));
         Raise(nameof(IsConnected));
         Raise(nameof(ConnectionFailed));
+        Raise(nameof(CanTurnOff));
+        Raise(nameof(ShowsScope));
         Raise(nameof(ConnectionSymbol));
         Raise(nameof(ConnectionAction));
 
         ConnectCommand.RaiseCanExecuteChanged();
+        ToggleCommand.RaiseCanExecuteChanged();
+        RetryCommand.RaiseCanExecuteChanged();
         CancelConnectionCommand.RaiseCanExecuteChanged();
     }
 
@@ -185,6 +198,13 @@ public sealed partial class MainViewModel
     /// </remarks>
     private void SyncConnectionWithService()
     {
+        // The engine stays up, and says so every second, while another method is being
+        // looked for. The search has the screen until it is over.
+        if (_retrying && (_service.State is ProtectionState.Running or ProtectionState.Degraded))
+        {
+            return;
+        }
+
         var generation = _connectionSnapshot.Generation;
 
         switch (_service.State)
@@ -198,36 +218,23 @@ public sealed partial class MainViewModel
                 break;
 
             case ProtectionState.Running:
-                if (!_connection.Report(generation, Core.Connection.ConnectionPhase.Connected, ProtectedDetail))
-                {
-                    _connection.Adopt(Core.Connection.ConnectionPhase.Connected, ProtectedDetail);
-                }
-
+                _connection.Adopt(Core.Connection.ConnectionPhase.Connected, ProtectedDetail);
                 break;
 
             case ProtectionState.Degraded when _service.Internet != InternetState.Online:
-                var waiting = InternetCheck.Describe(_service.Internet);
-                if (_connectionSnapshot.Phase != Core.Connection.ConnectionPhase.WaitingForInternet
-                    || _connectionSnapshot.Detail != waiting)
-                {
-                    _connection.Adopt(Core.Connection.ConnectionPhase.WaitingForInternet, waiting);
-                }
-
+                _connection.Adopt(
+                    Core.Connection.ConnectionPhase.WaitingForInternet,
+                    InternetCheck.Describe(_service.Internet));
                 break;
 
             case ProtectionState.Degraded:
                 // Protection is running; the site still does not answer. Saying "connected"
                 // over that would be the one thing this screen must never do, and saying
                 // nothing leaves the user looking at a spinner that has stopped.
-                if (!_connection.Report(
-                        generation,
-                        Core.Connection.ConnectionPhase.Failed,
-                        "Siteler hâlâ açılmıyor",
-                        _service.StatusDetail ?? "Bu ağda denenen yöntemlerin hiçbiri işe yaramadı. Düğmeye basıp yeniden deneyebilirsin."))
-                {
-                    _connection.Adopt(Core.Connection.ConnectionPhase.Failed, _service.StatusDetail ?? string.Empty);
-                }
-
+                _connection.Adopt(
+                    Core.Connection.ConnectionPhase.Failed,
+                    "Siteler hâlâ açılmıyor",
+                    "Bu ağda işe yarayan bir yöntem henüz bulunamadı. Soldaki düğmeye basınca hepsi yeniden denenir.");
                 break;
 
             case ProtectionState.Starting:
@@ -269,6 +276,46 @@ public sealed partial class MainViewModel
             Core.Connection.ConnectionPhase.TryingProfiles,
             $"{index}/{total} · {name}");
 
+    private bool _retrying;
+
+    /// <summary>
+    /// The ring. After a failure it says "Yeniden dene", and what there is to try again
+    /// depends on what failed: finding a way through, or putting the name servers back.
+    /// </summary>
+    private Task PressAsync()
+        => !_connectionSnapshot.IsFailed ? ToggleAsync()
+            : _isRunning ? RetryAsync()
+            : _service.DnsRestorePending is not null ? TurnOffAsync()
+            : ToggleAsync();
+
+    /// <summary>Looks for another method, with protection left on, on the main screen.</summary>
+    private async Task RetryAsync()
+    {
+        if (!_connection.TryBeginRetry(out _))
+        {
+            return;
+        }
+
+        var cancellation = new CancellationTokenSource();
+        Interlocked.Exchange(ref _connectionCancellation, cancellation)?.Dispose();
+
+        _retrying = true;
+        try
+        {
+            await RetuneAsync(measureThroughput: false, cancellation.Token).ConfigureAwait(true);
+        }
+        finally
+        {
+            _retrying = false;
+            if (ReferenceEquals(Interlocked.CompareExchange(ref _connectionCancellation, null, cancellation), cancellation))
+            {
+                cancellation.Dispose();
+            }
+
+            SyncConnectionWithService();
+        }
+    }
+
     /// <summary>
     /// Connects or disconnects, driving the flow.
     /// </summary>
@@ -279,34 +326,9 @@ public sealed partial class MainViewModel
     /// </remarks>
     public async Task ToggleAsync()
     {
-        var disconnecting = _connectionSnapshot.IsConnected || _isRunning;
-
-        if (disconnecting)
+        if (_connectionSnapshot.IsConnected || _isRunning)
         {
-            if (!_connection.TryBeginDisconnect(out var stopping))
-            {
-                _connection.Adopt(Core.Connection.ConnectionPhase.Disconnecting);
-                stopping = _connection.Current.Generation;
-            }
-
-            IsBusy = true;
-            try
-            {
-                await _service.StopAsync().ConfigureAwait(true);
-                _connection.Settle(stopping);
-            }
-            catch (Exception ex)
-            {
-                AppLog.Error("Koruma durdurulamadı", ex);
-                StatusHeadline = "Tam olarak durdurulamadı";
-                StatusDetail = UserMessages.For(ex);
-                _connection.Report(stopping, Core.Connection.ConnectionPhase.Failed, "Tam olarak durdurulamadı", StatusDetail);
-            }
-            finally
-            {
-                IsBusy = false;
-            }
-
+            await TurnOffAsync().ConfigureAwait(true);
             return;
         }
 
@@ -347,6 +369,33 @@ public sealed partial class MainViewModel
             {
                 Interlocked.Exchange(ref _connectionCancellation, null)?.Dispose();
             }
+        }
+    }
+
+    private async Task TurnOffAsync()
+    {
+        if (!_connection.TryBeginDisconnect(out var stopping))
+        {
+            _connection.Adopt(Core.Connection.ConnectionPhase.Disconnecting);
+            stopping = _connection.Current.Generation;
+        }
+
+        IsBusy = true;
+        try
+        {
+            await _service.StopAsync().ConfigureAwait(true);
+            _connection.Settle(stopping);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Koruma durdurulamadı", ex);
+            StatusHeadline = "Tam olarak durdurulamadı";
+            StatusDetail = UserMessages.For(ex);
+            _connection.Report(stopping, Core.Connection.ConnectionPhase.Failed, "Tam olarak durdurulamadı", StatusDetail);
+        }
+        finally
+        {
+            IsBusy = false;
         }
     }
 

@@ -70,6 +70,21 @@ public sealed record SocialGoal
 
 public sealed record SocialTarget(string PlatformId, Uri Url, string ContentId, string TargetRef)
 {
+    /// <summary>What "Paylaş" puts on the clipboard, or null when it is something else.</summary>
+    public static SocialTarget? FromInput(string platform, string? text)
+    {
+        var link = (text ?? string.Empty).Trim();
+        if (link.Length > 0 && !link.Contains("://", StringComparison.Ordinal)) link = "https://" + link;
+        if (Uri.TryCreate(link, UriKind.Absolute, out var uri))
+        {
+            if (platform == "youtube" && uri.IdnHost.Equals("youtu.be", StringComparison.OrdinalIgnoreCase))
+                link = "https://www.youtube.com/watch?v=" + uri.AbsolutePath.Trim('/');
+            else if (uri.Fragment.Length > 0) link = uri.GetLeftPart(UriPartial.Query);
+        }
+
+        return TryCreate(platform, link, out var target) ? target : null;
+    }
+
     public static bool TryCreate(string platform, string raw, out SocialTarget? target)
     {
         target = null;

@@ -471,7 +471,7 @@ public sealed partial class ProtectionService
         {
             await _dnsConfigurator.RestoreAsync(cancellationToken).ConfigureAwait(false);
             DnsRestorePending = null;
-            SetState(State, "Koruma etkin · şifreli DNS kapandı, ad çözümleme ağın kendi sunucularında");
+            SetState(State, "Şifreli DNS kapandı · adlar ağın kendi sunucularında aranıyor");
         }
         catch (Exception ex)
         {

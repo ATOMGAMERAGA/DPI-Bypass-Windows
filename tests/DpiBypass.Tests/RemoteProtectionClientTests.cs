@@ -98,6 +98,92 @@ public sealed class RemoteProtectionClientTests
         Assert.Same(settings, client.Settings);
     }
 
+    /// <summary>
+    /// "Hayır" was followed by the same Windows prompt again, once for every feature that had
+    /// wanted the engine at start-up, and once more for the setting that recorded the window.
+    /// </summary>
+    [Fact]
+    public async Task OneRefusalAnswersEverythingThatWasWaiting()
+    {
+        var prompts = 0;
+        var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var client = new RemoteProtectionClient(async _ =>
+        {
+            Interlocked.Increment(ref prompts);
+            await answer.Task;
+            throw new InvalidOperationException("PERMISSION_DECLINED");
+        }, new AppSettings());
+
+        client.SaveSettings();
+        Task[] waiting = [client.StartIndependentFeaturesAsync(), client.RunStartupHotspotCheckAsync(), client.StartAsync()];
+        answer.SetResult();
+        foreach (var call in waiting)
+        {
+            Assert.Equal("PERMISSION_DECLINED", (await Assert.ThrowsAsync<InvalidOperationException>(() => call)).Message);
+        }
+
+        Assert.Equal(1, prompts);
+
+        // Saving a setting never brings it back; pressing the button again does.
+        client.SaveSettings();
+        client.ApplyQuicSetting(false);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client.StartAsync());
+        Assert.Equal(2, prompts);
+        Assert.True(client.Settings.BlockQuicHandshakes); // refused, so shown as it still is
+    }
+
+    [Fact]
+    public async Task ASettingThatCouldNotBeSentIsSavedOnceTheHelperIsThere()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        await using var harness = new ClientHarness();
+        var refuse = true;
+        var settings = new AppSettings();
+        await using var client = new RemoteProtectionClient(_ => refuse
+            ? Task.FromException<ProtectionRpcClient>(new InvalidOperationException("PERMISSION_DECLINED"))
+            : Task.FromResult(harness.Rpc()), settings);
+        var banner = new List<bool>();
+        client.SaveStatusChanged += failure => { lock (banner) banner.Add(failure is not null); };
+
+        settings.Appearance = AppearanceMode.Acrylic;
+        client.SaveSettings();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client.ProbeAsync("fixture.example"));
+        refuse = false;
+        await client.ProbeAsync("fixture.example");
+        await client.ProbeAsync("fixture.example"); // behind the save the first one queued
+
+        Assert.Equal(AppearanceMode.Acrylic, harness.Controller.Settings.Appearance);
+        lock (banner) Assert.Equal([true, false], banner);
+    }
+
+    [Fact]
+    public async Task ProtectionCanBeStartedAgainAfterTheHelperDied()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        await using var first = new ClientHarness();
+        await using var second = new ClientHarness();
+        var current = first;
+        await using var client = new RemoteProtectionClient(_ => Task.FromResult(current.Rpc()), new AppSettings());
+        var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        first.Fake.Properties[nameof(IProtectionController.State)] = ProtectionState.Running;
+        await client.ProbeAsync("fixture.example");
+        client.Changed += () => { if (client.State == ProtectionState.Stopped) lost.TrySetResult(); };
+
+        current = second;
+        await first.DisposeAsync();
+        await lost.Task.WaitAsync(TimeSpan.FromSeconds(40));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client.ProbeAsync("fixture.example"));
+
+        second.Fake.Handlers[nameof(IProtectionController.StartAsync)] = _ =>
+        {
+            second.Fake.Properties[nameof(IProtectionController.State)] = ProtectionState.Running;
+            return Task.CompletedTask;
+        };
+        await client.StartAsync();
+        Assert.Equal(ProtectionState.Running, client.State);
+        await client.ProbeAsync("fixture.example");
+    }
+
     [Fact]
     public async Task CancellationFromFacadeReachesRunningHelperOperation()
     {

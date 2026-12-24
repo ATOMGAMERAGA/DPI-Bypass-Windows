@@ -126,6 +126,20 @@ public sealed record LatencyTargetSpec
         _ => "Genel internet referansı — oyun sunucusu değildir",
     };
 
+    /// <summary>The text <see cref="TryParse"/> would read this custom target from.</summary>
+    public string ToInput()
+    {
+        if (string.IsNullOrWhiteSpace(Host))
+        {
+            return string.Empty;
+        }
+
+        var host = Host.Contains(':') && Port is not null ? $"[{Host}]" : Host;
+        return Port is not { } port ? host
+            : Protocol == LatencyProtocol.Udp ? $"udp://{host}:{port}"
+            : $"{host}:{port}";
+    }
+
     /// <summary>
     /// Parses <c>host</c>, <c>host:port</c>, <c>tcp://host:port</c> or <c>udp://host:port</c>.
     /// </summary>

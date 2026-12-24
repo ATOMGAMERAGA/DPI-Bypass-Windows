@@ -84,14 +84,13 @@ public sealed record StartupPlan(StartupVisibility Visibility, string Reason)
             return new StartupPlan(StartupVisibility.ShowWindow, "pencere açıkça istendi");
         }
 
-        if (!WantsMinimised(arguments))
+        // A launch by Windows goes by the setting as it is now. The logon task carries the
+        // preference too, but as it was when the task was registered, and the app is not
+        // always allowed to rewrite it.
+        if (!WantsMinimised(arguments) && !StartedByWindows(arguments))
         {
-            // Either someone double-clicked something - a request to see the app - or
-            // the logon task started it with "start in the tray" switched off, which
-            // asks for the same thing.
-            return new StartupPlan(
-                StartupVisibility.ShowWindow,
-                StartedByWindows(arguments) ? "\"tepside başla\" kapalı" : "elle başlatıldı");
+            // Someone double-clicked something: a request to see the app.
+            return new StartupPlan(StartupVisibility.ShowWindow, "elle başlatıldı");
         }
 
         if (!startMinimisedSetting)

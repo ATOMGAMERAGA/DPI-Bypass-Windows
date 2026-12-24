@@ -214,6 +214,11 @@ public sealed partial class MainViewModel
             var latest = await _updates.Value.LatestAsync(_updatesClosed.Token).ConfigureAwait(true);
             if (IsUpdateBusy) return true;
 
+            // Whatever went wrong before went wrong with the last attempt. Left standing, it
+            // took the place of what the new version brings.
+            _updateProblem = string.Empty;
+            if (latest.Version != _update?.Version) ForgetSetup();
+
             if (latest.IsNewerThan(_runningVersion))
             {
                 _update = latest;

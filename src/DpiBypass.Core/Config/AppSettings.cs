@@ -739,7 +739,11 @@ public sealed class ConfigStore
             settings.Latency.ManualDownlinkMbps = null;
         }
 
-        settings.ExtraDomains = CleanDomains(settings.ExtraDomains);
+        // Older versions put a pasted address on the list as it was, where it could never
+        // match anything. What it was meant to be is still in it.
+        settings.ExtraDomains = [.. CleanDomains(settings.ExtraDomains)
+            .Select(domain => DomainName.FromInput(domain) ?? domain)
+            .Distinct(StringComparer.OrdinalIgnoreCase)];
         settings.ExcludedDomains = CleanDomains(settings.ExcludedDomains);
 
         settings.VodafoneModeNetworks = CleanVodafoneNetworks(settings.VodafoneModeNetworks);

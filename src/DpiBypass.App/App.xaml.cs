@@ -240,9 +240,12 @@ public partial class App : Application
         // missing. The Windows Startup Apps switch has to keep working in spite of that,
         // so a launch Windows made stands down when Windows has recorded it as off. A
         // launch a person made is never affected.
-        if (StartupPlan.StartedByWindows(e.Args) && AutoStartManager.IsTurnedOffInWindows())
+        // The same goes for the switch in the app: the task Setup registered can outlive it,
+        // because removing that task takes rights this process does not have.
+        if (StartupPlan.StartedByWindows(e.Args)
+            && (AutoStartManager.IsTurnedOffInWindows() || !new ConfigStore().Load().StartWithWindows))
         {
-            AppLog.Info("Otomatik başlatma Windows'ta kapatılmış; bu açılış atlanıyor.");
+            AppLog.Info("Otomatik başlatma kapatılmış; bu açılış atlanıyor.");
             Shutdown();
             return;
         }
@@ -625,11 +628,21 @@ public partial class App : Application
         // Windows 11 files an icon it has not seen before behind the overflow
         // chevron, so "it is in the tray" is not, on its own, directions anybody can
         // follow. Say where to look, and what to do when it is not there.
+        // Once per run: it is directions, and nobody needs them at every close.
+        if (_trayExplained)
+        {
+            return;
+        }
+
+        _trayExplained = true;
         _tray?.Notify(
             AppPaths.ProductName,
-            "Koruma çalışmaya devam ediyor. Pencereyi geri getirmek için saatin yanındaki "
-                + "ok (^) altında bulunan simgeye tıkla ya da kısayolu yeniden çalıştır.");
+            (_viewModel?.IsRunning == true ? "Koruma çalışmaya devam ediyor. " : "Uygulama arka planda açık kaldı; koruma kapalı. ")
+                + "Pencereyi geri getirmek için saatin yanındaki ok (^) altında bulunan simgeye tıkla "
+                + "ya da kısayolu yeniden çalıştır.");
     }
+
+    private bool _trayExplained;
 
     /// <summary>
     /// Watches, once the message loop is running, for a window that is meant to be on
@@ -1276,7 +1289,7 @@ public partial class App : Application
             var tray = new TrayIcon();
             tray.OpenRequested += () => ShowMainWindow();
             tray.ToggleRequested += () => _viewModel?.ToggleCommand.Execute(null);
-            tray.TestRequested += () => _viewModel?.TestCommand.Execute(null);
+            tray.TestRequested += () => _ = TestFromTrayAsync();
             tray.ExitRequested += () => _ = ShutdownAsync();
             _viewModel!.UpdateNotice += (title, message) => _tray?.Notify(title, message);
 
@@ -1293,6 +1306,18 @@ public partial class App : Application
             _tray = null;
             return false;
         }
+    }
+
+    /// <summary>The answer goes where the question was asked: there may be no window open.</summary>
+    private async Task TestFromTrayAsync()
+    {
+        if (_viewModel is not { } viewModel)
+        {
+            return;
+        }
+
+        await viewModel.TestAsync().ConfigureAwait(true);
+        _tray?.Notify("discord.com testi", viewModel.ProbeSummary);
     }
 
     private async Task StartEngineAsync()
@@ -1349,7 +1374,10 @@ public partial class App : Application
         catch (Exception ex)
         {
             AppLog.Error("Bağımsız ağ özellikleri başlatılamadı", ex);
-            _tray?.Notify(AppPaths.ProductName, "Ping düşürme başlatılamadı. İnternetin çalışmaya devam ediyor.", warning: true);
+            if (_service.Settings.LowLatencyMode)
+            {
+                _tray?.Notify(AppPaths.ProductName, "Ping düşürme başlatılamadı. İnternetin çalışmaya devam ediyor.", warning: true);
+            }
         }
     }
 

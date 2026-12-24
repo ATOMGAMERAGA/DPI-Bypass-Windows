@@ -16,6 +16,7 @@ using DpiBypass.Core.Logging;
 using DpiBypass.Core.MobileHotspot;
 using DpiBypass.Core.Network;
 using DpiBypass.Core.Network.Latency;
+using DpiBypass.Core.Presentation;
 using DpiBypass.Core.Startup;
 
 namespace DpiBypass.App.ViewModels;
@@ -367,9 +368,13 @@ public sealed partial class MainViewModel : ObservableObject
         var latency = _service.Settings.Latency;
         _selectedLatencyTarget = LatencyTargetOptions.FirstOrDefault(option => option.Kind == latency.TargetKind)
             ?? LatencyTargetOptions[0];
-        _latencyCustomTarget = latency.TargetPort is { } port
-            ? $"{latency.TargetHost}:{port}"
-            : latency.TargetHost ?? string.Empty;
+        _latencyCustomTarget = new LatencyTargetSpec
+        {
+            Kind = LatencyTargetKind.Custom,
+            Host = latency.TargetHost,
+            Port = latency.TargetPort,
+            Protocol = latency.TargetProtocol,
+        }.ToInput();
         _selectedLatencyProcess = latency.TargetProcess;
         _selectedGuardMode = GuardModeOptions.FirstOrDefault(option => option.Mode == latency.GuardMode)
             ?? GuardModeOptions[0];
@@ -379,11 +384,12 @@ public sealed partial class MainViewModel : ObservableObject
         // button that offers to start something already starting does nothing when it is
         // pressed.
         InitialiseConnection();
-        ToggleCommand = ConnectCommand;
+        ToggleCommand = new AsyncRelayCommand(ToggleAsync, () => !_connectionSnapshot.IsWorking);
+        RetryCommand = new AsyncRelayCommand(RetryAsync, () => _isRunning && !IsTuning && !_connectionSnapshot.IsWorking);
         TestCommand = new AsyncRelayCommand(TestAsync);
         RetuneCommand = new AsyncRelayCommand(RetuneAsync, () => _isRunning && !IsTuning);
         RetuneWithSpeedCommand = new AsyncRelayCommand(
-            () => RetuneAsync(measureThroughput: true),
+            () => RetuneAsync(measureThroughput: true, CancellationToken.None),
             () => _isRunning && !IsTuning);
         TestAllCommand = new AsyncRelayCommand(TestAllAsync);
         // Every command that measures is gated on the target being valid as well as on the
@@ -551,7 +557,11 @@ public sealed partial class MainViewModel : ObservableObject
 
     public ObservableCollection<VodafoneNetworkEntry> VodafoneNetworks { get; } = [];
 
+    /// <summary>On or off, from anywhere but the ring.</summary>
     public AsyncRelayCommand ToggleCommand { get; }
+
+    /// <summary>"It still does not open": another method, watched from the main screen.</summary>
+    public AsyncRelayCommand RetryCommand { get; }
 
     public AsyncRelayCommand TestCommand { get; }
 
@@ -696,8 +706,10 @@ public sealed partial class MainViewModel : ObservableObject
             if (Set(ref _isRunning, value))
             {
                 Raise(nameof(ToggleCaption));
+                Raise(nameof(CanTurnOff));
+                Raise(nameof(ShowsScope));
                 TestCommand.RaiseCanExecuteChanged();
-                RetuneCommand.RaiseCanExecuteChanged();
+                RaiseRetuneCommandStates();
                 TestAllCommand.RaiseCanExecuteChanged();
             }
         }
@@ -750,9 +762,16 @@ public sealed partial class MainViewModel : ObservableObject
         {
             if (Set(ref _isTuning, value))
             {
-                RetuneCommand.RaiseCanExecuteChanged();
+                RaiseRetuneCommandStates();
             }
         }
+    }
+
+    private void RaiseRetuneCommandStates()
+    {
+        RetuneCommand.RaiseCanExecuteChanged();
+        RetuneWithSpeedCommand.RaiseCanExecuteChanged();
+        RetryCommand.RaiseCanExecuteChanged();
     }
 
     public string ToggleCaption => _protectionState switch
@@ -785,7 +804,7 @@ public sealed partial class MainViewModel : ObservableObject
         get => _selectedScope;
         set
         {
-            if (Set(ref _selectedScope, value) && !_suppressPersist)
+            if (value is not null && Set(ref _selectedScope, value) && !_suppressPersist)
             {
                 _service.ApplyScope(value.Scope);
             }
@@ -797,7 +816,7 @@ public sealed partial class MainViewModel : ObservableObject
         get => _selectedIsp;
         set
         {
-            if (Set(ref _selectedIsp, value) && !_suppressPersist)
+            if (value is not null && Set(ref _selectedIsp, value) && !_suppressPersist)
             {
                 _service.ApplyManualIsp(value.Id);
                 if (_isRunning)
@@ -813,9 +832,14 @@ public sealed partial class MainViewModel : ObservableObject
         get => _selectedStrategy;
         set
         {
-            if (Set(ref _selectedStrategy, value) && !_suppressPersist)
+            if (value is null || !Set(ref _selectedStrategy, value))
             {
-                Raise(nameof(SelectedStrategyDescription));
+                return;
+            }
+
+            Raise(nameof(SelectedStrategyDescription));
+            if (!_suppressPersist)
+            {
                 _service.ApplyManualStrategy(value.Id);
 
                 if (_isRunning)
@@ -833,15 +857,21 @@ public sealed partial class MainViewModel : ObservableObject
         get => _selectedDns;
         set
         {
-            if (Set(ref _selectedDns, value) && !_suppressPersist)
+            if (value is null || !Set(ref _selectedDns, value))
+            {
+                return;
+            }
+
+            Raise(nameof(SelectedDnsDescription));
+            if (!_suppressPersist)
             {
                 _service.Settings.DnsMode = value.Mode;
                 _service.SaveSettings();
-                Raise(nameof(SelectedDnsDescription));
 
                 // The resolver and the loopback listener are wired up during start, so
-                // a mode change only takes effect after a restart of the service.
-                if (_isRunning)
+                // a mode change only takes effect after a restart of the service. One that
+                // is still starting has already read the old mode.
+                if (_isRunning || _service.State == ProtectionState.Starting)
                 {
                     _ = RestartAsync();
                 }
@@ -867,6 +897,8 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     // --- Lunar Client reklam engeli -------------------------------------------
+
+    private readonly StandingLine _lunarAdBlockAnswer = new();
 
     private bool _lunarAdBlockBusy;
 
@@ -917,6 +949,7 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task ApplyLunarAdBlockAsync(bool enabled)
     {
         _lunarAdBlockBusy = true;
+        _lunarAdBlockAnswer.Forget();
         LunarAdBlockLine = enabled ? "Reklam sunucuları engelleniyor…" : "Engel kaldırılıyor…";
         LunarAdBlockSeverity = "off";
 
@@ -927,7 +960,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             AppLog.Error("Lunar Client reklam engeli uygulanamadı", ex);
-            LunarAdBlockLine = $"Reklam engeli uygulanamadı: {UserMessages.For(ex)}";
+            LunarAdBlockLine = _lunarAdBlockAnswer.Answer($"Reklam engeli uygulanamadı: {UserMessages.For(ex)}", string.Empty);
             LunarAdBlockSeverity = "warn";
         }
         finally
@@ -951,11 +984,14 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (!state.Enabled)
         {
-            // The switch already says it is off.
-            LunarAdBlockLine = string.Empty;
-            LunarAdBlockSeverity = "off";
+            // The switch already says it is off - unless it is off because turning it on
+            // did not work, which is still being said.
+            LunarAdBlockLine = _lunarAdBlockAnswer.Engine(string.Empty);
+            LunarAdBlockSeverity = LunarAdBlockLine.Length > 0 ? "warn" : "off";
             return;
         }
+
+        _lunarAdBlockAnswer.Forget();
 
         var counted = state.BlockedAnswers > 0
             ? $" Bu oturumda {state.BlockedAnswers} istek yerel olarak reddedildi."
@@ -1010,10 +1046,7 @@ public sealed partial class MainViewModel : ObservableObject
             _service.Settings.StartWithWindows = value;
             _service.SaveSettings();
             Raise();
-
-            _ = value
-                ? _autoStart.EnableAsync(_service.Settings.StartMinimised)
-                : _autoStart.DisableAsync();
+            _ = RegisterAutoStartAsync(value);
         }
     }
 
@@ -1031,9 +1064,45 @@ public sealed partial class MainViewModel : ObservableObject
             _service.SaveSettings();
             Raise();
 
-            if (_service.Settings.StartWithWindows)
+            // Nothing to register again: a launch by Windows reads this setting itself.
+        }
+    }
+
+    private string _autoStartProblem = string.Empty;
+
+    /// <summary>Why the app will not start with Windows although it was asked to. Usually empty.</summary>
+    public string AutoStartProblem
+    {
+        get => _autoStartProblem;
+        private set => Set(ref _autoStartProblem, value);
+    }
+
+    /// <summary>One at a time, in the order they were asked for: the last one is what stands.</summary>
+    private Task _autoStartWork = Task.CompletedTask;
+
+    private Task RegisterAutoStartAsync(bool enabled)
+    {
+        var minimised = _service.Settings.StartMinimised;
+        var previous = _autoStartWork;
+        return _autoStartWork = RunAsync();
+
+        async Task RunAsync()
+        {
+            try
             {
-                _ = _autoStart.EnableAsync(value);
+                await previous.ConfigureAwait(true);
+                var done = await Task.Run(async () =>
+                {
+                    if (enabled) return await _autoStart.EnableAsync(minimised).ConfigureAwait(false);
+                    await _autoStart.DisableAsync().ConfigureAwait(false);
+                    return true;
+                }).ConfigureAwait(true);
+                AutoStartProblem = done ? string.Empty : "Windows açılışına eklenemedi. Yeniden dene.";
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Otomatik başlatma değiştirilemedi", ex);
+                AutoStartProblem = $"Windows açılışı ayarlanamadı: {UserMessages.For(ex)}";
             }
         }
     }
@@ -1252,33 +1321,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Rebuilds the step list, leaving it alone when nothing visible changed.</summary>
-    private void RefreshLatencyFlow(LatencyStatusView status)
-    {
-        var steps = LatencyFlowSteps.From(status);
-
-        // An in-place update rather than clear-and-refill: emptying an ObservableCollection
-        // and putting the same rows back re-creates every container, which drops the
-        // selection and the scroll position for no visible change at all. Rows are records,
-        // so a step that has not moved compares equal and is left completely alone.
-        if (LatencyFlow.Count == steps.Count)
-        {
-            for (var i = 0; i < steps.Count; i++)
-            {
-                if (LatencyFlow[i] != steps[i])
-                {
-                    LatencyFlow[i] = steps[i];
-                }
-            }
-
-            return;
-        }
-
-        LatencyFlow.Clear();
-        foreach (var step in steps)
-        {
-            LatencyFlow.Add(step);
-        }
-    }
+    private void RefreshLatencyFlow(LatencyStatusView status) => LatencyFlow.Become(LatencyFlowSteps.From(status));
 
     /// <summary>Starts or stops the elapsed clock as a run begins and ends.</summary>
     private void TrackLatencyElapsed(bool busy)
@@ -1328,12 +1371,13 @@ public sealed partial class MainViewModel : ObservableObject
         get => _selectedLatencyEndpoint;
         set
         {
-            if (!Set(ref _selectedLatencyEndpoint, value))
+            // Null is the list being replaced, never the user: there is no empty row to pick.
+            if (value is null || !Set(ref _selectedLatencyEndpoint, value))
             {
                 return;
             }
 
-            _service.SetLatencyPreferences(_service.Settings.Latency with { PinnedEndpoint = value?.Key });
+            _service.SetLatencyPreferences(_service.Settings.Latency with { PinnedEndpoint = value.Key });
         }
     }
 
@@ -1382,15 +1426,11 @@ public sealed partial class MainViewModel : ObservableObject
             ?? string.Empty;
         set
         {
-            double? parsed = double.TryParse(
-                value,
-                System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.CurrentCulture,
-                out var number) && number > 0
-                ? number
-                : null;
+            if (LinkSpeedInput.TryRead(value, out var parsed))
+            {
+                _service.SetLatencyPreferences(_service.Settings.Latency with { ManualDownlinkMbps = parsed });
+            }
 
-            _service.SetLatencyPreferences(_service.Settings.Latency with { ManualDownlinkMbps = parsed });
             Raise();
         }
     }
@@ -1453,7 +1493,7 @@ public sealed partial class MainViewModel : ObservableObject
         get => _selectedLatencyProcess;
         set
         {
-            if (Set(ref _selectedLatencyProcess, value))
+            if (value is not null && Set(ref _selectedLatencyProcess, value))
             {
                 Raise(nameof(IsValorantLatencyTarget));
                 Raise(nameof(CanSelectValorantRttRegion));
@@ -1514,15 +1554,11 @@ public sealed partial class MainViewModel : ObservableObject
             ?? string.Empty;
         set
         {
-            double? parsed = double.TryParse(
-                value,
-                System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.CurrentCulture,
-                out var number) && number > 0
-                ? number
-                : null;
+            if (LinkSpeedInput.TryRead(value, out var parsed))
+            {
+                _service.SetLatencyPreferences(_service.Settings.Latency with { ManualUplinkMbps = parsed });
+            }
 
-            _service.SetLatencyPreferences(_service.Settings.Latency with { ManualUplinkMbps = parsed });
             Raise();
         }
     }
@@ -1717,16 +1753,9 @@ public sealed partial class MainViewModel : ObservableObject
         {
             var running = await _service.ListConnectedProcessesAsync().ConfigureAwait(true);
 
-            LatencyProcesses.Clear();
-            foreach (var name in running)
-            {
-                LatencyProcesses.Add(name);
-            }
-
-            if (_selectedLatencyProcess is { Length: > 0 } && !LatencyProcesses.Contains(_selectedLatencyProcess))
-            {
-                LatencyProcesses.Insert(0, _selectedLatencyProcess);
-            }
+            // The chosen program is kept in the list whether or not it is running right now.
+            var chosen = _selectedLatencyProcess;
+            LatencyProcesses.Become(chosen is { Length: > 0 } && !running.Contains(chosen) ? [chosen, .. running] : running);
         }
         catch (Exception ex)
         {
@@ -1755,9 +1784,9 @@ public sealed partial class MainViewModel : ObservableObject
     /// </remarks>
     private void BuildLatencyCards(LatencyStatusView status)
     {
-        LatencyCards.Clear();
+        var cards = new List<LatencyCard>(4);
 
-        LatencyCards.Add(status.Idle is { } idle
+        cards.Add(status.Idle is { } idle
             ? new LatencyCard(
                 "Boştaki ping",
                 $"{idle.MedianRttMs:F0} ms",
@@ -1765,7 +1794,7 @@ public sealed partial class MainViewModel : ObservableObject
                 IdleChange(status))
             : LatencyCard.NotMeasured("Boştaki ping", "Analiz çalıştır"));
 
-        LatencyCards.Add(status.UploadLoaded is { } loaded
+        cards.Add(status.UploadLoaded is { } loaded
             ? new LatencyCard(
                 "Yük altında ping",
                 $"{loaded.MedianRttMs:F0} ms",
@@ -1773,15 +1802,17 @@ public sealed partial class MainViewModel : ObservableObject
                 LoadedChange(status))
             : LatencyCard.NotMeasured("Yük altında ping", "Yük altında test edilmedi"));
 
-        LatencyCards.Add(status.Idle is { } jitter
+        cards.Add(status.Idle is { } jitter
             ? new LatencyCard("Ping dalgalanması", $"{jitter.JitterMs:F0} ms", true)
             : LatencyCard.NotMeasured("Ping dalgalanması", "Analiz çalıştır"));
 
         // Loss is null, not zero, whenever the instrument does not count packets - a
         // passive read of the TCP stack's own estimate, for one.
-        LatencyCards.Add(status.Idle?.PacketLossPercent is { } loss
+        cards.Add(status.Idle?.PacketLossPercent is { } loss
             ? new LatencyCard("Paket kaybı", $"%{loss:F1}", true)
             : LatencyCard.NotMeasured("Paket kaybı", "Bu ölçümde sayılmadı"));
+
+        LatencyCards.Become(cards);
     }
 
     /// <summary>
@@ -1930,19 +1961,19 @@ public sealed partial class MainViewModel : ObservableObject
     {
         try
         {
-            LatencyStatusLine = await Task.Run(() => _service.ClearLatencyProfiles()).ConfigureAwait(true)
+            AnswerLatency(await Task.Run(() => _service.ClearLatencyProfiles()).ConfigureAwait(true)
                 ? "Kayıtlı gecikme sonuçları silindi; sonraki ölçüm baştan yapılacak."
-                : "Silinecek kayıtlı gecikme sonucu yoktu.";
+                : "Silinecek kayıtlı gecikme sonucu yoktu.");
         }
         catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or System.IO.IOException or UnauthorizedAccessException)
         {
-            LatencyStatusLine = $"Kayıtlı gecikme sonuçları silinemedi: {UserMessages.For(ex)}";
+            AnswerLatency($"Kayıtlı gecikme sonuçları silinemedi: {UserMessages.For(ex)}");
         }
     }
 
     private async Task RunLatencyDeepTestAsync()
     {
-        IsLatencyBusy = true;
+        BeginLatency("Yük altında test hazırlanıyor…");
         IsDeepTestRunning = true;
         LatencyHeadline = "Açık · yük altında derin test yapılıyor";
 
@@ -1950,21 +1981,21 @@ public sealed partial class MainViewModel : ObservableObject
         {
             var result = await _service.RunLoadedLatencyTestAsync().ConfigureAwait(true);
             ApplyLatencyStatus(_service.LatencyStatus);
-            LatencyStatusLine = result.StatusLine;
+            AnswerLatency(result.StatusLine);
         }
         catch (OperationCanceledException)
         {
-            LatencyStatusLine = "Derin test durduruldu; bu çalışmanın yaptığı değişiklikler geri alındı.";
+            AnswerLatency("Derin test durduruldu; bu çalışmanın yaptığı değişiklikler geri alındı.");
         }
         catch (Exception ex)
         {
             AppLog.Error("Yük altında gecikme ölçümü başarısız", ex);
-            LatencyStatusLine = $"Yük altında ölçüm yapılamadı: {UserMessages.For(ex)}";
+            AnswerLatency($"Yük altında ölçüm yapılamadı: {UserMessages.For(ex)}");
         }
         finally
         {
             IsDeepTestRunning = false;
-            IsLatencyBusy = false;
+            EndLatency();
             ApplyLatencyStage(_service.LatencyStage);
         }
     }
@@ -2008,7 +2039,9 @@ public sealed partial class MainViewModel : ObservableObject
         LatencyCancelCommand.RaiseCanExecuteChanged();
         Raise(nameof(IsLatencyProgressVisible));
 
-        if (progress.Outcome is { Length: > 0 } outcome)
+        // Only while it runs: the last stage of an earlier test is still there afterwards,
+        // and it must not be read as the answer to this one.
+        if (_isDeepTestRunning && progress.Outcome is { Length: > 0 } outcome)
         {
             LatencyStatusLine = outcome;
         }
@@ -2016,8 +2049,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private async Task RetestLatencyAsync()
     {
-        IsLatencyBusy = true;
-        LatencyStatusLine = "Kayıtlı sonuç yok sayılarak baştan ölçülüyor…";
+        BeginLatency("Kayıtlı sonuç yok sayılarak baştan ölçülüyor…");
 
         try
         {
@@ -2027,25 +2059,51 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             AppLog.Error("Gecikme yeniden ölçülemedi", ex);
-            LatencyStatusLine = $"Yeniden ölçüm başarısız: {UserMessages.For(ex)}";
+            AnswerLatency($"Yeniden ölçüm başarısız: {UserMessages.For(ex)}");
         }
         finally
         {
-            IsLatencyBusy = false;
+            EndLatency();
         }
     }
 
     /// <summary>Shows the smart queue at work without a line. Only the layout check uses it.</summary>
     internal void PreviewPing(LatencyStatusView status) => ApplyLatencyStatus(status);
 
+    private readonly StandingLine _latencyLine = new();
+
+    private static string EngineLine(LatencyStatusView status)
+        => string.IsNullOrWhiteSpace(status.Detail) ? status.Headline : status.Detail;
+
+    /// <summary>How the thing the user asked for ended. It stays long enough to be read.</summary>
+    private void AnswerLatency(string message)
+        => LatencyStatusLine = _latencyLine.Answer(message, EngineLine(_service.LatencyStatus));
+
+    /// <summary>A run the user started, from the press of the button to its answer.</summary>
+    private void BeginLatency(string message)
+    {
+        _latencyLine.Forget();
+        _latencyRuns++;
+        IsLatencyBusy = true;
+        LatencyStatusLine = message;
+    }
+
+    private void EndLatency()
+    {
+        _latencyRuns--;
+        IsLatencyBusy = _latencyRuns > 0 || _service.IsLatencyBusy;
+    }
+
+    private int _latencyRuns;
+
     /// <summary>Copies one structured status into the properties the card binds to.</summary>
     private void ApplyLatencyStatus(LatencyStatusView status)
     {
+        LatencyStatusLine = _latencyLine.Engine(EngineLine(status));
         RefreshLatencyFlow(status);
         PingCard = DpiBypass.Core.Network.Latency.LatencyHeadline.From(status, DateTimeOffset.UtcNow);
         LatencyHeadline = status.Headline;
         LatencyStatusSeverity = status.Severity;
-        LatencyStatusLine = string.IsNullOrWhiteSpace(status.Detail) ? status.Headline : status.Detail;
         LatencyTargetSummary = string.IsNullOrWhiteSpace(status.Target)
             ? _service.Settings.Latency.ToSpec().Describe()
             : $"{status.Target} ({status.Protocol})"
@@ -2064,43 +2122,27 @@ public sealed partial class MainViewModel : ObservableObject
 
         BuildLatencyCards(status);
 
-        LatencyLanes.Clear();
-        foreach (var lane in status.Lanes)
-        {
-            LatencyLanes.Add(new LatencyLaneEntry(lane.Title, lane.Detail, DescribeLane(lane.State)));
-        }
+        LatencyLanes.Become([.. status.Lanes.Select(lane =>
+            new LatencyLaneEntry(lane.Title, lane.Detail, DescribeLane(lane.State)))]);
 
         RaiseLatencyCommandStates();
 
-        LatencyAppliedChanges.Clear();
-        foreach (var change in status.Applied)
-        {
-            LatencyAppliedChanges.Add(change);
-        }
+        LatencyAppliedChanges.Become(status.Applied);
 
-        LatencyRejectedChanges.Clear();
-        foreach (var rejection in status.Rejected)
-        {
-            LatencyRejectedChanges.Add(new LatencyRejectionEntry(
-                rejection.Change,
-
-                // The cause is shown next to the reason so "measured and useless" and
-                // "never tried" cannot read as the same outcome.
-                $"{rejection.CauseLabel} — {rejection.Reason}",
-                rejection.WasMeasured));
-        }
+        // The cause is shown next to the reason so "measured and useless" and "never tried"
+        // cannot read as the same outcome.
+        LatencyRejectedChanges.Become([.. status.Rejected.Select(rejection => new LatencyRejectionEntry(
+            rejection.Change,
+            $"{rejection.CauseLabel} — {rejection.Reason}",
+            rejection.WasMeasured))]);
 
         // Discovery can find several endpoints for one application, and which of them is
         // the session is not something this can decide for the user.
         var pinned = _service.Settings.Latency.PinnedEndpoint;
-        LatencyEndpoints.Clear();
-        foreach (var candidate in _service.LatencyResult.Candidates)
-        {
-            LatencyEndpoints.Add(new LatencyEndpointEntry(
-                LatencyTargetResolver.EndpointKey(candidate.Endpoint),
-                candidate.Display,
-                candidate.Why));
-        }
+        LatencyEndpoints.Become([.. _service.LatencyResult.Candidates.Select(candidate => new LatencyEndpointEntry(
+            LatencyTargetResolver.EndpointKey(candidate.Endpoint),
+            candidate.Display,
+            candidate.Why))]);
 
         _selectedLatencyEndpoint = LatencyEndpoints.FirstOrDefault(entry => entry.Key == pinned);
         Raise(nameof(SelectedLatencyEndpoint));
@@ -2109,12 +2151,24 @@ public sealed partial class MainViewModel : ObservableObject
         ApplyLatencyResultSummary(status);
     }
 
+    /// <summary>
+    /// Shows the switch where the engine has it - except while the engine is still being
+    /// told, when its answer is the old one and the switch would jump back under the pointer.
+    /// </summary>
+    private void ReflectLowLatencyMode()
+    {
+        if (_latencyRuns == 0)
+        {
+            _lowLatencyMode = _service.Settings.LowLatencyMode;
+            Raise(nameof(LowLatencyMode));
+        }
+    }
+
     private async Task ApplyLowLatencyModeAsync(bool enabled)
     {
-        IsLatencyBusy = true;
-        LatencyStatusLine = enabled
+        BeginLatency(enabled
             ? "Aktif bağdaştırıcı ölçülüyor; yalnız doğrulanan değişiklikler tutulacak…"
-            : "Özgün NIC ayarları geri yükleniyor…";
+            : "Özgün NIC ayarları geri yükleniyor…");
 
         try
         {
@@ -2124,20 +2178,18 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             AppLog.Error("Ping düşürme durumu değiştirilemedi", ex);
-            LatencyStatusLine = $"Ping düşürme değiştirilemedi: {UserMessages.For(ex)}";
+            AnswerLatency($"Ping düşürme değiştirilemedi: {UserMessages.For(ex)}");
         }
         finally
         {
-            _lowLatencyMode = _service.Settings.LowLatencyMode;
-            Raise(nameof(LowLatencyMode));
-            IsLatencyBusy = false;
+            EndLatency();
+            ReflectLowLatencyMode();
         }
     }
 
     private async Task TestLatencyAsync()
     {
-        IsLatencyBusy = true;
-        LatencyStatusLine = "NIC ayarı değiştirilmeden gateway ve internet gecikmesi ölçülüyor…";
+        BeginLatency("NIC ayarı değiştirilmeden gateway ve internet gecikmesi ölçülüyor…");
 
         try
         {
@@ -2147,11 +2199,11 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             AppLog.Error("Gecikme ölçümü başarısız", ex);
-            LatencyStatusLine = $"Gecikme ölçülemedi: {UserMessages.For(ex)}";
+            AnswerLatency($"Gecikme ölçülemedi: {UserMessages.For(ex)}");
         }
         finally
         {
-            IsLatencyBusy = false;
+            EndLatency();
         }
     }
 
@@ -2168,8 +2220,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// </remarks>
     private async Task RestoreLatencyAsync()
     {
-        IsLatencyBusy = true;
-        LatencyStatusLine = "Özgün NIC ayarları ve bu uygulamanın QoS ilkeleri geri yükleniyor…";
+        BeginLatency("Özgün NIC ayarları ve bu uygulamanın QoS ilkeleri geri yükleniyor…");
 
         try
         {
@@ -2185,13 +2236,12 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             AppLog.Error("Gecikme ayarları geri yüklenemedi", ex);
-            LatencyStatusLine = $"Geri yükleme başarısız: {UserMessages.For(ex)}";
+            AnswerLatency($"Geri yükleme başarısız: {UserMessages.For(ex)}");
         }
         finally
         {
-            _lowLatencyMode = _service.Settings.LowLatencyMode;
-            Raise(nameof(LowLatencyMode));
-            IsLatencyBusy = false;
+            EndLatency();
+            ReflectLowLatencyMode();
         }
     }
 
@@ -2286,7 +2336,7 @@ public sealed partial class MainViewModel : ObservableObject
         get => _selectedRecheck;
         set
         {
-            if (Set(ref _selectedRecheck, value) && !_suppressPersist)
+            if (value is not null && Set(ref _selectedRecheck, value) && !_suppressPersist)
             {
                 _service.ApplyRecheckInterval(value.Seconds);
             }
@@ -2295,7 +2345,13 @@ public sealed partial class MainViewModel : ObservableObject
 
     private async Task AddDomainAsync()
     {
-        var domain = _newDomain;
+        if (DomainName.FromInput(_newDomain) is not { } domain)
+        {
+            DomainStatusSeverity = "error";
+            DomainStatus = $"'{_newDomain.Trim()}' bir site adresine benzemiyor. Örnek: ornek.com";
+            return;
+        }
+
         bool added;
 
         // Off the UI thread: the list lives in the elevated helper, and a round trip that
@@ -2307,19 +2363,19 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or System.IO.IOException or UnauthorizedAccessException)
         {
             DomainStatusSeverity = "error";
-            DomainStatus = $"'{domain.Trim()}' eklenemedi: {UserMessages.For(ex)}";
+            DomainStatus = $"'{domain}' eklenemedi: {UserMessages.For(ex)}";
             return;
         }
 
         if (!added)
         {
-            DomainStatusSeverity = "error";
-            DomainStatus = $"'{domain.Trim()}' zaten korunuyor ya da geçerli bir alan adı değil.";
+            DomainStatusSeverity = "ok";
+            DomainStatus = $"'{domain}' zaten korunuyor.";
             return;
         }
 
         DomainStatusSeverity = "ok";
-        DomainStatus = $"'{domain.Trim().ToLowerInvariant()}' eklendi. Alt alan adları da kapsanır.";
+        DomainStatus = $"'{domain}' eklendi. Alt alan adları da kapsanır.";
         NewDomain = string.Empty;
         RefreshDomains();
     }
@@ -2373,15 +2429,35 @@ public sealed partial class MainViewModel : ObservableObject
             entries.Add(new DomainEntry(domain, DomainOrigin.Manual));
         }
 
-        Domains.Clear();
-        foreach (var entry in entries.DistinctBy(e => e.Domain, StringComparer.OrdinalIgnoreCase).OrderBy(e => e.Domain, StringComparer.Ordinal))
+        Domains.Become([.. entries.DistinctBy(e => e.Domain, StringComparer.OrdinalIgnoreCase).OrderBy(e => e.Domain, StringComparer.Ordinal)]);
+
+        if (_selectedDomain is { } selected && !Domains.Contains(selected))
         {
-            Domains.Add(entry);
+            SelectedDomain = null;
         }
 
-        SelectedDomain = null;
         Raise(nameof(DomainSummary));
         Raise(nameof(DomainsViewEmpty));
+    }
+
+    private (IReadOnlyList<string> Learned, int Extra, int Excluded) _domainsShown = ([], -1, -1);
+
+    /// <summary>
+    /// The sites found on earlier days live in the engine, and arrive with its first answer
+    /// rather than with the window; the command line can change the list as well.
+    /// </summary>
+    private void RefreshDomainsIfChanged()
+    {
+        var settings = _service.Settings;
+        var now = (_service.LearnedDomains, settings.ExtraDomains.Count, settings.ExcludedDomains.Count);
+        if (now.Item2 == _domainsShown.Extra && now.Item3 == _domainsShown.Excluded
+            && now.Item1.SequenceEqual(_domainsShown.Learned))
+        {
+            return;
+        }
+
+        _domainsShown = now;
+        RefreshDomains();
     }
 
     // --- Vodafone Sınırsız Modu / hotspot diagnostics ------------------------
@@ -2400,30 +2476,54 @@ public sealed partial class MainViewModel : ObservableObject
         get => _service.Settings.VodafoneModeEnabled;
         set
         {
-            if (_service.Settings.VodafoneModeEnabled == value)
+            if (_vodafoneBusy || _service.Settings.VodafoneModeEnabled == value)
             {
                 return;
             }
 
-            try
-            {
-                if (value)
-                {
-                    _service.EnableVodafoneModeHere();
-                }
-                else
-                {
-                    _service.DisableVodafoneMode();
-                }
-            }
-            catch (InvalidOperationException ex)
-            {
-                Raise();
-                VodafoneStatusLine = UserMessages.For(ex);
-                return;
-            }
+            _ = ApplyVodafoneModeAsync(value);
+        }
+    }
 
-            Raise();
+    private readonly StandingLine _vodafoneAnswer = new();
+    private readonly StandingLine _hotspotAnswer = new();
+    private bool _vodafoneBusy;
+
+    private void AnswerHotspot(string message)
+        => HotspotSuggestion = _hotspotAnswer.Answer(message, _hotspotView.Suggestion ?? string.Empty);
+
+    /// <summary>
+    /// Off the UI thread: the first request starts the engine, and Windows may be asking for
+    /// permission while it does. The window froze for as long as that took.
+    /// </summary>
+    private async Task ApplyVodafoneModeAsync(bool enabled)
+    {
+        if (_vodafoneBusy)
+        {
+            return;
+        }
+
+        _vodafoneBusy = true;
+        _vodafoneAnswer.Forget();
+        VodafoneStatusLine = enabled ? "Açılıyor…" : "Kapatılıyor…";
+
+        try
+        {
+            await Task.Run(() =>
+            {
+                if (enabled) _service.EnableVodafoneModeHere();
+                else _service.DisableVodafoneMode();
+            }).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Vodafone Sınırsız Modu değiştirilemedi", ex);
+            _vodafoneAnswer.Answer(UserMessages.For(ex), _service.HotspotView.Headline);
+        }
+        finally
+        {
+            _vodafoneBusy = false;
+            Raise(nameof(VodafoneModeEnabled));
             Raise(nameof(HotspotDiagnostics));
             RefreshVodafoneNetworks();
         }
@@ -2510,7 +2610,7 @@ public sealed partial class MainViewModel : ObservableObject
 
             _service.SetVodafoneDropIPv6(value);
             Raise();
-            RefreshVodafoneModeStatus();
+            RefreshHotspotStatus();
         }
     }
 
@@ -2564,7 +2664,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or System.IO.IOException or UnauthorizedAccessException)
         {
-            HotspotSuggestion = UserMessages.For(ex);
+            AnswerHotspot(UserMessages.For(ex));
             return;
         }
 
@@ -2584,23 +2684,14 @@ public sealed partial class MainViewModel : ObservableObject
         var view = _service.HotspotView;
         _hotspotView = view;
 
-        HotspotCards.Clear();
-        foreach (var card in view.Cards)
-        {
-            HotspotCards.Add(card);
-        }
+        HotspotCards.Become(view.Cards);
+        HotspotDetails.Become(view.TechnicalDetails);
 
-        HotspotDetails.Clear();
-        foreach (var detail in view.TechnicalDetails)
-        {
-            HotspotDetails.Add(detail);
-        }
-
-        VodafoneStatusLine = view.Headline;
+        VodafoneStatusLine = _vodafoneAnswer.Engine(view.Headline);
         VodafoneRewriteLine = view.RewriteLine;
         VodafoneRewriteSeverity = view.RewriteSeverity;
         HotspotStatusSeverity = view.Severity;
-        HotspotSuggestion = view.Suggestion ?? string.Empty;
+        HotspotSuggestion = _hotspotAnswer.Engine(view.Suggestion ?? string.Empty);
         HotspotReport = view.Report;
         HotspotCheckedAt = view.CheckedAt is { } checkedAt
             ? $"Son kontrol: {checkedAt.ToLocalTime():dd.MM.yyyy HH:mm}"
@@ -2666,7 +2757,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or System.IO.IOException or UnauthorizedAccessException)
         {
-            HotspotSuggestion = $"Eski hotspot ayarları temizlenemedi: {UserMessages.For(ex)}";
+            AnswerHotspot($"Eski hotspot ayarları temizlenemedi: {UserMessages.For(ex)}");
             return;
         }
 
@@ -2674,7 +2765,7 @@ public sealed partial class MainViewModel : ObservableObject
         Raise(nameof(VodafoneModeEnabled));
         Raise(nameof(VodafoneDropIPv6));
         RefreshVodafoneNetworks();
-        HotspotSuggestion = migration.Summary;
+        AnswerHotspot(migration.Summary);
     }
 
     private void ForgetSelectedVodafoneNetwork()
@@ -2722,32 +2813,22 @@ public sealed partial class MainViewModel : ObservableObject
             })
             .ToList();
 
-        if (!entries.SequenceEqual(VodafoneNetworks))
+        // By key: a renamed network is a new row, and still the one that was chosen.
+        var selected = _selectedVodafoneNetwork?.Key;
+        if (VodafoneNetworks.Become(entries))
         {
-            var selected = _selectedVodafoneNetwork?.Key;
-
-            VodafoneNetworks.Clear();
-            foreach (var entry in entries)
-            {
-                VodafoneNetworks.Add(entry);
-            }
-
-            SelectedVodafoneNetwork = VodafoneNetworks.FirstOrDefault(
-                entry => entry.Key == selected);
+            SelectedVodafoneNetwork = VodafoneNetworks.FirstOrDefault(entry => entry.Key == selected);
         }
 
         Raise(nameof(HasVodafoneNetworks));
-        RefreshVodafoneModeStatus();
+        RefreshHotspotStatus();
     }
-
-    /// <summary>The headline and the cards both come from the one structured view.</summary>
-    private void RefreshVodafoneModeStatus() => ApplyHotspotView();
 
     private void RefreshHotspotStatus()
     {
         // A run in progress owns the panel. Any unrelated service change - a counter, a
         // state transition - would otherwise replace "checking..." with the stale line.
-        if (IsHotspotBusy)
+        if (IsHotspotBusy || _vodafoneBusy)
         {
             return;
         }
@@ -2782,6 +2863,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             AppLog.Error("Yeniden başlatma başarısız", ex);
+            _connection.Adopt(Core.Connection.ConnectionPhase.Failed, DescribeStartFailure(ex));
         }
         finally
         {
@@ -2833,7 +2915,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    private Task RetuneAsync() => RetuneAsync(measureThroughput: false);
+    private Task RetuneAsync() => RetuneAsync(measureThroughput: false, CancellationToken.None);
 
     /// <summary>
     /// Runs a sweep, optionally including the transfer that measures sustained speed.
@@ -2841,39 +2923,54 @@ public sealed partial class MainViewModel : ObservableObject
     /// <param name="measureThroughput">
     /// Only ever true because the user pressed the button that says what it will cost.
     /// </param>
-    private async Task RetuneAsync(bool measureThroughput)
+    private async Task RetuneAsync(bool measureThroughput, CancellationToken cancellationToken)
     {
+        // Two buttons lead here and both are off while it runs, but a search can also be
+        // overtaken by one: only the latest may say how it ended.
+        var run = ++_tuningRun;
         IsTuning = true;
+        _lastTuningStep = null;
         TuningStatus = measureThroughput
             ? "Yöntemler ölçülüyor · hız testi dahil…"
             : "Yöntemler ölçülüyor…";
 
         try
         {
-            var result = await _service.RetuneAsync(measureThroughput).ConfigureAwait(true);
+            var result = await _service.RetuneAsync(measureThroughput, cancellationToken).ConfigureAwait(true);
+            if (run != _tuningRun) return;
             TuningStatus = _service.Internet != InternetState.Online
                 ? $"{InternetCheck.NoNetworkTitle}. {InternetCheck.Describe(_service.Internet)}"
-                : result?.Winner is null
+                // Nothing at all came back: another request, or a new network, took over
+                // before this one had an answer. That is not "nothing works here".
+                : result is null ? "Arama yarıda kaldı. İstersen yeniden başlat."
+                : result.Winner is null
                 ? "Çalışan bir yöntem bulunamadı. Farklı bir DNS modu veya kapsam dene."
                 : result.Rationale;
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException { Message: "REQUEST_CANCELLED" })
         {
-            // Superseded by a newer request - a second press, or the machine moving
-            // networks. Not a failure, and the status line has to stop saying "measuring"
-            // either way.
-            TuningStatus = "Arama durduruldu; daha yeni bir istek devraldı.";
+            // Not a failure, and the status line has to stop saying "measuring" either way.
+            if (run == _tuningRun) TuningStatus = "Arama durduruldu.";
         }
         catch (Exception ex)
         {
             AppLog.Error("Yöntem araması başarısız", ex);
-            TuningStatus = $"Yöntem aranamadı: {UserMessages.For(ex)}";
+            if (run == _tuningRun) TuningStatus = $"Yöntem aranamadı: {UserMessages.For(ex)}";
         }
         finally
         {
-            IsTuning = false;
+            if (run == _tuningRun)
+            {
+                IsTuning = false;
+                _lastTuningStep = null;
+            }
         }
     }
+
+    private int _tuningRun;
+
+    /// <summary>When the last step of a search was shown, until its line is taken down.</summary>
+    private DateTime? _lastTuningStep;
 
     private static string FormatProbe(string host, ProbeResult result) => result.Success
         ? $"{host}: erişilebilir · {result.Elapsed.TotalMilliseconds:F0} ms{(result.HttpStatus is null ? string.Empty : $" · HTTP {result.HttpStatus}")}"
@@ -2955,34 +3052,40 @@ public sealed partial class MainViewModel : ObservableObject
         _suppressPersist = true;
         try
         {
-            var isp = IspOptions.FirstOrDefault(o => o.Id == _service.Settings.ManualIspProfileId);
-            if (isp is not null)
-            {
-                SelectedIsp = isp;
-            }
-
-            var dns = DnsOptions.FirstOrDefault(o => o.Mode == _service.Settings.DnsMode);
-            if (dns is not null)
-            {
-                SelectedDns = dns;
-            }
+            var settings = _service.Settings;
+            SelectedIsp = IspOptions.FirstOrDefault(o => o.Id == settings.ManualIspProfileId) ?? _selectedIsp;
+            SelectedDns = DnsOptions.FirstOrDefault(o => o.Mode == settings.DnsMode) ?? _selectedDns;
+            SelectedStrategy = StrategyOptions.FirstOrDefault(o => o.Id == settings.ManualStrategyId) ?? _selectedStrategy;
+            SelectedScope = ScopeOptions.FirstOrDefault(o => o.Scope == settings.Scope) ?? _selectedScope;
+            SelectedRecheck = RecheckOptions.FirstOrDefault(o => o.Seconds == settings.RecheckIntervalSeconds) ?? _selectedRecheck;
         }
         finally
         {
             _suppressPersist = false;
         }
 
+        // A search the engine started by itself has nobody waiting for its last word, so
+        // "14/14 · …" stayed on screen as though it were still going.
+        if (!IsTuning && _lastTuningStep is { } step && DateTime.UtcNow - step > TimeSpan.FromSeconds(20))
+        {
+            _lastTuningStep = null;
+            TuningStatus = string.Empty;
+        }
+
+        RefreshDomainsIfChanged();
         RefreshCounters();
         RefreshOverview();
-        Raise(nameof(VodafoneModeEnabled));
+        if (!_vodafoneBusy)
+        {
+            Raise(nameof(VodafoneModeEnabled));
+        }
+
         Raise(nameof(VodafoneDropIPv6));
         Raise(nameof(HotspotDiagnostics));
         RefreshVodafoneNetworks();
-        RefreshHotspotStatus();
-        _lowLatencyMode = _service.Settings.LowLatencyMode;
-        Raise(nameof(LowLatencyMode));
+        ReflectLowLatencyMode();
         ApplyLatencyStatus(_service.LatencyStatus);
-        IsLatencyBusy = _service.IsLatencyBusy;
+        IsLatencyBusy = _latencyRuns > 0 || _service.IsLatencyBusy;
         Raise(nameof(TrafficGuardEnabled));
         Raise(nameof(TrafficGuardApplication));
 
@@ -3453,6 +3556,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         TuningStatus = $"{index}/{total} · {name}";
+        _lastTuningStep = DateTime.UtcNow;
         ReportProfileTrial(name, index, total);
     }
 
@@ -3538,8 +3642,11 @@ public sealed partial class MainViewModel : ObservableObject
 
         while (LogLines.Count > LogCapacity)
         {
+            // The oldest line is only on screen if it got through the filter. Taking the
+            // first visible one off regardless ate through a filtered view, line by line.
+            var oldest = LogLines[0];
             LogLines.RemoveAt(0);
-            if (_visibleLogLines.Count > 0)
+            if (_visibleLogLines.Count > 0 && ReferenceEquals(_visibleLogLines[0], oldest))
             {
                 _visibleLogLines.RemoveAt(0);
             }
@@ -3617,7 +3724,10 @@ public sealed partial class MainViewModel : ObservableObject
                 ? _autoStart.EnsureRegisteredAsync(_service.Settings.StartMinimised)
                 : _autoStart.InspectAsync()).ConfigureAwait(true);
 
-            var enabled = status.IsEnabled;
+            // Off here and a task still registered is not somebody having turned it back on:
+            // the app may not be allowed to delete what Setup registered. Only the entry
+            // Windows lists under Startup Apps speaks for the user.
+            var enabled = wanted ? status.IsEnabled : status.RunEntryStartsSomething;
 
             // Windows Settings owns its Startup Apps switch too. If the user changes
             // it there, that decision must flow back into our checkbox instead of the

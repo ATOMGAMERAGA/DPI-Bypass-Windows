@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using DpiBypass.Core.Interop;
 using DpiBypass.Core.Net;
+using Microsoft.Win32;
 
 namespace DpiBypass.Core.Dns;
 
@@ -21,6 +22,10 @@ public enum DnsMode
 }
 
 /// <summary>One adapter's DNS configuration as we found it, so it can be put back.</summary>
+/// <remarks>
+/// The servers are the ones somebody chose for this adapter. Empty means nobody did: the
+/// network hands them out, and putting that back is a reset, not a list of addresses.
+/// </remarks>
 public sealed record AdapterDnsSnapshot(
     string Id,
     string Name,
@@ -66,6 +71,9 @@ public sealed class DnsConfigurator
         _enumerate = enumerate;
         _write = write;
     }
+
+    /// <summary>Where an adapter's own settings are read from. Replaced by the tests.</summary>
+    internal Func<string, bool, (string[] Chosen, string[] HandedOut)?> Configured { get; init; } = ReadConfigured;
 
     public DnsMode CurrentMode { get; private set; } = DnsMode.SystemDefault;
 
@@ -238,8 +246,15 @@ public sealed class DnsConfigurator
         var writes = new List<DnsWrite>(snapshot.Count * 3);
         var perAdapter = new List<(AdapterDnsSnapshot Adapter, List<int> Ordinals, bool Repairable)>();
 
-        foreach (var adapter in snapshot)
+        foreach (var saved in snapshot)
         {
+            // Older versions wrote down the network's own servers as though they had been
+            // chosen. Pinning those takes names away on the next network the machine joins.
+            var adapter = saved with
+            {
+                OriginalV4 = IsHandedOutV4(saved.Id, saved.OriginalV4) ? [] : saved.OriginalV4,
+            };
+
             // Hardware that is not here cannot be repaired and does not need to be: an
             // interface Windows no longer has is not resolving through anything, least
             // of all through our loopback proxy. Its row is kept, because the dongle
@@ -543,14 +558,14 @@ public sealed class DnsConfigurator
                 alias,
                 indexV4,
                 v6.Index,
-                FilterOurOwn(v4.Servers),
-                FilterOurOwn(v6.Servers)));
+                Chosen(nic.Id, v6: false, v4.Servers),
+                Chosen(nic.Id, v6: true, v6.Servers)));
         }
 
         return result;
     }
 
-    private static AdapterDnsSnapshot? TryCaptureAdapter(NetworkInterface nic)
+    private AdapterDnsSnapshot? TryCaptureAdapter(NetworkInterface nic)
     {
         try
         {
@@ -566,9 +581,9 @@ public sealed class DnsConfigurator
 
             var servers = properties.DnsAddresses;
             return new AdapterDnsSnapshot(nic.Id, nic.Name, v4, v6,
-                FilterOurOwn(servers.Where(ip => ip.AddressFamily == AddressFamily.InterNetwork)
+                Chosen(nic.Id, v6: false, servers.Where(ip => ip.AddressFamily == AddressFamily.InterNetwork)
                     .Select(ip => ip.ToString()).ToArray()),
-                FilterOurOwn(servers.Where(ip => ip.AddressFamily == AddressFamily.InterNetworkV6)
+                Chosen(nic.Id, v6: true, servers.Where(ip => ip.AddressFamily == AddressFamily.InterNetworkV6)
                     .Select(ip => ip.ToString()).ToArray()));
         }
         catch (Exception ex) when (ex is NetworkInformationException or NotSupportedException)
@@ -576,6 +591,59 @@ public sealed class DnsConfigurator
             return null;
         }
     }
+
+    /// <summary>
+    /// The servers in use on an adapter, if they are there because somebody chose them.
+    /// </summary>
+    /// <remarks>
+    /// Windows answers "which servers" with one list, whether the network handed them out or
+    /// the user typed them in. Writing a handed-out list back makes it permanent: switching
+    /// protection off left the adapter pinned to the router it was on that day, and on the
+    /// next Wi-Fi no name resolved at all.
+    /// </remarks>
+    private string[] Chosen(string adapterId, bool v6, string[]? servers)
+        => Configured(adapterId, v6) is { } configured && configured.Chosen.Length == 0 ? []
+            : !v6 && IsHandedOutV4(adapterId, servers ?? []) ? []
+            : FilterOurOwn(servers);
+
+    /// <summary>Whether these are exactly the servers the network itself is offering now.</summary>
+    private bool IsHandedOutV4(string adapterId, string[] servers)
+        => servers.Length > 0 && Configured(adapterId, false) is { } configured
+            && servers.SequenceEqual(configured.HandedOut, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// What Windows has on file for an adapter, or null when it cannot be read - which is
+    /// not the same as nothing being there.
+    /// </summary>
+    private static (string[] Chosen, string[] HandedOut)? ReadConfigured(string adapterId, bool v6)
+    {
+        if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(adapterId))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(
+                $@"SYSTEM\CurrentControlSet\Services\{(v6 ? "Tcpip6" : "Tcpip")}\Parameters\Interfaces\{adapterId}");
+            if (key is null)
+            {
+                return null;
+            }
+
+            // The second one is what the Windows 11 settings page writes, per network.
+            string[] chosen = [.. SplitServers(key.GetValue("NameServer")), .. SplitServers(key.GetValue("ProfileNameServer"))];
+            return (chosen, SplitServers(key.GetValue("DhcpNameServer")));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Windows separates these with commas in one place and spaces in another.</summary>
+    internal static string[] SplitServers(object? value)
+        => (value as string)?.Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
 
     /// <summary>
     /// Never record our own loopback address as "the original" - that is how users

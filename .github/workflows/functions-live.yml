@@ -18,7 +18,9 @@ jobs:
           - installed, switches, lists, logon, sites
           - connect, servers, crash
           - ads, vodafone, ping
-          - tray, commands, log, removed
+          - shortcuts, social, tray, commands
+          - log, removed
+          - update
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -36,9 +38,11 @@ jobs:
           Start-Sleep 5
           Get-Process DpiBypass* | Stop-Process -Force
           Start-Sleep 3
-          dotnet publish src/DpiBypass.App/DpiBypass.App.csproj -c Release -o "$env:RUNNER_TEMP/branch" -v q
+          dotnet publish src/DpiBypass.App/DpiBypass.App.csproj -c Release -p:Version=1.0.0.1 -p:FileVersion=1.0.0.1 -p:AssemblyVersion=1.0.0.1 -o "$env:RUNNER_TEMP/branch" -v q
           if ($LASTEXITCODE) { exit 1 }
           Copy-Item "$env:RUNNER_TEMP/branch/*" "$env:ProgramFiles/DPI Bypass" -Recurse -Force
+          # What Setup has the app do once its files are there.
+          foreach ($job in '--install-autostart', '--remember-permission') { Start-Process "$env:ProgramFiles/DPI Bypass/DpiBypass.exe" $job -Wait }
       - name: Use it
         shell: pwsh
         run: ./scripts/functions-live.ps1 -App "$env:ProgramFiles/DPI Bypass/DpiBypass.exe" -Out shots -Only ('${{ matrix.parts }}' -split ', ')

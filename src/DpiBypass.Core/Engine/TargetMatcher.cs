@@ -130,7 +130,8 @@ public sealed class TargetMatcher
         };
     }
 
-    private bool IsExcluded(string hostName) => Matches(ExcludedDomains, hostName);
+    /// <summary>Whether the user took this name, or the site it belongs to, off the list.</summary>
+    public bool IsExcluded(string hostName) => Matches(ExcludedDomains, hostName);
 
     private bool IsExtraDomain(string? hostName) => hostName is not null && Matches(ExtraDomains, hostName);
 

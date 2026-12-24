@@ -24,6 +24,50 @@ public sealed class DnsEnumerationTests
         Assert.Equal(["fe80::1%9", "2606:4700:4700::1111"], snapshot.OriginalV6);
     }
 
+    /// <summary>
+    /// The name servers a network hands out went back as though somebody had typed them in:
+    /// switching protection off pinned the adapter to that day's router, and on the next
+    /// Wi-Fi nothing resolved.
+    /// </summary>
+    [Fact]
+    public async Task OnlyServersSomebodyChoseAreRemembered()
+    {
+        var settings = new Dictionary<(string, bool), (string[], string[])?>
+        {
+            [("Automatic-id", false)] = ([], ["192.168.1.1"]),
+            [("Automatic-id", true)] = ([], []),
+            [("Chosen-id", false)] = (["9.9.9.9", "1.1.1.1"], ["192.168.1.1"]),
+            [("Chosen-id", true)] = (["2620:fe::fe"], []),
+
+            // What an older version left behind. On the same network it can be told apart.
+            [("Pinned-id", false)] = (["192.168.1.1"], ["192.168.1.1"]),
+            [("Unreadable-id", false)] = null,
+        };
+        var dns = new DnsConfigurator("unused") { Configured = (id, v6) => settings.GetValueOrDefault((id, v6)) };
+
+        var found = await dns.EnumerateAsync(
+            [new Adapter("Automatic", 1, 1, ["192.168.1.1", "fe80::1%1"]),
+             new Adapter("Chosen", 2, 2, ["9.9.9.9", "1.1.1.1", "2620:fe::fe"]),
+             new Adapter("Pinned", 3, 3, ["192.168.1.1"]),
+             new Adapter("Unreadable", 4, 4, ["8.8.8.8"])], UnexpectedProbe);
+
+        Assert.Empty(found[0].OriginalV4);
+        Assert.Empty(found[0].OriginalV6);
+        Assert.Equal(["9.9.9.9", "1.1.1.1"], found[1].OriginalV4);
+        Assert.Equal(["2620:fe::fe"], found[1].OriginalV6);
+        Assert.Empty(found[2].OriginalV4);
+        Assert.Equal(["8.8.8.8"], found[3].OriginalV4);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("9.9.9.9", "9.9.9.9")]
+    [InlineData("9.9.9.9,1.1.1.1", "9.9.9.9", "1.1.1.1")]
+    [InlineData("192.168.1.1 192.168.1.2", "192.168.1.1", "192.168.1.2")]
+    public void WindowsListsServersInTwoWays(string? stored, params string[] servers)
+        => Assert.Equal(servers, DnsConfigurator.SplitServers(stored));
+
     [Fact]
     public async Task DisabledIpv6DoesNotForceAShellProbe()
     {

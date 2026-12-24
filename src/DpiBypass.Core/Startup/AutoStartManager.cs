@@ -270,6 +270,16 @@ public sealed class AutoStartManager
                 return WriteDirectRunKey(startMinimised);
             }
 
+            // A task Setup registered belongs to the administrator, and this process may
+            // not be allowed to replace it. If it does what it should, it needs no replacing:
+            // a second registration beside it would open the app twice at every logon.
+            var existing = await InspectAsync(cancellationToken).ConfigureAwait(false);
+            if (existing.TaskStartsByItself)
+            {
+                _log?.Invoke("The registered task could not be replaced and is intact; keeping it.");
+                return WriteTaskRunKey();
+            }
+
             _log?.Invoke($"Scheduled task registration failed ({create.ExitCode}); falling back to the Run key.");
             return WriteDirectRunKey(startMinimised);
         }
@@ -284,13 +294,22 @@ public sealed class AutoStartManager
         }
     }
 
+    /// <remarks>
+    /// A task registered by an earlier Setup may refuse to be deleted without administrator
+    /// rights. It then goes on firing, and the launch it makes sees the setting and ends
+    /// before anything is on screen - see <c>App.Start</c>.
+    /// </remarks>
     public async Task DisableAsync(CancellationToken cancellationToken = default)
     {
         try
         {
-            await ProcessRunner
+            var removal = await ProcessRunner
                 .RunAsync("schtasks.exe", ["/Delete", "/TN", TaskName, "/F"], TimeSpan.FromSeconds(20), cancellationToken)
                 .ConfigureAwait(false);
+            if (!removal.Success)
+            {
+                _log?.Invoke($"The logon task was not removed ({removal.ExitCode}); its launches will stand down.");
+            }
         }
         catch (Exception ex)
         {
@@ -356,6 +375,14 @@ public sealed class AutoStartManager
             ? string.Empty
             : $"      <UserId>{identity}</UserId>";
 
+        // Setup registers this as an administrator, and a task belongs to whoever made it:
+        // the switch inside the app, which runs without those rights, could then neither
+        // change nor remove it. The task runs as this user with this user's own rights, so
+        // letting them manage it gives nothing away.
+        var permission = string.IsNullOrEmpty(sid)
+            ? string.Empty
+            : $"    <SecurityDescriptor>D:(A;;FA;;;BA)(A;;FA;;;SY)(A;;FA;;;{Escape(sid)})</SecurityDescriptor>";
+
         return $"""
             <?xml version="1.0" encoding="UTF-16"?>
             <Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -363,6 +390,7 @@ public sealed class AutoStartManager
                 <Author>{Escape(AppPaths.Author)}</Author>
                 <Description>{Escape(AppPaths.ProductName)} - DPI engellerini aşan koruma servisini oturum açıldığında başlatır.</Description>
                 <URI>\{TaskName}</URI>
+            {permission}
               </RegistrationInfo>
               <Triggers>
                 <!--
@@ -430,7 +458,7 @@ public sealed class AutoStartManager
 
     private bool WriteDirectRunKey(bool startMinimised)
         => WriteRunValue(
-            $"\"{_executablePath}\"{(startMinimised ? " " + StartupPlan.MinimisedSwitch : string.Empty)}");
+            $"\"{_executablePath}\" {AutoStartSwitch}{(startMinimised ? " " + StartupPlan.MinimisedSwitch : string.Empty)}");
 
     private bool WriteRunValue(string command)
     {

@@ -277,9 +277,15 @@ public static class DnsMessage
                 return aged;
             }
 
-            var ttlOffset = pos + 4;
-            var ttl = BinaryPrimitives.ReadUInt32BigEndian(aged.AsSpan(ttlOffset));
-            BinaryPrimitives.WriteUInt32BigEndian(aged.AsSpan(ttlOffset), ttl > elapsed ? ttl - elapsed : 0);
+            // An OPT record keeps flags where the others keep their lifetime (RFC 6891 §6.1.3);
+            // counting those down turns them into different flags.
+            if (BinaryPrimitives.ReadUInt16BigEndian(aged.AsSpan(pos)) != OptRecordType)
+            {
+                var ttlOffset = pos + 4;
+                var ttl = BinaryPrimitives.ReadUInt32BigEndian(aged.AsSpan(ttlOffset));
+                BinaryPrimitives.WriteUInt32BigEndian(aged.AsSpan(ttlOffset), ttl > elapsed ? ttl - elapsed : 0);
+            }
+
             var dataLength = BinaryPrimitives.ReadUInt16BigEndian(aged.AsSpan(pos + 8));
             pos += 10;
 

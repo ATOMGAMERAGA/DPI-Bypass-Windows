@@ -48,6 +48,12 @@ public sealed class AutoStartManagerTests
         // through this one task, and a second instance of it is dropped.
         Assert.Equal("IgnoreNew", document.Descendants(ns + "MultipleInstancesPolicy").Single().Value);
         Assert.Equal("LeastPrivilege", document.Descendants(ns + "RunLevel").Single().Value);
+
+        // Setup registers it as an administrator; the switch in the app runs as the user and
+        // has to be able to take it away again.
+        Assert.Equal(
+            "D:(A;;FA;;;BA)(A;;FA;;;SY)(A;;FA;;;S-1-5-21-1000)",
+            document.Descendants(ns + "SecurityDescriptor").Single().Value);
         Assert.Equal("/opt/DPI Bypass/DpiBypass.exe", document.Descendants(ns + "Command").Single().Value);
     }
 

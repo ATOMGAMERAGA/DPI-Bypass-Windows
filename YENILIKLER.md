@@ -7,13 +7,14 @@ satır en çok 200 karakter. "Neler yapar" listesi yalnızca GitHub sayfasında 
 
 ## Bu sürümde
 
-- Açtığın anahtar yerinde kalıyor. Önceki sürümde açılıyor ama topuzu geri kayıp kapalı gibi görünüyordu.
-- Menüde yalnızca açık olan sayfa işaretli. Önceki sayfaların mavi işareti yanık kalıyordu.
-- Koruma kapanınca düğmenin çevresindeki yeşil halka da sönüyor.
-- Sayfalardaki yazılar artık baştan sona kalın değil; tıkladığın yerlerde çerçeve kalmıyor.
-- Sayfa değiştirirken ekran bir an boş kalmıyor, koyu temada pencere beyaz parlayarak açılmıyor.
-- "Ayrıntılar"a basınca açılan bölüm ekrana kayıyor.
-- Küçük pencerede "Günlük" sayfasının başlığı ezilmiyor; karşılama ekranındaki noktalar kaybolmuyor.
+- Açtığın anahtar yerinde kalıyor, menüde yalnızca açık olan sayfa işaretli, koruma kapanınca yeşil halka da sönüyor.
+- Sayfalar boş görünmeden değişiyor, "Ayrıntılar"a basınca açılan bölüm ekrana kayıyor, küçük pencerede başlıklar ezilmiyor.
+- Koruma kapanınca DNS ayarın eskisi gibi "otomatik"e dönüyor. Önceden o günkü modemin adresi sabit kalabiliyordu ve başka ağda siteler açılmayabiliyordu.
+- Adres çubuğundan kopyaladığın bağlantı da listeye doğru ekleniyor; önceden eklenmiş hatalı adresler onarılıyor.
+- "Windows açılışında başlat"ı kapatınca kapalı kalıyor; "Açılışta pencere gösterme" ayarı da bir sonraki açılışta uygulanıyor.
+- Koruma beklenmedik şekilde kapanırsa uygulamayı kapatıp açmadan aynı düğmeden yeniden açabiliyorsun.
+- Listelerde seçtiğin satır ve uygulamanın verdiği yanıtlar bir saniye sonra kaybolmuyor.
+- Sosyal Erişim Deneyleri penceresi sadeleşti: neyin eksik olduğunu söylüyor, yalnızca o an işe yarayan düğmeleri gösteriyor.
 
 ## Neler yapar
 

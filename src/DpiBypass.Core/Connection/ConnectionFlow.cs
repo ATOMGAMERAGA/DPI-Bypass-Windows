@@ -295,6 +295,37 @@ public sealed class ConnectionFlow
     }
 
     /// <summary>
+    /// Begins looking for a better way through while protection is already on.
+    /// </summary>
+    /// <remarks>
+    /// Neither a connect nor a disconnect: nothing is being switched on, so the screen goes
+    /// straight to the stage that says what is happening.
+    /// </remarks>
+    public bool TryBeginRetry(out int generation)
+    {
+        ConnectionSnapshot snapshot;
+
+        lock (_gate)
+        {
+            if (_current.IsWorking)
+            {
+                generation = _current.Generation;
+                return false;
+            }
+
+            generation = ++_generation;
+            snapshot = _current = new ConnectionSnapshot(
+                ConnectionPhase.TryingProfiles,
+                TitleOf(ConnectionPhase.TryingProfiles),
+                string.Empty,
+                generation);
+        }
+
+        Changed?.Invoke(snapshot);
+        return true;
+    }
+
+    /// <summary>
     /// Forces the flow to match something outside it - the engine coming up on its own at
     /// launch, or dropping while nobody was pressing anything.
     /// </summary>
@@ -304,14 +335,25 @@ public sealed class ConnectionFlow
     /// user did not cause, which is why it has no guard: there is no "out of order" when
     /// the engine has simply told us what it is.
     /// </remarks>
-    public void Adopt(ConnectionPhase phase, string detail = "")
+    public void Adopt(ConnectionPhase phase, string detail = "") => Adopt(phase, TitleOf(phase), detail);
+
+    /// <inheritdoc cref="Adopt(ConnectionPhase, string)"/>
+    /// <remarks>
+    /// The engine is read every second and mostly says the same thing. A screen that already
+    /// shows it is left alone.
+    /// </remarks>
+    public void Adopt(ConnectionPhase phase, string title, string detail)
     {
         ConnectionSnapshot snapshot;
 
         lock (_gate)
         {
-            var next = new ConnectionSnapshot(phase, TitleOf(phase), detail, ++_generation);
-            snapshot = _current = next;
+            if (_current.Phase == phase && _current.Title == title && _current.Detail == detail)
+            {
+                return;
+            }
+
+            snapshot = _current = new ConnectionSnapshot(phase, title, detail, ++_generation);
         }
 
         Changed?.Invoke(snapshot);
