@@ -268,9 +268,9 @@ public sealed class ObservedLoadExperiment : ILoadExperiment
                 Capacity = capacity,
                 DataUsedBytes = DataUsed(startCounters, _load.Read(network)),
                 Failure = request.RequireSaturation && capacity.ConfidenceFor(request.Direction) == LinkCapacityConfidence.Weak
-                    ? "Aktarım hızı beklenen sürede plato yapmadı; hattın dolduğu kanıtlanamadığı için "
-                        + "yük altındaki gecikme ölçülmedi."
-                    : "Beklenen süre içinde yeterli trafik görülmedi; yük altındaki gecikme ölçülmedi.",
+                    ? "Aktarım hızı bir türlü oturmadı; hattın dolduğu anlaşılamadığı için "
+                        + "yük altındaki ping ölçülmedi."
+                    : "Bu sürede yeterince büyük bir indirme ya da gönderme görülmedi; yük altındaki ping ölçülmedi.",
             };
         }
 
@@ -312,9 +312,9 @@ public sealed class ObservedLoadExperiment : ILoadExperiment
                 Classification = classification,
                 DataUsedBytes = dataUsed,
                 Failure = classification == LinkLoadClassification.Unknown
-                    ? "Ölçüm penceresinde bağdaştırıcı sayaçları okunamadı; sonuç yük altındaki gecikme sayılmaz."
-                    : $"Aktarım ölçüm penceresi boyunca hattı doldurmadı ({Describe(classification)}); "
-                        + "kuyruklanma bu veriden çıkarılamaz.",
+                    ? "Ağ kartının sayaçları okunamadı; bu yüzden sonuç kullanılmadı."
+                    : $"Aktarım, ölçüm boyunca hattı doldurmadı ({Describe(classification)}); "
+                        + "pingin dolu hatta ne kadar arttığı söylenemez.",
             };
         }
 

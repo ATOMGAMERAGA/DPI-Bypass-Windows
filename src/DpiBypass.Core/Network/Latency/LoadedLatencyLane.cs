@@ -541,15 +541,14 @@ public sealed class LoadedLatencyLane
 
         if (!capacity.IsConfident(LoadDirection.Upload))
         {
-            notices.Add("Gönderim kapasitesi plato yapacak kadar uzun ölçülemedi; hattın dolup dolmadığı "
-                + "belirlenemedi. Bu, kuyruklanma yok anlamına gelmez.");
+            notices.Add("Gönderme hızı yeterince uzun ölçülemedi; hattın dolup dolmadığı bilinmiyor. "
+                + "Bu, ping artmıyor anlamına gelmez.");
         }
 
         if (download is { ProvesQueueing: true, QueueingMs: > LatencyPathAnalysis.QueueingThresholdMs } measured)
         {
-            notices.Add($"İndirme sırasında gecikme {measured.QueueingMs:F0} ms artıyor. Bu kuyruk operatörün "
-                + "ekipmanında oluşur; bu bilgisayarda uygulanan bir gönderim sınırı ona ulaşamaz. "
-                + "Kalıcı çözüm yönlendiricide SQM/CAKE veya FQ-CoDel gibi bir kuyruk yönetimidir.");
+            notices.Add($"İndirme sırasında ping {measured.QueueingMs:F0} ms artıyor. Gönderme sınırı bunu düşürmez; "
+                + "\"Ping optimizasyonu\" açıkken uygulama indirmeleri biraz yavaşlatarak düşürmeye çalışır.");
         }
 
         return notices;

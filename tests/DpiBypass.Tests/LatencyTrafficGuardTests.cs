@@ -766,7 +766,7 @@ public sealed class ObservedLoadExperimentTests
 
         Assert.False(result.Succeeded);
         Assert.Null(result.Loaded);
-        Assert.Contains("yeterli trafik görülmedi", result.Failure, StringComparison.Ordinal);
+        Assert.Contains("gönderme görülmedi", result.Failure, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -782,8 +782,8 @@ public sealed class ObservedLoadExperimentTests
         var result = await experiment.RunAsync(Fake.Network("stopped"), Request());
 
         Assert.False(result.Succeeded);
-        Assert.Contains("hattı doldurmadı", result.Failure, StringComparison.Ordinal);
-        Assert.Contains("kuyruklanma bu veriden çıkarılamaz", result.Failure, StringComparison.Ordinal);
+        Assert.Contains("ölçüm boyunca hattı doldurmadı", result.Failure, StringComparison.Ordinal);
+        Assert.Contains("ne kadar arttığı söylenemez", result.Failure, StringComparison.Ordinal);
     }
 
     [Fact]

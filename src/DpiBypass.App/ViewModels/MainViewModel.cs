@@ -283,15 +283,15 @@ public sealed partial class MainViewModel : ObservableObject
             new DnsOption(
                 DnsMode.EncryptedLoopback,
                 "Şifreli DNS (DoH) · önerilen",
-                "Cloudflare birincil, Google ve Quad9 yedek. Sorgular HTTPS içinde taşınır, sonuçlar önbelleğe alınır."),
+                "Site adları şifreli sorulur; operatörün hangi siteyi sorduğunu göremez ve cevabı değiştiremez. Cloudflare kullanılır, Google ve Quad9 yedektir."),
             new DnsOption(
                 DnsMode.PublicResolvers,
                 "Genel çözümleyiciler (şifresiz)",
-                "1.1.1.1, 8.8.8.8 ve 9.9.9.9 doğrudan kullanılır. 53 numaralı port başka bir program tarafından kullanılıyorsa uygundur."),
+                "Cloudflare, Google ve Quad9 doğrudan kullanılır ama sorular şifrelenmez. Şifreli DNS bu bilgisayarda çalışmıyorsa bunu seç."),
             new DnsOption(
                 DnsMode.SystemDefault,
                 "Sistem ayarına dokunma",
-                "DNS ayarları değiştirilmez. Operatörün alan adı yanıtlarını değiştiriyorsa engel aşılamayabilir."),
+                "DNS ayarların değiştirilmez. Operatörün site adreslerini değiştiriyorsa siteler yine açılmayabilir."),
         ];
 
         ScopeOptions =

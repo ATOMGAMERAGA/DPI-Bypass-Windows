@@ -606,9 +606,8 @@ public sealed class LatencyCardMarkupTests
         var lane = File.ReadAllText(Path.Combine(
             RepoFiles.CoreProjectDirectory, "Network", "Latency", "LoadedLatencyLane.cs"));
 
-        Assert.Contains("operatörün ekipmanında", markup, StringComparison.Ordinal);
-        Assert.Contains("operatörün", lane, StringComparison.Ordinal);
-        Assert.Contains("SQM/CAKE", lane, StringComparison.Ordinal);
+        Assert.Contains("İndirirken artan pinge bu sınırın etkisi olmaz", markup, StringComparison.Ordinal);
+        Assert.Contains("Gönderme sınırı bunu düşürmez", lane, StringComparison.Ordinal);
     }
 
     /// <summary>

@@ -1258,7 +1258,7 @@
                                     <StackPanel>
                                         <TextBlock Style="{StaticResource CaptionStyle}"
                                                    TextWrapping="Wrap"
-                                                   Text="Mod açıkken yalnızca kaydettiğin ağın bağdaştırıcısında, giden paketlerin TTL değeri yeniden yazılır; kalıcı bir sistem ayarı değiştirilmez ve mod kapandığında kural kaldırılır. “Bağlantıyı kontrol et” ise sıradan tanılama paketleri gönderir, hiçbir şeyi değiştirmez. Tarife ve hotspot hakkı ölçümle belirlenemediği için “Bilinmiyor” olarak kalır." />
+                                                   Text="Mod yalnızca kaydettiğin ağda çalışır: bilgisayarından giden paketlerin TTL değerini değiştirir, böylece telefondan çıkmış gibi görünürler. Kalıcı bir ayar değişmez; modu kapatınca biter. “Bağlantıyı kontrol et” yalnızca bakar, hiçbir şeyi değiştirmez. Tarifen buradan görülemediği için o satırda “Bilinmiyor” yazar." />
 
                                         <ItemsControl ItemsSource="{Binding HotspotDetails}" Margin="0,12,0,0">
                                             <ItemsControl.ItemTemplate>
@@ -1755,7 +1755,7 @@
 
                                         <TextBlock Style="{StaticResource CaptionStyle}"
                                                    TextWrapping="Wrap"
-                                                   Text="Her ayar tek tek, dönüşümlü A/B turlarıyla ölçülür: ayarsız ölç, ayarı uygula, bekle, tekrar ölç, geri al — ve sıra her turda değişir. Bir ayar yalnızca kazanç turlar boyunca tekrarlandığında ve güven aralığı sıfırı dışladığında kalır. Kabul edilenlerin tamamı en sonda birlikte yeniden ölçülür; kazanç yoksa özgün değerler anında geri yüklenir." />
+                                                   Text="Her ayar tek tek denenir: önce ayarsız, sonra ayarla ölçülür ve ayar geri alınır; sıra her turda değişir. Bir ayar yalnızca ping turlar boyunca gerçekten düştüyse kalır. Kalanlar en sonda birlikte yeniden ölçülür; kazanç yoksa hepsi eski hâline döner." />
 
                                         <CheckBox Content="Ölçüm sırasında ağ kartının yeniden başlatılmasına izin ver"
                                                   Margin="0,12,0,0"
@@ -1878,7 +1878,7 @@
                                                    Margin="0,16,0,6" />
                                         <TextBlock Style="{StaticResource CaptionStyle}"
                                                    TextWrapping="Wrap"
-                                                   Text="Ev bağlantılarında en büyük gecikme artışı boştaki ping değil, sen bir şey gönderirken oluşan kuyruklanmadır. Bu seçenek, seçtiğin uygulamanın giden trafiğini sınırlamak için bir Windows QoS ilkesi oluşturur; birkaç aday sınır ölçülür ve en iyisi ayrı bir turda doğrulanır. Kuyruklanma ölçülerek azalmazsa ilke silinir. Yalnız bu uygulamanın oluşturduğu ilkeler yönetilir; oyunun sınırlanmaz. İndirme yönündeki kuyruk operatörün ekipmanında oluşur ve buradan uygulanan bir sınır ona ulaşamaz." />
+                                                   Text="Evde ping en çok, sen büyük bir şey gönderirken yükselir. Bu seçenek seçtiğin uygulamanın gönderme hızını biraz sınırlar. Önce birkaç sınır denenir, en iyisi ikinci bir turda doğrulanır; ping ölçülerek düşmezse sınır kaldırılır. Oyunun sınırlanmaz, başka programların kurallarına dokunulmaz. İndirirken artan pinge bu sınırın etkisi olmaz; onu yukarıdaki Ping optimizasyonu düşürmeye çalışır." />
 
                                         <CheckBox Content="Yük altında testte gönderim sınırını dene"
                                                   Margin="0,12,0,0"
@@ -1914,7 +1914,7 @@
                                         <TextBlock Style="{StaticResource HintStyle}"
                                                    Margin="0,4,0,0"
                                                    TextWrapping="Wrap"
-                                                   Text="Seçilen program çalışıyor olmalıdır; ilke, çalışan sürecin görüntü adı veya doğrulanmış tam yolu ile eşleştirilir." />
+                                                   Text="Seçilen program çalışıyor olmalı; sınır yalnızca o programa uygulanır." />
 
                                         <Grid Margin="0,12,0,0">
                                             <Grid.ColumnDefinitions>
@@ -1951,7 +1951,7 @@
                                         <TextBlock Style="{StaticResource HintStyle}"
                                                    Margin="0,14,0,0"
                                                    TextWrapping="Wrap"
-                                                   Text="Yalnızca ağ kartının geri alınabilir ayarları ve bu uygulamanın kendi QoS ilkeleri değiştirilir; IP, DHCP, ağ geçidi, DNS, IPv6 ve TCP kayıt defteri ayarları ile paket yolu bu özellik tarafından değiştirilmez." />
+                                                   Text="Ağ kartının geri alınabilir ayarları ve bu uygulamanın koyduğu hız sınırları değişir; hattın doluyken büyük indirme ve göndermeler biraz yavaşlatılır. IP, DNS ve diğer internet ayarlarına dokunulmaz." />
                                     </StackPanel>
                                 </Expander>
                             </StackPanel>
@@ -2078,7 +2078,7 @@
                                 </Border>
                                 <TextBlock Style="{StaticResource CaptionStyle}"
                                            Margin="0,12,0,0"
-                                           Text="Çözümleyicilere IP adresiyle bağlanılır; böylece TLS içinde alan adı hiç gönderilmez ve DNS trafiği alan adına göre süzülemez. Koruma kapatıldığında özgün DNS ayarların geri yüklenir." />
+                                           Text="Koruma kapanınca DNS ayarların eski hâline döner." />
                             </StackPanel>
                         </Border>
 
@@ -2151,7 +2151,7 @@
                                     Margin="0,0,0,8"
                                     Style="{StaticResource SecondaryActionButtonStyle}"
                                     AutomationProperties.Name="Tanı raporu kaydet"
-                                    AutomationProperties.HelpText="Durumu, ölçümleri ve günlük kesitini maskelenmiş bir arşive yazar. Hiçbir yere gönderilmez."
+                                    AutomationProperties.HelpText="Durumu, ölçümleri ve günlüğü, kişisel bilgilerin gizlendiği bir dosyaya yazar. Hiçbir yere gönderilmez."
                                     ToolTip="Durum, ölçümler ve günlük kesiti tek bir ZIP dosyasına yazılır. Ağ adı, donanım ve IP adresleri takma adlarla değiştirilir; dosya bu bilgisayarda kalır."
                                     Command="{Binding SaveDiagnosticReportCommand}" />
                         </WrapPanel>

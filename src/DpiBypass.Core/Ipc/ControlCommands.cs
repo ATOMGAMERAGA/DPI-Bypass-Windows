@@ -46,7 +46,9 @@ public sealed class ControlCommands
 
             case ControlProtocol.Commands.Enable:
                 await _service.StartAsync(cancellationToken).ConfigureAwait(false);
-                return ControlResponse.Success("Koruma açıldı.");
+                return _service.State is ProtectionState.Stopped
+                    ? ControlResponse.Failure($"Koruma açılamadı. {_service.StatusDetail}".TrimEnd())
+                    : ControlResponse.Success("Koruma açıldı.");
 
             case ControlProtocol.Commands.Disable:
                 await _service.StopAsync(cancellationToken).ConfigureAwait(false);
