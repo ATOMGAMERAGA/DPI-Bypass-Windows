@@ -417,7 +417,7 @@ public sealed class TrafficGuardCapPlannerTests
 
         Assert.NotNull(choice);
         Assert.Equal(gentle.BitsPerSecond, choice!.BitsPerSecond);
-        Assert.Contains("throughput", choice.Why, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("en yüksek hız", choice.Why, StringComparison.Ordinal);
     }
 
     /// <summary>Lowest-latency mode takes the tail and shows what it cost.</summary>

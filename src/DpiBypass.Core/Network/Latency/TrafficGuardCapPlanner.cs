@@ -61,7 +61,7 @@ public sealed record TrafficGuardCapChoice
 
     public string Describe() => string.Create(
         CultureInfo.CurrentCulture,
-        $"{BitsPerSecond / 1_000_000d:F1} Mbit/s · throughput'un %{RetainedThroughputShare * 100:F0}'i korunuyor");
+        $"{BitsPerSecond / 1_000_000d:F1} Mbit/s · hızın %{RetainedThroughputShare * 100:F0} kadarı korunuyor");
 }
 
 /// <summary>
@@ -186,7 +186,7 @@ public static class TrafficGuardCapPlanner
             .ToArray();
 
         var winner = ranked[0];
-        var why = "yük altında en düşük p95";
+        var why = "hat doluyken en düşük ping";
 
         if (mode == TrafficGuardMode.Balanced)
         {
@@ -202,11 +202,11 @@ public static class TrafficGuardCapPlanner
             if (close.Length > 0 && !ReferenceEquals(close[0], winner))
             {
                 winner = close[0];
-                why = "p95 en iyiye yakın kalırken en yüksek throughput";
+                why = "ping en iyiye yakın kalırken en yüksek hız";
             }
             else
             {
-                why = "hem en düşük p95 hem en yüksek korunan throughput";
+                why = "hem en düşük ping hem en yüksek hız";
             }
         }
 

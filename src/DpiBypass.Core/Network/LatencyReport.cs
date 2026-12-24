@@ -242,7 +242,7 @@ public static class LatencyReport
 
         return $"median {measurement.MedianRttMs:F1} ms · p95 {measurement.P95RttMs:F1} ms · "
             + $"p99 {measurement.P99RttMs:F1} ms · jitter {measurement.JitterMs:F1} ms · "
-            + $"kayıp %{measurement.PacketLossPercent:F1}";
+            + (measurement.PacketLossPercent is { } loss ? $"kayıp %{loss:F1}" : "kayıp ölçülmedi");
     }
 
     private static void AppendBlock(StringBuilder builder, string title, LatencyMeasurement measurement)

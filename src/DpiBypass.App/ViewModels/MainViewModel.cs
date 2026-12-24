@@ -1889,7 +1889,7 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 lines.Add($"Kullanılan sınır: {cap / 1_000_000d:F1} Mbit/s"
                     + (guard.RetainedThroughputShare is { } retained
-                        ? $" · korunan throughput %{retained * 100:F0}"
+                        ? $" · korunan hız %{retained * 100:F0}"
                         : string.Empty));
             }
 
@@ -1944,8 +1944,10 @@ public sealed partial class MainViewModel : ObservableObject
         static string Numbers(LatencyMeasurement measurement) =>
             $"median {measurement.MedianRttMs:F1} ms · p95 {measurement.P95RttMs:F1} ms · "
             + (measurement.RemoteReplies >= 100 ? $"p99 {measurement.P99RttMs:F1} ms · " : "p99 için örnek yetersiz · ")
-            + $"jitter {measurement.JitterMs:F1} ms · kayıp %{measurement.PacketLossPercent:F1} "
-            + $"({measurement.RemoteReplies}/{measurement.RemoteAttempts})";
+            + $"jitter {measurement.JitterMs:F1} ms · "
+            + (measurement.PacketLossPercent is { } loss
+                ? $"kayıp %{loss:F1} ({measurement.RemoteReplies}/{measurement.RemoteAttempts})"
+                : $"kayıp ölçülmedi ({measurement.RemoteReplies} örnek)");
 
         static string Milliseconds(double? value) => value is { } number ? $"{number:F0} ms" : "ölçülmedi";
 

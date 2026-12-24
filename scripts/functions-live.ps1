@@ -34,8 +34,6 @@ $adapter = (Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetri
 $guid = (Get-NetAdapter -InterfaceIndex $adapter).InterfaceGuid
 $script:failed = [Collections.Generic.List[string]]::new()
 $script:shots = 0
-$policy = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
-$script:asked = $policy.EnableLUA -eq 1
 
 # --- looking -------------------------------------------------------------------------
 
@@ -162,18 +160,8 @@ function Part([string] $Name, [scriptblock] $Body) {
     }
 }
 
-# A build machine is an administrator, and the app shows no window to one. A task gives it
-# the same reduced rights a click in the Start menu does, from which Windows can still be
-# asked for more; runas takes them away for good.
-function Open-App([string] $With = '') {
-    if (-not $script:asked) { runas.exe /trustlevel:0x20000 "`"$App`" $With" | Out-Null; return }
-    $what = @{ Execute = $App; WorkingDirectory = (Split-Path $App) }
-    if ($With) { $what.Argument = $With }
-    Register-ScheduledTask -TaskName 'FunctionsLive' -Force -Action (New-ScheduledTaskAction @what) `
-        -Settings (New-ScheduledTaskSettingsSet -Priority 4 -MultipleInstances Parallel) `
-        -Principal (New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited) | Out-Null
-    Start-ScheduledTask -TaskName 'FunctionsLive'
-}
+# A build machine is an administrator, and the app shows no window to one.
+function Open-App([string] $With = '') { runas.exe /trustlevel:0x20000 "`"$App`" $With" | Out-Null }
 function Start-App([string] $With = '') {
     Open-App $With
     $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -202,7 +190,7 @@ function Is-Open { [bool](Find 'Korumayı kapat' 'Button') }
 
 $before = Servers
 $beforeFixed = Fixed-Servers
-Write-Host "adapter $adapter, servers '$before', set by hand: '$beforeFixed', permission asked: $($policy.EnableLUA)/$($policy.ConsentPromptBehaviorAdmin)"
+Write-Host "adapter $adapter, servers '$before', set by hand: '$beforeFixed'"
 
 try {
     Part 'installed' {
@@ -648,13 +636,17 @@ try {
         Press 'Güncellemeleri denetle'
         Check 'Asked again it offers again' { Find 'İndir ve kur' 'Button' } 40
         $was = (Get-Item $App).VersionInfo.FileVersion
+        $old = (Windows-Of-App | Where-Object MainWindowHandle -eq $script:window).Id
         Press 'İndir ve kur'
         Check 'It downloads' { Find 'İndirmeyi iptal et' 'Button' } 10
-        Check 'The new version is in place' { (Get-Item $App).VersionInfo.FileVersion -ne $was } 240 -Tell {
-            (Get-Item $App).VersionInfo.FileVersion
-            Get-ChildItem $env:TEMP, "$env:LOCALAPPDATA\Temp" -Filter 'Setup Log*.txt' -ErrorAction Ignore | Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content -Tail 25
-        }
-        Check 'And the app is back' { $script:window = Window-Called 'DPI Bypass'; $script:window -and (Find 'Durum' 'TabItem') } 120
+        # A window opened by runas can never be given more rights, on this machine or any other,
+        # so Setup starts and has to give up. ci-installer.ps1 covers the one that is allowed to.
+        Check 'The app closes for Setup' { -not (Get-Process -Id $old -ErrorAction Ignore) } 120
+        Check 'Setup gave up, and the app is back' { $script:window = Window-Called 'DPI Bypass'; $script:window -and (Find 'Durum' 'TabItem') } 120
+        Check 'Still the same version' { (Get-Item $App).VersionInfo.FileVersion -eq $was }
+        Page 'Ayarlar'; Press 'Güncellemeleri denetle'
+        Check 'It can be tried again' { Find 'İndir ve kur' 'Button' } 40
+        Check 'And shows what is new' { Says 'Şunlar eklendi' }
         Shot 'updated'
         Check 'Its settings are still there' { (Setting 'WelcomeCompleted') -and -not (Setting 'StartEngineOnLaunch') }
     }
