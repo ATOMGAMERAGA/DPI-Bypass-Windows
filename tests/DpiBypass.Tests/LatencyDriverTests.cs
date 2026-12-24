@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using DpiBypass.Core.Interop;
 using DpiBypass.Core.Network;
 using Xunit;
 using Xunit.Abstractions;
@@ -84,6 +85,36 @@ public sealed class LatencyDriverTests(ITestOutputHelper output)
         {
             File.Delete(file);
         }
+    }
+
+    /// <summary>What Windows itself measured for a connection a game has open.</summary>
+    [Fact]
+    public async Task WindowsTellsThePingOfAnOpenConnection()
+    {
+        if (Environment.GetEnvironmentVariable("DPIBYPASS_DRIVER_TESTS") is null) return;
+
+        using var client = new TcpClient(AddressFamily.InterNetwork);
+        await client.ConnectAsync(IPAddress.Parse("1.1.1.1"), 80).WaitAsync(TimeSpan.FromSeconds(10));
+        var local = (IPEndPoint)client.Client.LocalEndPoint!;
+        var remote = (IPEndPoint)client.Client.RemoteEndPoint!;
+
+        var enabled = TcpEStats.Enable(local, remote);
+        Assert.True(enabled.Enabled, enabled.Failure);
+
+        var stream = client.GetStream();
+        var buffer = new byte[4096];
+        TcpEStats.PathRead read = default;
+        for (var i = 0; i < 10 && !read.HasSample; i++)
+        {
+            await stream.WriteAsync("GET / HTTP/1.1\r\nHost: 1.1.1.1\r\n\r\n"u8.ToArray());
+            Assert.True(await stream.ReadAsync(buffer).AsTask().WaitAsync(TimeSpan.FromSeconds(10)) > 0);
+            await Task.Delay(200);
+            read = TcpEStats.Read(local, remote);
+        }
+
+        output.WriteLine($"open connection: {read.Describe()}, {read.Sample?.SmoothedRttMs:F0} ms");
+        Assert.True(read.HasSample, read.Describe());
+        Assert.InRange(read.Sample!.SmoothedRttMs, 1, 1000);
     }
 
     /// <summary>A program's new connection is seen, with the address and port it really has.</summary>

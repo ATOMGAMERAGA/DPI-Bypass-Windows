@@ -746,7 +746,9 @@ internal static class UiLayoutSelfTest
             .Where(control => control is System.Windows.Controls.ComboBox or System.Windows.Controls.TextBox))
             Require(AutomationProperties.GetName(box).Length > 0 || box.TemplatedParent is not null, "A field of the experiments has no name.");
         SaveWhole((FrameworkElement)((ScrollViewer)form.Content).Content, $"social-{theme}-open");
-        form.Dismiss();
+        form.Close();
+        Pump(400, () => { });
+        Require(!Application.Current.Windows.OfType<SocialAccessWindow>().Any(), "The experiments' window does not close when it is asked to.");
     }
 
     /// <summary>Every page in the smallest window: all of it there, and its title readable.</summary>

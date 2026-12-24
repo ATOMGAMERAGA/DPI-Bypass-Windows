@@ -98,7 +98,7 @@ jobs:
         shell: pwsh
         run: |
           # The console logger leaves out what a passing test wrote.
-          Select-String -Path artifacts/test-results/tests.trx -Pattern '(rust|c#|no rule|engine|queue): [^<]*' -AllMatches |
+          Select-String -Path artifacts/test-results/tests.trx -Pattern '(rust|c#|no rule|engine|queue|open connection|send limit[^:<]*): [^<]*' -AllMatches |
             ForEach-Object { $_.Matches.Value }
 
       - name: Run the script and resource tests

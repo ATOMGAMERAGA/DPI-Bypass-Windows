@@ -397,6 +397,7 @@ try {
     }
 
     Part 'crash' {
+        if (-not $script:window) { Stop-App; Set-Settings $quiet; Start-App }
         if (-not (Is-Open)) { Connect; Check 'It opens' { Is-Open } 60 }
         $ours = Windows-Of-App | Where-Object MainWindowHandle -ne 0
         $ours | Stop-Process -Force
@@ -684,6 +685,9 @@ try {
 }
 finally {
     Stop-App
+    # Killing the app like that is a power cut: Windows would go on asking a resolver that is
+    # gone, and this machine could not even tell GitHub that it is done.
+    if ((Test-Path $App) -and (Servers) -match '127\.0\.0\.1') { Start-Process $App '--restore-dns' -Wait }
     $watcher | Stop-Process -Force -ErrorAction SilentlyContinue
     Get-ChildItem (Join-Path $state 'logs') -File -ErrorAction SilentlyContinue | Copy-Item -Destination $Out
     Write-Host "== $($script:failed.Count) failed"

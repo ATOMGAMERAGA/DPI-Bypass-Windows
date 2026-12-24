@@ -139,8 +139,13 @@ public sealed class SocialAccessWindow : Window
         {
             if (_closing) return;
             e.Cancel = true;
+            // What could not be put back is said once; asked to close again, the window goes.
+            var said = runtime.State.Phase == ExperimentPhase.RECOVERY_REQUIRED;
             await RunAsync(() => runtime.StopAsync());
-            if (runtime.State.Phase == ExperimentPhase.RECOVERY_REQUIRED) return;
+            // With nothing to stop that takes no time at all, and a window that is still
+            // answering "may I close?" cannot be closed.
+            await System.Windows.Threading.Dispatcher.Yield();
+            if (_closing || (runtime.State.Phase == ExperimentPhase.RECOVERY_REQUIRED && !said)) return;
             runtime.Changed -= OnChanged;
             _closing = true;
             Close();
@@ -163,14 +168,6 @@ public sealed class SocialAccessWindow : Window
         _enabled.IsChecked = on;
         _previewing = false;
         Refresh();
-    }
-
-    /// <summary>Closes at once. Only for a window nothing was started from.</summary>
-    internal void Dismiss()
-    {
-        _runtime.Coordinator.Changed -= OnChanged;
-        _closing = true;
-        Close();
     }
 
     private bool CanStart(ExperimentState state) => !_runtime.Coordinator.HasResources && !IsWorking(state);
