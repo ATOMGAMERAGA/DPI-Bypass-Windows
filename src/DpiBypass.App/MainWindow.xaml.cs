@@ -29,6 +29,7 @@ public partial class MainWindow : Window
     private bool _detached;
     private bool _contentRenderedSeen;
     private bool _presenting;
+    private Action? _drawn;
 
     public MainWindow(MainViewModel viewModel, ThemeManager? theme)
     {
@@ -63,6 +64,7 @@ public partial class MainWindow : Window
         _viewModel.SetPresentationActive(false);
 
         Loaded += OnWindowLoaded;
+        AddHandler(Expander.ExpandedEvent, new RoutedEventHandler(OnFoldedOut));
         AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler((_, _) => UsedOnBackdrop |= _backdropActive), handledEventsToo: true);
         Readiness = WindowReadiness.Created;
         StartupTrace.Mark("MainWindow ctor bitti");
@@ -142,6 +144,7 @@ public partial class MainWindow : Window
         // Only the title bar's light/dark rendering here. The material itself is a
         // separate, later decision: see EnableBackdrop.
         WindowBackdrop.UpdateTitleBarTheme(this, _theme?.IsDark ?? false);
+        _drawn = WindowBackdrop.PaintUntilDrawn(this);
     }
 
     protected override void OnActivated(EventArgs e)
@@ -171,6 +174,8 @@ public partial class MainWindow : Window
             StartupTrace.Mark("ContentRendered");
         }
 
+        _drawn?.Invoke();
+        _drawn = null;
         MarkRendered("ContentRendered");
     }
 
@@ -618,6 +623,28 @@ public partial class MainWindow : Window
         if (sender is FrameworkElement { Tag: FrameworkElement target }) JumpTo(target);
     }
 
+    /// <summary>
+    /// Details that unfold below the bottom edge are scrolled into view. Without it a press
+    /// on "Ayrıntılar" at the end of the page seemed to do nothing.
+    /// </summary>
+    private void OnFoldedOut(object sender, RoutedEventArgs e)
+    {
+        // Only what somebody just pressed: sections opened from elsewhere have their own way.
+        if (e.OriginalSource is not Expander { IsKeyboardFocusWithin: true } details) return;
+
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+        {
+            if (PageOf(details) is { } page) Motion.Show(page, details);
+        }));
+    }
+
+    private static ScrollViewer? PageOf(DependencyObject element)
+    {
+        DependencyObject? parent = element;
+        while (parent is not null and not ScrollViewer) parent = VisualTreeHelper.GetParent(parent);
+        return parent as ScrollViewer;
+    }
+
     private void JumpTo(FrameworkElement target)
     {
         for (var ancestor = VisualTreeHelper.GetParent(target); ancestor is not null; ancestor = VisualTreeHelper.GetParent(ancestor))
@@ -632,9 +659,7 @@ public partial class MainWindow : Window
         {
             // To the top, not merely into view: a section whose first line shows at the
             // bottom edge does not look like the thing that was asked for.
-            DependencyObject? parent = target;
-            while (parent is not null and not ScrollViewer) parent = VisualTreeHelper.GetParent(parent);
-            if (parent is ScrollViewer page)
+            if (PageOf(target) is { } page)
             {
                 Motion.GoTo(page, target);
             }

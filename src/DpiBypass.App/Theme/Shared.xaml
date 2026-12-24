@@ -463,7 +463,9 @@
                                 Width="1"
                                 Margin="0,10"
                                 Background="{DynamicResource AppDividerBrush}" />
-                        <ContentPresenter Grid.Column="2"
+                        <!-- The name is WPF's: without it a screen reader finds no page. -->
+                        <ContentPresenter x:Name="PART_SelectedContentHost"
+                                          Grid.Column="2"
                                           ContentSource="SelectedContent"
                                           Margin="{TemplateBinding Padding}"
                                           SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
@@ -525,7 +527,8 @@
                                     infra:Motion.Fade="0"
                                     infra:Motion.Scale="0.3"
                                     VerticalAlignment="Center" />
-                            <ContentPresenter Grid.Column="1"
+                            <ContentPresenter x:Name="Label"
+                                              Grid.Column="1"
                                               VerticalAlignment="Center"
                                               ContentSource="Header"
                                               RecognizesAccessKey="True"
@@ -541,9 +544,11 @@
                             <Setter TargetName="Pill" Property="infra:Motion.Fade" Value="1" />
                             <Setter TargetName="Pill" Property="infra:Motion.Scale" Value="1" />
                             <Setter Property="Foreground" Value="{DynamicResource AppTextPrimaryBrush}" />
-                            <Setter Property="FontWeight" Value="SemiBold" />
+                            <!-- On the label, never on the TabItem: the page is the item's child
+                                 and inherits from it, so the whole page would turn bold. -->
+                            <Setter TargetName="Label" Property="TextBlock.FontWeight" Value="SemiBold" />
                         </Trigger>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
+                        <Trigger Property="infra:KeyboardFocus.IsVisible" Value="True">
                             <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AppFocusStrokeBrush}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
@@ -612,7 +617,7 @@
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="Chrome" Property="infra:Motion.Scale" Value="0.98" />
                         </Trigger>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
+                        <Trigger Property="infra:KeyboardFocus.IsVisible" Value="True">
                             <Setter TargetName="FocusRing" Property="Visibility" Value="Visible" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
@@ -726,7 +731,7 @@
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="Chrome" Property="infra:Motion.Background" Value="{DynamicResource AppAccentSoftBrush}" />
                         </Trigger>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
+                        <Trigger Property="infra:KeyboardFocus.IsVisible" Value="True">
                             <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AppFocusStrokeBrush}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
@@ -832,7 +837,7 @@
                             <Setter TargetName="Dot" Property="infra:Motion.Fade" Value="1" />
                             <Setter TargetName="Dot" Property="infra:Motion.Scale" Value="1" />
                         </Trigger>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
+                        <Trigger Property="infra:KeyboardFocus.IsVisible" Value="True">
                             <Setter TargetName="Chrome" Property="infra:Motion.BorderBrush" Value="{DynamicResource AppFocusStrokeBrush}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
@@ -868,7 +873,7 @@
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="Chrome" Property="infra:Motion.Background" Value="{DynamicResource AppAccentSoftBrush}" />
                         </Trigger>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
+                        <Trigger Property="infra:KeyboardFocus.IsVisible" Value="True">
                             <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AppFocusStrokeBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
@@ -978,7 +983,7 @@
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="Thumb" Property="infra:Motion.Scale" Value="0.86" />
                         </Trigger>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
+                        <Trigger Property="infra:KeyboardFocus.IsVisible" Value="True">
                             <Setter TargetName="Track" Property="infra:Motion.BorderBrush" Value="{DynamicResource AppFocusStrokeBrush}" />
                             <Setter TargetName="Track" Property="BorderThickness" Value="2" />
                         </Trigger>
@@ -1061,7 +1066,7 @@
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="Thumb" Property="infra:Motion.Scale" Value="0.86" />
                         </Trigger>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
+                        <Trigger Property="infra:KeyboardFocus.IsVisible" Value="True">
                             <Setter TargetName="Track" Property="infra:Motion.BorderBrush" Value="{DynamicResource AppFocusStrokeBrush}" />
                             <Setter TargetName="Track" Property="BorderThickness" Value="2" />
                         </Trigger>
@@ -1137,7 +1142,7 @@
                                         <Trigger Property="IsMouseOver" Value="True">
                                             <Setter TargetName="Chrome" Property="infra:Motion.Background" Value="{DynamicResource AppSubtleBackgroundBrush}" />
                                         </Trigger>
-                                        <Trigger Property="IsKeyboardFocused" Value="True">
+                                        <Trigger Property="infra:KeyboardFocus.IsVisible" Value="True">
                                             <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AppFocusStrokeBrush}" />
                                         </Trigger>
                                     </ControlTemplate.Triggers>
@@ -1315,7 +1320,7 @@
                             <Setter TargetName="Root" Property="infra:Motion.Scale" Value="0.95" />
                         </Trigger>
 
-                        <Trigger Property="IsKeyboardFocused" Value="True">
+                        <Trigger Property="infra:KeyboardFocus.IsVisible" Value="True">
                             <Setter TargetName="FocusRing" Property="Opacity" Value="1" />
                         </Trigger>
 
@@ -1471,14 +1476,18 @@
         <Setter Property="IsHitTestVisible" Value="False" />
         <Setter Property="HorizontalAlignment" Value="Center" />
         <Setter Property="VerticalAlignment" Value="Center" />
-        <Setter Property="Width" Value="620" />
-        <Setter Property="Height" Value="460" />
+        <!-- Lifted a little, to sit behind the mark and the heading. The light ends inside
+             these edges: a gradient that is still bright where its box stops shows the box. -->
+        <Setter Property="Width" Value="640" />
+        <Setter Property="Height" Value="400" />
+        <Setter Property="Margin" Value="0,0,0,56" />
         <Setter Property="Opacity" Value="0.85" />
         <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
         <Setter Property="Background">
             <Setter.Value>
-                <RadialGradientBrush GradientOrigin="0.5,0.42" Center="0.5,0.42" RadiusX="0.62" RadiusY="0.62">
+                <RadialGradientBrush GradientOrigin="0.5,0.5" Center="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
                     <GradientStop Color="{DynamicResource AppAccentGlowColor}" Offset="0" />
+                    <GradientStop Color="{DynamicResource AppAccentGlowMidColor}" Offset="0.5" />
                     <GradientStop Color="{DynamicResource AppAccentGlowFadeColor}" Offset="1" />
                 </RadialGradientBrush>
             </Setter.Value>

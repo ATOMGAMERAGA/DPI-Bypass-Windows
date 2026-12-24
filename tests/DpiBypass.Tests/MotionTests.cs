@@ -69,6 +69,25 @@ public sealed class MotionTests
         }
     }
 
+    /// <summary>
+    /// A value given with SetCurrentValue is gone when the animation over it ends: switches
+    /// slid back, and everything that had faded out came back lit. The layout self-test
+    /// watches it happen on a running window; this keeps the call from returning.
+    /// </summary>
+    [Fact]
+    public void WhereSomethingArrivedIsNotForgotten()
+        => Assert.DoesNotContain(".SetCurrentValue(", Source("Infrastructure", "Motion.cs"), StringComparison.Ordinal);
+
+    /// <summary>A click moves the keyboard as well, and leaves no ring behind.</summary>
+    [Fact]
+    public void AFocusRingAsksHowTheFocusGotThere()
+    {
+        var markup = File.ReadAllText(RepoFiles.SharedThemeXaml);
+
+        Assert.DoesNotContain("Property=\"IsKeyboardFocused\"", markup, StringComparison.Ordinal);
+        Assert.Contains("Property=\"infra:KeyboardFocus.IsVisible\"", markup, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void EveryPageHasTheSameEntrance()
     {

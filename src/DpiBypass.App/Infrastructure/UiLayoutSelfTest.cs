@@ -698,6 +698,7 @@ internal static class UiLayoutSelfTest
         }
 
         SavePingStates(window, tabs, viewModel, theme);
+        VerifySmallestWindow(window, tabs, theme);
         VerifyShortcuts(window, tabs);
 
         tabs.SelectedIndex = 0;
@@ -724,6 +725,35 @@ internal static class UiLayoutSelfTest
         }
 
         viewModel.PreviewConnection(ConnectionPhase.Ready);
+        window.UpdateLayout();
+    }
+
+    /// <summary>Every page in the smallest window: all of it there, and its title readable.</summary>
+    private static void VerifySmallestWindow(MainWindow window, TabControl tabs, string theme)
+    {
+        window.Width = window.MinWidth;
+        window.Height = window.MinHeight;
+        for (var i = 0; i < tabs.Items.Count; i++)
+        {
+            tabs.SelectedIndex = i;
+            window.UpdateLayout();
+            var item = (TabItem)tabs.Items[i];
+            var page = (FrameworkElement)item.Content;
+            Require(page is { IsVisible: true, ActualHeight: > 200 }, $"Page {i} is empty in the smallest window.");
+            // A page inherits from the navigation item it belongs to: what makes the open
+            // page's name stand out must not reach the text on the page.
+            Require(System.Windows.Documents.TextElement.GetFontWeight(page) == FontWeights.Normal, $"All of page {i} is written in the navigation's weight.");
+            var title = window.FindResource("PageTitleStyle");
+            foreach (var heading in Descendants<TextBlock>(page).Where(text => ReferenceEquals(text.Style, title)))
+            {
+                Require(heading.ActualHeight < heading.FontSize * 2, $"The title \"{heading.Text}\" is squeezed in the smallest window.");
+            }
+
+            SaveVisual(window, new Size(window.ActualWidth, window.ActualHeight), $"small{i}-{theme}");
+        }
+
+        window.Width = 1080;
+        window.Height = 780;
         window.UpdateLayout();
     }
 
@@ -785,7 +815,30 @@ internal static class UiLayoutSelfTest
         Pump(400, () => places.Add(Place()));
         Require(places.Count > 3, "The switch jumped instead of sliding.");
         Require(Math.Abs(Place() - start) < 0.01, "The switch did not arrive.");
-        thumb.ClearValue(Motion.XProperty);
+
+        // And it stays there: what an animation brought somewhere must not fall back when it is over.
+        Motion.SetX(thumb, 20);
+        Motion.SetExtent(thumb, 9);
+        Motion.SetFade(thumb, 0);
+        Pump(400, () => { });
+        Require(Math.Abs(Place() - start - 20) < 0.01, "The switch slid back after it had arrived.");
+        Require(thumb.Width == 9 && thumb.Opacity == 0, "A size or a fade came undone when its animation ended.");
+        Motion.SetFade(thumb, 1);
+        Pump(400, () => { });
+        Require(thumb.Opacity == 1, "What faded out does not come back.");
+        foreach (var moved in new[] { Motion.XProperty, Motion.ExtentProperty, Motion.FadeProperty }) thumb.ClearValue(moved);
+        foreach (var left in new[] { FrameworkElement.WidthProperty, UIElement.OpacityProperty }) thumb.ClearValue(left);
+
+        // The mark beside a page's name is on the page that is open, and on no other.
+        foreach (var page in new[] { 0, 2, 5, 4 })
+        {
+            tabs.SelectedIndex = page;
+            Pump(400, () => { });
+            var lit = Descendants<TabItem>(tabs)
+                .Where(item => item.Template.FindName("Pill", item) is UIElement { Opacity: > 0.01 })
+                .Select(tabs.Items.IndexOf);
+            Require(lit.SequenceEqual([page]), $"The navigation marks pages {string.Join(", ", lit)} while page {page} is open.");
+        }
 
         // A page arrives, all of it, and nothing is left moving or half visible.
         tabs.SelectedIndex = 1;

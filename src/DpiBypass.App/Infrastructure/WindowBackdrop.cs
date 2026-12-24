@@ -350,6 +350,49 @@ public static class WindowBackdrop
         }
     }
 
+    /// <summary>
+    /// Fills the window with its own colour from the moment it is shown until WPF has drawn
+    /// into it.
+    /// </summary>
+    /// <remarks>
+    /// Windows puts a new window on screen before the first frame exists, and paints what is
+    /// not there yet white: in the dark theme every launch began with a flash. This only
+    /// answers the question Windows asks about the background, so there is nothing here that
+    /// could leave a window hidden.
+    /// </remarks>
+    /// <returns>Call it once the window draws itself.</returns>
+    public static Action PaintUntilDrawn(Window window)
+    {
+        if (PresentationSource.FromVisual(window) is not HwndSource source)
+        {
+            return () => { };
+        }
+
+        var colour = SurfaceColour(window);
+        nint OnMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
+        {
+            if (message != WmEraseBackground || wParam == nint.Zero || !GetClientRect(hwnd, out var area))
+            {
+                return nint.Zero;
+            }
+
+            var brush = CreateSolidBrush(colour.R | (colour.G << 8) | (colour.B << 16));
+            if (brush == nint.Zero)
+            {
+                return nint.Zero;
+            }
+
+            FillRect(wParam, ref area, brush);
+            DeleteObject(brush);
+            handled = true;
+            return 1;
+        }
+
+        HwndSourceHook hook = OnMessage;
+        source.AddHook(hook);
+        return () => source.RemoveHook(hook);
+    }
+
     private static System.Windows.Media.Color SurfaceColour(Window window)
     {
         try
@@ -429,6 +472,31 @@ public static class WindowBackdrop
 
     [DllImport("user32.dll")]
     private static extern int GetSystemMetrics(int index);
+
+    private const int WmEraseBackground = 0x0014;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ClientArea
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetClientRect(nint hwnd, out ClientArea area);
+
+    [DllImport("user32.dll")]
+    private static extern int FillRect(nint deviceContext, ref ClientArea area, nint brush);
+
+    [DllImport("gdi32.dll")]
+    private static extern nint CreateSolidBrush(int colour);
+
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeleteObject(nint handle);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

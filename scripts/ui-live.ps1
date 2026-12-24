@@ -224,6 +224,12 @@ $bitmap.Save($paper, [Drawing.Imaging.ImageFormat]::Bmp)
 # A server has them off; a home computer does not.
 [void][Desk]::SetFlag(0x1043, 0, [IntPtr]1, 3)
 
+# A new Windows 11 covers the whole screen with its own first questions.
+reg.exe add 'HKLM\SOFTWARE\Policies\Microsoft\Windows\OOBE' /v DisablePrivacyExperience /t REG_DWORD /d 1 /f | Out-Null
+Get-Process WWAHost, CloudExperienceHost*, UserOOBEBroker, WebExperienceHostApp -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep 3
+Write-Host "on screen: $((Get-Process | Where-Object MainWindowHandle -ne 0 | ForEach-Object { "$($_.Name) [$($_.MainWindowTitle)]" }) -join ', ')"
+
 try {
     if (Wants 'welcome') {
         foreach ($theme in 'light', 'dark') {
@@ -270,8 +276,8 @@ try {
             Click-At 850 130; Start-Sleep 1
             Click (Find 'Ayarlar' 'TabItem'); Start-Sleep 1
             Wheel 200
-            Click-At 984 277; Get-Burst 'switch' 400; Start-Sleep 1; Get-Shot 'switch-after'
-            Click-At 372 160; Get-Burst 'jump' 1600 60; Get-Shot 'jump-after'
+            foreach ($turn in 1, 2) { Click-At 984 281; Get-Burst "switch-$turn" 400; Start-Sleep 1; Get-Shot "switch-$turn-after" }
+            Click-At 372 164; Get-Burst 'jump' 1600 60; Get-Shot 'jump-after'
         }
         Stop-App
     }
@@ -283,7 +289,12 @@ try {
         Start-Sleep 3
         foreach ($size in @(760, 560), @(1500, 950)) {
             Set-Size @size
-            foreach ($page in 'Durum', 'Yöntem', 'Ayarlar', 'Günlük') { Click (Find $page 'TabItem'); Start-Sleep 1; Get-Shot "size-$($size[0])-$page" }
+            foreach ($page in $pages) {
+                Click (Find $page 'TabItem')
+                if ($page -eq 'Günlük') { Get-Burst "size-$($size[0])-$page-to" 1500 40 }
+                Start-Sleep 1
+                Get-Shot "size-$($size[0])-$page"
+            }
         }
         Set-Size 900 600
         for ($i = 0; $i -lt 14; $i++) {

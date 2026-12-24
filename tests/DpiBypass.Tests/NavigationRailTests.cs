@@ -177,7 +177,7 @@ public sealed class NavigationRailTests
     public void SelectionAndKeyboardFocusStayDifferentVisualStates()
     {
         var selected = Assert.Single(Rail.TriggersOn("IsSelected"));
-        var focused = Assert.Single(Rail.TriggersOn("IsKeyboardFocused"));
+        var focused = Assert.Single(Rail.TriggersOn("infra:KeyboardFocus.IsVisible"));
 
         var selectedSetters = NavigationRailMarkup.SettersOf(selected);
         var focusedSetters = NavigationRailMarkup.SettersOf(focused);
@@ -190,6 +190,31 @@ public sealed class NavigationRailTests
         // not repaint it, and tabbing to an unselected one does not look selected.
         Assert.Equal([("Chrome", "BorderBrush")], focusedSetters);
         Assert.Empty(selectedSetters.Intersect(focusedSetters));
+    }
+
+    /// <summary>
+    /// The page is a child of its navigation item as far as inheritance goes. The weight of
+    /// the open page's name was set on the item once, and every word on every page was bold.
+    /// </summary>
+    [Fact]
+    public void NothingTheSelectionSetsIsInheritedByThePage()
+    {
+        var setters = Assert.Single(Rail.TriggersOn("IsSelected")).Elements()
+            .Where(setter => setter.Name.LocalName == "Setter" && setter.Attribute("TargetName") is null)
+            .Select(setter => (string?)setter.Attribute("Property"));
+
+        Assert.DoesNotContain(setters, property => property!.Contains("Font", StringComparison.Ordinal));
+    }
+
+    /// <summary>WPF finds the page for a screen reader by this name, and only by this name.</summary>
+    [Fact]
+    public void TheOpenPageCanBeReadAloud()
+    {
+        var host = XDocument.Load(RepoFiles.SharedThemeXaml).Descendants()
+            .Single(element => element.Name.LocalName == "ContentPresenter"
+                && (string?)element.Attribute("ContentSource") == "SelectedContent");
+
+        Assert.Contains(host.Attributes(), attribute => attribute.Name.LocalName == "Name" && attribute.Value == "PART_SelectedContentHost");
     }
 
     /// <summary>

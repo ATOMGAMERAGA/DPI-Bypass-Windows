@@ -866,18 +866,17 @@
                                           AutomationProperties.Name="Her otomatik taramada hızı da ölç"
                                           IsChecked="{Binding MeasureThroughputDuringTuning, Mode=TwoWay}" />
 
-                                <StackPanel Orientation="Horizontal">
-                                    <!-- Real tuning progress: only while the sweep runs. -->
-                                    <ProgressBar Width="90"
-                                                 Height="3"
-                                                 Margin="0,0,0,0"
-                                                 VerticalAlignment="Center"
-                                                 IsIndeterminate="{Binding IsTuning}"
-                                                 Visibility="{Binding IsTuning, Converter={StaticResource BoolToVisibilityConverter}}"
-                                                 Background="{DynamicResource AppSubtleBackgroundBrush}"
-                                                 Foreground="{DynamicResource AppAccentBrush}" />
-                                </StackPanel>
+                                <!-- Real tuning progress: only while the sweep runs. -->
+                                <ProgressBar Width="90"
+                                             Height="3"
+                                             Margin="0,8,0,0"
+                                             HorizontalAlignment="Left"
+                                             IsIndeterminate="{Binding IsTuning}"
+                                             Visibility="{Binding IsTuning, Converter={StaticResource BoolToVisibilityConverter}}"
+                                             Background="{DynamicResource AppSubtleBackgroundBrush}"
+                                             Foreground="{DynamicResource AppAccentBrush}" />
                                 <TextBlock Text="{Binding TuningStatus}"
+                                           Visibility="{Binding TuningStatus, Mode=OneWay, Converter={StaticResource EmptyToCollapsedConverter}}"
                                            Style="{StaticResource CaptionStyle}"
                                            TextWrapping="Wrap" Margin="0,8,0,0" />
                             </StackPanel>
@@ -944,7 +943,7 @@
                              rather than adding another level of navigation to learn. They
                              are buttons, so they are in the tab order and can be reached
                              from the keyboard like everything else. -->
-                        <WrapPanel Margin="0,0,0,12" AutomationProperties.Name="Bölüme git">
+                        <WrapPanel Margin="0,8,0,12" AutomationProperties.Name="Bölüme git">
                             <TextBlock Text="Bölüme git:"
                                        Style="{StaticResource CaptionStyle}"
                                        VerticalAlignment="Center"
@@ -2104,31 +2103,28 @@
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
-                    <Grid Grid.Row="0" Margin="0,0,0,10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0">
-                            <TextBlock Text="Günlük" Style="{StaticResource PageTitleStyle}" />
-                            <TextBlock Text="{Binding LogSummary, Mode=OneWay}"
-                                       Style="{StaticResource CaptionStyle}"
-                                       TextWrapping="Wrap" />
-                        </StackPanel>
-                        <WrapPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <!-- Under the title and not beside it: four buttons in a column of their
+                         own took all the width a small window has, and the title was left
+                         with room for four letters. -->
+                    <StackPanel Grid.Row="0" Margin="0,0,0,4">
+                        <TextBlock Text="Günlük" Style="{StaticResource PageTitleStyle}" />
+                        <TextBlock Text="{Binding LogSummary, Mode=OneWay}"
+                                   Style="{StaticResource CaptionStyle}"
+                                   TextWrapping="Wrap" />
+                        <WrapPanel Margin="0,12,0,0">
                             <Button Content="Kopyala"
                                     MinWidth="110"
-                                    Margin="0,0,8,0"
+                                    Margin="0,0,8,8"
                                     Style="{StaticResource SecondaryActionButtonStyle}"
                                     Command="{Binding CopyLogCommand}" />
                             <Button Content="Görünümü temizle"
                                     MinWidth="140"
-                                    Margin="0,0,8,0"
+                                    Margin="0,0,8,8"
                                     Style="{StaticResource SecondaryActionButtonStyle}"
                                     Command="{Binding ClearLogCommand}" />
                             <Button Content="Klasörü aç"
                                     MinWidth="130"
-                                    Margin="0,0,8,0"
+                                    Margin="0,0,8,8"
                                     Style="{StaticResource SecondaryActionButtonStyle}"
                                     Command="{Binding OpenLogFolderCommand}" />
                             <!-- One action instead of collecting the same evidence by
@@ -2136,21 +2132,19 @@
                                  and changes no setting. -->
                             <Button Content="Tanı raporu kaydet"
                                     MinWidth="170"
+                                    Margin="0,0,0,8"
                                     Style="{StaticResource SecondaryActionButtonStyle}"
                                     AutomationProperties.Name="Tanı raporu kaydet"
                                     AutomationProperties.HelpText="Durumu, ölçümleri ve günlük kesitini maskelenmiş bir arşive yazar. Hiçbir yere gönderilmez."
                                     ToolTip="Durum, ölçümler ve günlük kesiti tek bir ZIP dosyasına yazılır. Ağ adı, donanım ve IP adresleri takma adlarla değiştirilir; dosya bu bilgisayarda kalır."
                                     Command="{Binding SaveDiagnosticReportCommand}" />
                         </WrapPanel>
-                    </Grid>
-
-                    <TextBlock Grid.Row="0"
-                               VerticalAlignment="Bottom"
-                               Margin="0,0,0,-4"
-                               TextWrapping="Wrap"
-                               Style="{StaticResource SeverityStatusLineStyle}"
-                               Text="{Binding DiagnosticReportStatus, Mode=OneWay}"
-                               Tag="{Binding DiagnosticReportSeverity, Mode=OneWay}" />
+                        <TextBlock Margin="0,0,0,8"
+                                   TextWrapping="Wrap"
+                                   Style="{StaticResource SeverityStatusLineStyle}"
+                                   Text="{Binding DiagnosticReportStatus, Mode=OneWay}"
+                                   Tag="{Binding DiagnosticReportSeverity, Mode=OneWay}" />
+                    </StackPanel>
 
                     <Grid Grid.Row="1">
                         <Grid.RowDefinitions>

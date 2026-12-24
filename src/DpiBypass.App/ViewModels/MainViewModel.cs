@@ -3207,7 +3207,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void RefreshVerification()
     {
-        if (_service.State == ProtectionState.Stopped)
+        // On the way out as well: a green "discord.com açılıyor" under "Koruma kapatılıyor"
+        // says the opposite of what is happening.
+        if (_service.State is ProtectionState.Stopped or ProtectionState.Stopping)
         {
             VerificationSummary = string.Empty;
             VerificationSeverity = string.Empty;
