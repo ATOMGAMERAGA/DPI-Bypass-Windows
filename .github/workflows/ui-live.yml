@@ -1,0 +1,30 @@
+name: ui-live
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['scripts/ui-live.ps1', '.github/workflows/ui-live.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Look at the released app
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo $env:GITHUB_REPOSITORY --pattern 'DpiBypass-Portable-*.zip' --dir $env:RUNNER_TEMP
+          Expand-Archive (Get-ChildItem $env:RUNNER_TEMP -Filter 'DpiBypass-Portable-*.zip').FullName "$env:RUNNER_TEMP/app"
+          ./scripts/ui-live.ps1 -App "$env:RUNNER_TEMP/app/DpiBypass.exe" -Out shots
+      - name: Print the pictures
+        if: always()
+        shell: pwsh
+        run: |
+          Get-ChildItem shots | Format-Table Name, Length
+          Compress-Archive shots/* shots.zip
+          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD/shots.zip"))
+          for ($i = 0; $i -lt $text.Length; $i += 8000) { [Console]::Out.WriteLine('@@' + $text.Substring($i, [Math]::Min(8000, $text.Length - $i))) }
