@@ -140,12 +140,20 @@ internal static class EngineHelper
         using var engineOwner = await AcquireOwnerAsync(owner).ConfigureAwait(false);
         // The user has just said yes, or said so before; either way this is the one moment
         // with the rights to write that down, so the next logon does not have to ask.
-        _ = Task.Run(() => new EngineTask(executable, AppLog.InfoSink).TryRegister());
+        _ = Task.Run(() =>
+        {
+            new EngineTask(executable, AppLog.InfoSink).TryRegister();
+            DnsRecoveryTask.TryRegister(executable, AppLog.InfoSink);
+            AutoStartManager.LetOwnerManage(AppLog.InfoSink);
+        });
         await using var service = new ProtectionService();
         if (!service.Settings.StartEngineOnLaunch)
         {
             var recovery = new DnsConfigurator(AppPaths.StateDirectory, AppLog.InfoSink);
-            if (recovery.HasPendingRestore) await recovery.RestoreAsync().ConfigureAwait(false);
+            // Turning protection on tries again and says so if it cannot; without the
+            // engine there would be nobody left to try.
+            try { if (recovery.HasPendingRestore) await recovery.RestoreAsync().ConfigureAwait(false); }
+            catch (Exception exception) { AppLog.Warning($"Önceki oturumdan kalan DNS ayarı geri alınamadı: {exception.Message}"); }
         }
         using var dispatcher = new ProtectionBrokerDispatcher(service);
         var watchdogStarted = false;
@@ -172,7 +180,7 @@ internal static class EngineHelper
         {
             try
             {
-                return new System.IO.FileStream(System.IO.Path.Combine(AppPaths.StateDirectory, "engine-owner.lock"),
+                return new System.IO.FileStream(DnsRecoveryTask.EngineLock,
                     System.IO.FileMode.OpenOrCreate, System.IO.FileAccess.ReadWrite, System.IO.FileShare.None);
             }
             catch (System.IO.IOException) { await Task.Delay(100).ConfigureAwait(false); }

@@ -170,18 +170,25 @@ public static class DiagnosticReportWriter
         catch (UnauthorizedAccessException ex)
         {
             Cleanup(partial);
-            return DiagnosticSaveResult.Failed($"Bu konuma yazma izni yok: {ex.Message}");
+            return DiagnosticSaveResult.Failed(Say("Bu klasöre yazma izni yok. Başka bir klasör seç.", ex));
         }
         catch (IOException ex)
         {
             Cleanup(partial);
-            return DiagnosticSaveResult.Failed($"Dosya yazılamadı: {ex.Message}");
+            return DiagnosticSaveResult.Failed(Say("Dosya yazılamadı. Diskte yer olduğundan ve dosyanın açık olmadığından emin ol.", ex));
         }
         catch (Exception ex)
         {
             Cleanup(partial);
-            return DiagnosticSaveResult.Failed($"Rapor oluşturulamadı: {ex.Message}");
+            return DiagnosticSaveResult.Failed(Say("Rapor oluşturulamadı. Yeniden dene.", ex));
         }
+    }
+
+    /// <summary>The sentence for the person, with the reason kept in the log.</summary>
+    private static string Say(string sentence, Exception ex)
+    {
+        AppLog.Warning($"Tanı raporu yazılamadı: {ex.Message}");
+        return sentence;
     }
 
     /// <summary>The plain text half, which is what most people will actually read.</summary>

@@ -340,7 +340,7 @@ public sealed class LatencyOptimizer : IAsyncDisposable
                 {
                     Status = LatencyOptimizationStatus.Failed,
                     StatusLine = "Yarım kalmış bir ayarlama tamamen geri alınamadı; "
-                        + "anlık görüntü korundu ve yeni ölçüm başlatılmayacak.",
+                        + "geri alma bilgisi saklandı ve yeni ölçüm başlatılmayacak.",
                 });
             }
 
@@ -380,7 +380,7 @@ public sealed class LatencyOptimizer : IAsyncDisposable
             SetCurrent(new LatencyOptimizationResult
             {
                 Status = LatencyOptimizationStatus.Restoring,
-                StatusLine = "Özgün NIC ayarları geri yükleniyor…",
+                StatusLine = "Özgün ağ kartı ayarları geri yükleniyor…",
             });
 
             var restored = await _restorer.RestoreAllAsync(cancellationToken).ConfigureAwait(false);
@@ -388,8 +388,8 @@ public sealed class LatencyOptimizer : IAsyncDisposable
             {
                 Status = restored ? LatencyOptimizationStatus.Disabled : LatencyOptimizationStatus.Failed,
                 StatusLine = restored
-                    ? "Kapalı · özgün NIC ayarları geri yüklendi."
-                    : "Bazı NIC ayarları geri yüklenemedi; anlık görüntü kurtarma için korundu.",
+                    ? "Kapalı · özgün ağ kartı ayarları geri yüklendi."
+                    : "Bazı ağ kartı ayarları geri yüklenemedi; geri alma bilgisi saklandı.",
             };
             SetCurrent(result);
             return result;
@@ -412,7 +412,7 @@ public sealed class LatencyOptimizer : IAsyncDisposable
             SetCurrent(new LatencyOptimizationResult
             {
                 Status = LatencyOptimizationStatus.Restoring,
-                StatusLine = "Özgün NIC ayarları geri yükleniyor…",
+                StatusLine = "Özgün ağ kartı ayarları geri yükleniyor…",
             });
 
             var restored = await _restorer.RestoreAllAsync(cancellationToken).ConfigureAwait(false);
@@ -420,8 +420,8 @@ public sealed class LatencyOptimizer : IAsyncDisposable
             {
                 Status = restored ? LatencyOptimizationStatus.Disabled : LatencyOptimizationStatus.Failed,
                 StatusLine = restored
-                    ? "Özgün NIC ayarları geri yüklendi."
-                    : "Bazı NIC ayarları geri yüklenemedi; anlık görüntü korundu.",
+                    ? "Özgün ağ kartı ayarları geri yüklendi."
+                    : "Bazı ağ kartı ayarları geri yüklenemedi; geri alma bilgisi saklandı.",
             };
             SetCurrent(result);
             return result;
@@ -596,8 +596,8 @@ public sealed class LatencyOptimizer : IAsyncDisposable
             {
                 Status = LatencyOptimizationStatus.Cancelled,
                 StatusLine = restored
-                    ? "Ölçüm iptal edildi; uygulanan NIC ayarları geri alındı."
-                    : "Ölçüm iptal edildi; bazı NIC ayarları geri yüklenemedi ve snapshot korundu.",
+                    ? "Ölçüm iptal edildi; uygulanan ağ kartı ayarları geri alındı."
+                    : "Ölçüm iptal edildi; bazı ağ kartı ayarları geri yüklenemedi ve geri alma bilgisi saklandı.",
                 RestoreFailed = !restored,
                 AdapterName = network.AdapterName ?? network.DisplayName,
                 NetworkKey = network.Key,
@@ -612,8 +612,8 @@ public sealed class LatencyOptimizer : IAsyncDisposable
             {
                 Status = LatencyOptimizationStatus.Failed,
                 StatusLine = restored
-                    ? $"Optimizasyon başarısız oldu; uygulanan değişiklikler geri alındı. {ex.Message}"
-                    : $"Optimizasyon başarısız oldu; bazı NIC ayarları geri yüklenemedi ve snapshot korundu. {ex.Message}",
+                    ? $"Optimizasyon başarısız oldu; uygulanan değişiklikler geri alındı. {UserMessages.For(ex)}"
+                    : $"Optimizasyon başarısız oldu; bazı ağ kartı ayarları geri yüklenemedi ve geri alma bilgisi saklandı. {UserMessages.For(ex)}",
                 RestoreFailed = !restored,
                 AdapterName = network.AdapterName ?? network.DisplayName,
                 NetworkKey = network.Key,
@@ -637,7 +637,7 @@ public sealed class LatencyOptimizer : IAsyncDisposable
             return Publish(new LatencyOptimizationResult
             {
                 Status = LatencyOptimizationStatus.Failed,
-                StatusLine = "Önceki NIC ayarları geri yüklenemedi; yeni optimizasyon güvenlik için başlatılmadı.",
+                StatusLine = "Önceki ağ kartı ayarları geri yüklenemedi; yeni optimizasyon güvenlik için başlatılmadı.",
                 RestoreFailed = true,
                 AdapterName = network.AdapterName ?? network.DisplayName,
                 NetworkKey = network.Key,
@@ -674,7 +674,7 @@ public sealed class LatencyOptimizer : IAsyncDisposable
             return Publish(new LatencyOptimizationResult
             {
                 Status = LatencyOptimizationStatus.Offline,
-                StatusLine = resolution.Failure ?? "Ölçüm hedefi çözümlenemedi; hiçbir NIC ayarı değiştirilmedi.",
+                StatusLine = resolution.Failure ?? "Ölçüm hedefi çözümlenemedi; hiçbir ağ kartı ayarı değiştirilmedi.",
                 AdapterName = network.AdapterName ?? network.DisplayName,
                 NetworkKey = network.Key,
                 TargetLabel = Target.Describe(),
@@ -703,7 +703,7 @@ public sealed class LatencyOptimizer : IAsyncDisposable
             return Publish(new LatencyOptimizationResult
             {
                 Status = LatencyOptimizationStatus.Offline,
-                StatusLine = "Uzak IP gecikmesi ölçülemedi; hiçbir NIC ayarı değiştirilmedi.",
+                StatusLine = "Uzak IP gecikmesi ölçülemedi; hiçbir ağ kartı ayarı değiştirilmedi.",
                 AdapterName = adapterName,
                 NetworkKey = network.Key,
                 Before = baseline,
@@ -938,8 +938,8 @@ public sealed class LatencyOptimizer : IAsyncDisposable
                     return Publish(new LatencyOptimizationResult
                     {
                         Status = LatencyOptimizationStatus.Failed,
-                        StatusLine = "Bağlantı denetimi başarısız oldu ve bazı NIC ayarları geri yüklenemedi; "
-                            + "snapshot kurtarma için korundu.",
+                        StatusLine = "Bağlantı denetimi başarısız oldu ve bazı ağ kartı ayarları geri yüklenemedi; "
+                            + "geri alma bilgisi saklandı.",
                         RestoreFailed = true,
                         AdapterName = adapter.AdapterName,
                         NetworkKey = network.Key,
@@ -959,7 +959,7 @@ public sealed class LatencyOptimizer : IAsyncDisposable
                     recovered.Measurement,
                     path,
                     verdicts,
-                    "Bağlantı denetimi başarısız oldu; özgün NIC ayarları geri yüklendi.",
+                    "Bağlantı denetimi başarısız oldu; özgün ağ kartı ayarları geri yüklendi.",
                     endpoint,
                     notices,
                     recovered.State));
@@ -1005,8 +1005,8 @@ public sealed class LatencyOptimizer : IAsyncDisposable
                 return Publish(new LatencyOptimizationResult
                 {
                     Status = LatencyOptimizationStatus.Failed,
-                    StatusLine = "Adaylar elendi ancak bazı NIC ayarları geri yüklenemedi; "
-                        + "snapshot kurtarma için korundu.",
+                    StatusLine = "Adaylar elendi ancak bazı ağ kartı ayarları geri yüklenemedi; "
+                        + "geri alma bilgisi saklandı.",
                     RestoreFailed = true,
                     AdapterName = adapter.AdapterName,
                     NetworkKey = network.Key,
@@ -1068,8 +1068,8 @@ public sealed class LatencyOptimizer : IAsyncDisposable
                 return Publish(new LatencyOptimizationResult
                 {
                     Status = LatencyOptimizationStatus.Failed,
-                    StatusLine = "Son doğrulama geçilemedi ve bazı NIC ayarları geri yüklenemedi; "
-                        + "snapshot kurtarma için korundu.",
+                    StatusLine = "Son doğrulama geçilemedi ve bazı ağ kartı ayarları geri yüklenemedi; "
+                        + "geri alma bilgisi saklandı.",
                     RestoreFailed = true,
                     AdapterName = adapter.AdapterName,
                     NetworkKey = network.Key,
@@ -1097,9 +1097,9 @@ public sealed class LatencyOptimizer : IAsyncDisposable
                 path,
                 verdicts,
                 final is null
-                    ? "Son doğrulamada bağlantı ölçülemedi; özgün NIC ayarları geri yüklendi."
+                    ? "Son doğrulamada bağlantı ölçülemedi; özgün ağ kartı ayarları geri yüklendi."
                     : "Tüm paket birlikte ölçüldüğünde anlamlı bir uçtan uca iyileşme kanıtlanamadı; "
-                        + "özgün NIC ayarları geri yüklendi.",
+                        + "özgün ağ kartı ayarları geri yüklendi.",
                 endpoint,
                 notices,
                 afterUndo.State));
@@ -1857,8 +1857,8 @@ public sealed class LatencyOptimizer : IAsyncDisposable
         LatencyPathAnalysis path) => new()
         {
             Status = LatencyOptimizationStatus.Failed,
-            StatusLine = "Kayıtlı profil doğrulanamadı ve bazı NIC ayarları geri yüklenemedi; "
-                + "snapshot kurtarma için korundu ve yeni ölçüm başlatılmadı.",
+            StatusLine = "Kayıtlı profil doğrulanamadı ve bazı ağ kartı ayarları geri yüklenemedi; "
+                + "geri alma bilgisi saklandı ve yeni ölçüm başlatılmadı.",
             AdapterName = adapter.AdapterName,
             NetworkKey = network.Key,
             Before = baseline,

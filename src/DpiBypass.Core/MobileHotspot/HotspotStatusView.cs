@@ -217,7 +217,7 @@ public sealed record HotspotStatusView
                 : [RewriteCard(status)],
             Findings = result?.Findings ?? [],
             Report = result?.ToReport() ?? string.Empty,
-            Headline = DescribeHeadline(status, run, failure),
+            Headline = DescribeHeadline(status, run),
             Severity = DescribeSeverity(status, run, result),
             Suggestion = DescribeSuggestion(status, run, result, failure),
             RewriteActive = status.TtlActive,
@@ -451,7 +451,7 @@ public sealed record HotspotStatusView
     /// so the mode looked as though it had done nothing until every button on the card
     /// had been pressed by hand.
     /// </remarks>
-    private static string DescribeHeadline(HotspotStatus status, HotspotRunState run, string? failure)
+    private static string DescribeHeadline(HotspotStatus status, HotspotRunState run)
     {
         if (!status.VodafoneModeEnabled)
         {
@@ -465,7 +465,7 @@ public sealed record HotspotStatusView
             // being on: a rule that failed to install - no administrator rights, no
             // driver - leaves the user with a mode that says it is working and is not.
             (true, true) => $"Aktif · {name} · TTL {status.TtlValue}",
-            (true, false) when status.TtlFailure is { } reason => $"Açık · {name} · TTL kuralı kurulamadı ({reason})",
+            (true, false) when status.TtlFailure is not null => $"Açık · {name} · TTL kuralı kurulamadı",
             (true, false) => $"Açık · {name} · TTL kuralı kurulmadı",
             _ => $"Açık · {name} kayıtlı değil",
         };
@@ -473,7 +473,7 @@ public sealed record HotspotStatusView
         return run switch
         {
             HotspotRunState.Running => $"{lead} · kontrol ediliyor…",
-            HotspotRunState.Failed => $"{lead} · kontrol tamamlanamadı ({failure})",
+            HotspotRunState.Failed => $"{lead} · kontrol tamamlanamadı",
             HotspotRunState.Completed => $"{lead} · kontrol tamamlandı",
             _ when status.RegisteredHere => $"{lead} · henüz kontrol edilmedi",
             _ => lead,
@@ -605,9 +605,9 @@ public sealed record HotspotStatusView
             // that must never touch the packet path, and naming the driver here would
             // read as though it did.
             return status.TtlFailure is null
-                ? "TTL kuralı henüz kurulmadı. Ağ değiştirdiyseniz \"Bu ağı kaydet\" ile "
+                ? "TTL kuralı henüz kurulmadı. Ağ değiştirdiysen \"Bu ağı kaydet\" ile "
                     + "yeniden deneyebilirsin."
-                : $"{status.TtlFailure} Uygulamayı yönetici olarak çalıştırdığından emin ol.";
+                : "Sorunu giderdikten sonra \"Bu ağı kaydet\"e bas; kural yeniden kurulur.";
         }
 
         if (run == HotspotRunState.Running)
@@ -625,7 +625,7 @@ public sealed record HotspotStatusView
             return status.RegisteredHere
                 ? "Bu ağ kayıtlı; kontrol kendiliğinden çalışır. Hemen sonuç görmek için "
                     + "\"Bağlantıyı kontrol et\" düğmesini kullanabilirsin."
-                : "Telefonunun paylaşımına bağlıyken \"Bu ağı kaydet\" deyin ya da "
+                : "Telefonunun paylaşımına bağlıyken \"Bu ağı kaydet\"e bas ya da "
                     + "\"Bağlantıyı kontrol et\" düğmesine bas.";
         }
 

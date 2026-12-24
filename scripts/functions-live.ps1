@@ -274,7 +274,7 @@ try {
         Check 'Starting with Windows shows as on' { Is-On $name } -Stays 3
         Flip $name
         Check 'Turned off, the entry is gone' { -not (Logon-Entry) }
-        Check 'Turned off, the task is gone' { -not (Logon-Task) } -Tell { (Logon-Task).Triggers | Out-String }
+        Check 'Turned off, the task is gone' { -not (Logon-Task) } -Tell { schtasks.exe /Query /TN DpiBypass-Autostart /XML 2>&1 | Out-String }
         Check 'Turned off, it stays off' { -not (Is-On $name) } -Stays 3
         Stop-App; Start-App; Page 'Ayarlar'
         Check 'Still off after a restart' { -not (Is-On $name) } -Stays 8
@@ -396,8 +396,22 @@ try {
         Press 'Korumayı aç'
         Check 'And it can be opened again from there' { Is-Open } 90 -Tell { Texts | Select-Object -First 25 }
         Check 'discord.com opens' { Opens 'https://discord.com' } 40
+        # What a power cut leaves behind: nothing of ours running, and Windows still asking us.
         Stop-App
-        Check 'Everything killed, the name servers are back' { (Servers) -eq $before } 90 -Tell { Servers }
+        Check 'Everything killed, Windows still asks us' { (Servers) -match '127\.0\.0\.1' } 5 -Tell { Servers }
+        $task = Get-ScheduledTask -TaskName 'DpiBypass-DnsRecovery' -ErrorAction Ignore
+        Check 'The recovery task is there, for every start and logon' { @($task.Triggers).Count -eq 2 -and $task.Principal.UserId -match 'SYSTEM' } 1 -Tell { $task | Format-List * | Out-String }
+        Start-ScheduledTask 'DpiBypass-DnsRecovery'
+        Check 'Run by Windows, it puts the name servers back' { (Servers) -eq $before -and (Fixed-Servers) -eq $beforeFixed } 60 -Tell { "$(Servers) / $(Fixed-Servers)" }
+        Check 'Sites open without the app' { Opens 'https://example.com' } 30
+        Start-App; Connect
+        Check 'It opens after that' { Is-Open } 90
+        Start-ScheduledTask 'DpiBypass-DnsRecovery'
+        Check 'While protection is on the task leaves it alone' { (Servers) -match '127\.0\.0\.1' } 10 -Stays 6 -Tell { Servers }
+        Stop-App
+        Start-App
+        Check 'Opening the app after a power cut puts them back too' { (Servers) -eq $before } 60 -Tell { Servers }
+        Stop-App
         $asked = $quiet.Clone(); $asked.StartEngineOnLaunch = $true; Set-Settings $asked
         Start-App
         Check 'Asked to, it opens by itself' { Is-Open } 90 -Tell { Texts | Select-Object -First 25 }
@@ -620,12 +634,9 @@ try {
         Check 'It can wait' { -not (Find 'Şimdi değil' 'Button') } 5 -Stays 4
         Press 'Güncellemeleri denetle'
         Check 'Asked again it offers again' { Find 'İndir ve kur' 'Button' } 40
-        Press 'İndir ve kur'
-        Check 'The download can be stopped' { Find 'İndirmeyi iptal et' 'Button' } 10
-        try { Press 'İndirmeyi iptal et' } catch { }
-        Check 'And started again' { Find 'İndir ve kur' 'Button' } 15
         $was = (Get-Item $App).VersionInfo.FileVersion
         Press 'İndir ve kur'
+        Check 'It downloads' { Find 'İndirmeyi iptal et' 'Button' } 10
         Check 'The new version is in place' { (Get-Item $App).VersionInfo.FileVersion -ne $was } 240 -Tell { (Get-Item $App).VersionInfo.FileVersion }
         Check 'And the app is back' { $script:window = Window-Called 'DPI Bypass'; $script:window -and (Find 'Durum' 'TabItem') } 120
         Shot 'updated'

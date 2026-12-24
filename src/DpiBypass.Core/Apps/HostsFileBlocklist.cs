@@ -1,4 +1,5 @@
 using System.Text;
+using DpiBypass.Core.Logging;
 
 namespace DpiBypass.Core.Apps;
 
@@ -45,6 +46,10 @@ public sealed class HostsFileBlocklist
         + "uygulamayi kaldirmak bu satirlari siler.";
 
     /// <summary>Windows accepts either family here; both are written so neither is left open.</summary>
+    /// <remarks>The engine always runs with the rights for this; what refuses is something watching the file.</remarks>
+    private const string Refused =
+        "Windows, hosts dosyasının değiştirilmesine izin vermedi. Virüsten koruma programın bu dosyayı koruyor olabilir.";
+
     private const string SinkholeV4 = "0.0.0.0";
 
     private const string SinkholeV6 = "::";
@@ -139,16 +144,17 @@ public sealed class HostsFileBlocklist
         catch (UnauthorizedAccessException)
         {
             return HostsBlocklistResult.Failed(
-                "Hosts dosyasına yazılamadı: uygulamayı yönetici olarak çalıştır.");
+                Refused);
         }
         catch (IOException ex)
         {
-            return HostsBlocklistResult.Failed($"Hosts dosyasına yazılamadı: {ex.Message}");
+            AppLog.Warning($"Hosts dosyasına yazılamadı: {ex.Message}");
+            return HostsBlocklistResult.Failed("Hosts dosyası şu anda kullanımda. Birkaç saniye sonra yeniden dene.");
         }
         catch (System.Security.SecurityException)
         {
             return HostsBlocklistResult.Failed(
-                "Hosts dosyasına erişim reddedildi: uygulamayı yönetici olarak çalıştır.");
+                Refused);
         }
     }
 

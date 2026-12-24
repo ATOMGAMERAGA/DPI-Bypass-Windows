@@ -38,6 +38,9 @@ jobs:
           Start-Sleep 5
           Get-Process DpiBypass* | Stop-Process -Force
           Start-Sleep 3
+          rustup target add x86_64-pc-windows-msvc
+          cargo build --locked --release --target x86_64-pc-windows-msvc --manifest-path native/Cargo.toml
+          if ($LASTEXITCODE) { exit 1 }
           dotnet publish src/DpiBypass.App/DpiBypass.App.csproj -c Release -p:Version=1.0.0.1 -p:FileVersion=1.0.0.1 -p:AssemblyVersion=1.0.0.1 -o "$env:RUNNER_TEMP/branch" -v q
           if ($LASTEXITCODE) { exit 1 }
           Copy-Item "$env:RUNNER_TEMP/branch/*" "$env:ProgramFiles/DPI Bypass" -Recurse -Force
@@ -50,7 +53,7 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          if (-not (Test-Path shots)) { return }
+          if (-not (Get-ChildItem shots -ErrorAction Ignore)) { return }
           Compress-Archive shots/* shots.zip
           $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD/shots.zip"))
           for ($i = 0; $i -lt $text.Length; $i += 30000) { [Console]::Out.WriteLine('@@' + $text.Substring($i, [Math]::Min(30000, $text.Length - $i))) }

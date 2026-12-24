@@ -441,7 +441,7 @@ public sealed class LatencyOptimizerTests
         var result = await scenario.Optimizer.OptimizeAsync(Fake.Network("dead-rollback-failure"));
 
         Assert.Equal(LatencyOptimizationStatus.Failed, result.Status);
-        Assert.Contains("snapshot", result.StatusLine, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("geri alma bilgisi saklandı", result.StatusLine, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(Fake.DefaultKeyword, controller.Live);
         Assert.NotNull(scenario.Snapshots.Value);
     }
@@ -959,7 +959,7 @@ public sealed class LatencyOptimizerTests
         var result = await replay.Optimizer.OptimizeAsync(network);
 
         Assert.Equal(LatencyOptimizationStatus.Failed, result.Status);
-        Assert.Contains("snapshot", result.StatusLine, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("geri alma bilgisi saklandı", result.StatusLine, StringComparison.OrdinalIgnoreCase);
         Assert.NotNull(replay.Snapshots.Value);
         Assert.Contains(Fake.DefaultKeyword, controller.Live);
         Assert.Empty(first.Profiles.Profiles);

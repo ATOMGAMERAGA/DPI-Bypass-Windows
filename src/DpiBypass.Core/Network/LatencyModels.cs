@@ -483,7 +483,7 @@ public sealed record LatencyPathAnalysis
                 LocallyImprovable = false,
                 TrafficGuardApplicable = uploadQueueing >= QueueingThresholdMs,
                 Summary = $"Kendi trafiğin aktifken gecikme {queue:F0} ms artıyor (kuyruklanma). "
-                    + "Bu, yükleme/gönderim hızını sınırlamakla düzelir; NIC ayarıyla düzelmez.",
+                    + "Bu, yükleme/gönderim hızını sınırlamakla düzelir; ağ kartı ayarıyla düzelmez.",
             };
         }
 
@@ -547,7 +547,7 @@ public sealed record LatencyPathAnalysis
             LocallyImprovable = false,
             TrafficGuardApplicable = uploadQueueing >= QueueingThresholdMs,
             Summary = "Ağ geçidi ICMP yanıtlamıyor; yerel ve uzak gecikme ayrıştırılamadı. "
-                + "Bu bilinmeyen bir kaynak sınıflandırmasıdır; yerel NIC sorunu olduğu varsayılmaz.",
+                + "Bu bilinmeyen bir kaynak sınıflandırmasıdır; ağ kartı sorunu olduğu varsayılmaz.",
         };
     }
 

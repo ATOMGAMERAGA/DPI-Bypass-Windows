@@ -171,7 +171,7 @@ public sealed class HotspotTtlFix : IHotspotTtlFix
             }
             catch (WinDivertException ex)
             {
-                throw new TtlFixException($"TTL kuralı kurulamadı: {ex.Message}", ex);
+                throw new TtlFixException(UserMessages.For(ex), ex);
             }
             catch (Exception ex) when (ex is DllNotFoundException
                 or EntryPointNotFoundException
@@ -183,7 +183,7 @@ public sealed class HotspotTtlFix : IHotspotTtlFix
                 // the process failing, so it leaves as the same exception as any other
                 // refusal to install the rule.
                 throw new TtlFixException(
-                    "WinDivert sürücüsü yüklenemedi; kurulum klasöründeki WinDivert dosyalarını denetleyin.",
+                    UserMessages.For(ex),
                     ex);
             }
 

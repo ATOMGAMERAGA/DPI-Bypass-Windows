@@ -1007,7 +1007,7 @@ public sealed partial class ProtectionService : IProtectionController
                 return;
             }
 
-            throw new InvalidOperationException("DNS ayarları tüm adres ailelerinde uygulanamadı; kurtarma bilgisi korundu.");
+            throw new InvalidOperationException("DNS ayarı değiştirilemedi. Açık bir VPN ya da güvenlik programı engelliyor olabilir; kapatıp yeniden dene.");
         }
         Volatile.Write(ref _dnsWrittenForIpv6Drop, ipv6Blocked ? 1 : 0);
     }

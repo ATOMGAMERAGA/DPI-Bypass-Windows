@@ -72,6 +72,9 @@ public sealed class DnsConfigurator
         _write = write;
     }
 
+    /// <summary>The adapters of this machine, and their numbers today. Replaced by the tests.</summary>
+    internal Func<Dictionary<string, (int V4, int V6)>> Present { get; init; } = CurrentInterfaces;
+
     /// <summary>Where an adapter's own settings are read from. Replaced by the tests.</summary>
     internal Func<string, bool, (string[] Chosen, string[] HandedOut)?> Configured { get; init; } = ReadConfigured;
 
@@ -237,7 +240,7 @@ public sealed class DnsConfigurator
         }
 
         var remaining = new List<AdapterDnsSnapshot>();
-        var present = CurrentInterfaceIndexes();
+        var present = Present();
         var unrepaired = 0;
 
         // Built first and run as one batch, for the same reason the apply path is one
@@ -255,6 +258,19 @@ public sealed class DnsConfigurator
                 OriginalV4 = IsHandedOutV4(saved.Id, saved.OriginalV4) ? [] : saved.OriginalV4,
             };
 
+            // Windows hands out new interface numbers when it starts. After a power cut
+            // the saved ones can belong to another adapter by now.
+            var known = present.TryGetValue(adapter.Id, out var now);
+            if (known)
+            {
+                // One adapter has one number; a family that is off for now does not report it.
+                adapter = adapter with
+                {
+                    InterfaceIndexV4 = now.V4 > 0 ? now.V4 : now.V6,
+                    InterfaceIndexV6 = now.V6 > 0 ? now.V6 : now.V4,
+                };
+            }
+
             // Hardware that is not here cannot be repaired and does not need to be: an
             // interface Windows no longer has is not resolving through anything, least
             // of all through our loopback proxy. Its row is kept, because the dongle
@@ -262,9 +278,8 @@ public sealed class DnsConfigurator
             // naming one absent adapter would otherwise fail every restore for as long
             // as it stayed absent, and a failed restore is what stops the engine from
             // starting at all.
-            if (present.Count > 0
-                && !present.Contains(adapter.InterfaceIndexV4)
-                && !present.Contains(adapter.InterfaceIndexV6))
+            if (present.Count > 0 && !known && (adapter.Id.Length > 0
+                || !present.Values.Any(entry => entry.V4 == adapter.InterfaceIndexV4 || entry.V6 == adapter.InterfaceIndexV6)))
             {
                 _log?.Invoke($"Adapter '{adapter.Name}' is not on this machine; its recovery data is kept for later.");
                 remaining.Add(adapter);
@@ -409,17 +424,17 @@ public sealed class DnsConfigurator
         => !string.IsNullOrWhiteSpace(snapshot.Id) ? $"id:{snapshot.Id}" : $"name:{snapshot.Name}";
 
     /// <summary>
-    /// Every interface index Windows currently knows about, in either family, including
-    /// the adapters that are down.
+    /// Every adapter Windows currently knows about, with its interface index in either
+    /// family (0 for one it does not carry), including the adapters that are down.
     /// </summary>
     /// <remarks>
     /// Used to tell "this restore failed" apart from "there is nothing here to restore".
     /// Down adapters are deliberately included: one that is disabled still exists and
     /// still carries whatever DNS servers were last written to it.
     /// </remarks>
-    private static HashSet<int> CurrentInterfaceIndexes()
+    private static Dictionary<string, (int V4, int V6)> CurrentInterfaces()
     {
-        var indexes = new HashSet<int>();
+        var found = new Dictionary<string, (int V4, int V6)>(StringComparer.OrdinalIgnoreCase);
 
         try
         {
@@ -430,10 +445,11 @@ public sealed class DnsConfigurator
                 try
                 {
                     var properties = nic.GetIPProperties();
+                    var (v4, v6) = (0, 0);
 
                     try
                     {
-                        indexes.Add(properties.GetIPv4Properties().Index);
+                        v4 = properties.GetIPv4Properties().Index;
                     }
                     catch (Exception)
                     {
@@ -442,12 +458,14 @@ public sealed class DnsConfigurator
 
                     try
                     {
-                        indexes.Add(properties.GetIPv6Properties().Index);
+                        v6 = properties.GetIPv6Properties().Index;
                     }
                     catch (Exception)
                     {
                         // No IPv6 on this interface.
                     }
+
+                    if (v4 > 0 || v6 > 0) found[nic.Id] = (v4, v6);
                 }
                 catch (Exception)
                 {
@@ -463,7 +481,7 @@ public sealed class DnsConfigurator
             return [];
         }
 
-        return indexes;
+        return found;
     }
 
     /// <summary>Every adapter that currently carries traffic, with both address family indexes.</summary>

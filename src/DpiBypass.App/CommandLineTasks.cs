@@ -40,7 +40,7 @@ internal static class CommandLineTasks
     private static readonly HashSet<string> HeadlessVerbs = new(StringComparer.OrdinalIgnoreCase)
     {
         "install-autostart", "uninstall-autostart", "remember-permission", "forget-permission",
-        "restore-dns", "restore-hosts",
+        "restore-dns", "restore-orphaned-dns", "restore-hosts",
         "dns-watchdog", "health-check",
         "strategies", "isps", "version", "v", "help", "h", "?",
         "status", "test", "search", "domains", "enable", "disable", "hotspot", "vodafone", "latency",
@@ -60,7 +60,7 @@ internal static class CommandLineTasks
     private static readonly HashSet<string> UnattendedVerbs = new(StringComparer.OrdinalIgnoreCase)
     {
         "install-autostart", "uninstall-autostart", "remember-permission", "forget-permission",
-        "restore-dns", "restore-hosts",
+        "restore-dns", "restore-orphaned-dns", "restore-hosts",
     };
 
     /// <summary>
@@ -204,7 +204,7 @@ internal static class CommandLineTasks
 
         // Installer runs already elevated. Direct CLI housekeeping elevates only
         // this headless action; status/catalogue and the normal GUI stay user-level.
-        var privileged = verb is "restore-dns" or "restore-hosts" or "dns-watchdog"
+        var privileged = verb is "restore-dns" or "restore-orphaned-dns" or "restore-hosts" or "dns-watchdog"
             or "install-autostart" or "uninstall-autostart"
             or "remember-permission" or "forget-permission"
             || verb == "latency" && string.Equals(argument, "restore", StringComparison.OrdinalIgnoreCase);
@@ -228,8 +228,10 @@ internal static class CommandLineTasks
             // Setup already holds the consent the engine needs; keeping it here is what
             // makes the prompt during installation the only one.
             case "remember-permission":
-                Environment.ExitCode = new EngineTask(Environment.ProcessPath ?? string.Empty, AppLog.InfoSink)
-                    .TryRegister() ? 0 : 1;
+                var application = Environment.ProcessPath ?? string.Empty;
+                DnsRecoveryTask.TryRegister(application, AppLog.InfoSink);
+                AutoStartManager.LetOwnerManage(AppLog.InfoSink);
+                Environment.ExitCode = new EngineTask(application, AppLog.InfoSink).TryRegister() ? 0 : 1;
                 return true;
 
             case "forget-permission":
@@ -238,6 +240,12 @@ internal static class CommandLineTasks
 
             case "restore-dns":
                 await RestoreDnsAsync().ConfigureAwait(false);
+                return true;
+
+            // What the task Windows runs at startup asks for. The Rust build of the
+            // recovery process answers it itself; this is the stand-in's half.
+            case "restore-orphaned-dns":
+                await RestoreOrphanedDnsAsync().ConfigureAwait(false);
                 return true;
 
             case "restore-hosts":
@@ -631,7 +639,7 @@ internal static class CommandLineTasks
           DpiBypass.exe latency report      son tam raporu yazdır
           DpiBypass.exe latency profiles clear
                                             kayıtlı per-ağ sonuçlarını sil
-          DpiBypass.exe latency restore     özgün NIC ayarlarını kurtar
+          DpiBypass.exe latency restore     özgün ağ kartı ayarlarını kurtar
           DpiBypass.exe restore-dns         DNS ayarlarını geri yükle
           DpiBypass.exe version             sürüm
 
@@ -762,6 +770,26 @@ internal static class CommandLineTasks
         }
 
         await configurator.RestoreAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>The same, unless an engine is running and the redirection is its own.</summary>
+    private static async Task RestoreOrphanedDnsAsync()
+    {
+        if (!new DnsConfigurator(AppPaths.StateDirectory).HasPendingRestore)
+        {
+            return;
+        }
+
+        try
+        {
+            // Kept until it is done, so an engine that starts meanwhile waits its turn.
+            using var alone = new FileStream(DnsRecoveryTask.EngineLock, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            await RestoreDnsAsync().ConfigureAwait(false);
+        }
+        catch (IOException)
+        {
+            // The engine has it.
+        }
     }
 
     /// <summary>

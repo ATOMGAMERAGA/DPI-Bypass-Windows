@@ -288,7 +288,7 @@ $decision = Get-UpdateDecision -InstalledVersion $installedVersionText -LatestVe
 switch ($decision.Action) {
     'up-to-date' {
         Write-Host ''
-        Write-Ok "GitHub'da olan zaten en güncel sürüm: $($decision.Installed) bilgisayarınızda kurulu."
+        Write-Ok "GitHub'da olan zaten en güncel sürüm: $($decision.Installed) bilgisayarında kurulu."
         Write-Note 'Güncellenecek bir şey yok, hiçbir dosya indirilmedi.'
         Write-Note 'Aynı sürümü yeniden kurmak isterseniz komutu -Force ile çalıştırın.'
         Write-Host ''

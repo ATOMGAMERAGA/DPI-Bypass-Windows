@@ -503,7 +503,8 @@ public sealed class VodafoneRewriteTests
         var view = service.HotspotView;
         Assert.False(view.RewriteActive);
         Assert.DoesNotContain("Aktif", view.Headline, StringComparison.Ordinal);
-        Assert.Contains("sürücü açılamadı", view.Headline, StringComparison.Ordinal);
+        Assert.Contains("kurulamadı", view.Headline, StringComparison.Ordinal);
+        Assert.Contains("sürücü açılamadı", view.RewriteLine, StringComparison.Ordinal);
         Assert.Equal("attention", view.Severity);
         Assert.Equal("sürücü açılamadı", service.HotspotStatus.TtlFailure);
     }
@@ -668,7 +669,9 @@ public sealed class VodafoneRewriteCardTests
         Assert.False(view.RewriteActive);
         Assert.Equal("attention", view.RewriteSeverity);
         Assert.Contains("yönetici hakkı yok", view.RewriteLine, StringComparison.Ordinal);
-        Assert.Contains("yönetici hakkı yok", view.Suggestion!, StringComparison.Ordinal);
+
+        // The reason is said once, right under the headline; the suggestion is what to do.
+        Assert.Contains("Bu ağı kaydet", view.Suggestion!, StringComparison.Ordinal);
     }
 
     [Fact]

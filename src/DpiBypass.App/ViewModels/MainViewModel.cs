@@ -2168,7 +2168,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         BeginLatency(enabled
             ? "Aktif bağdaştırıcı ölçülüyor; yalnız doğrulanan değişiklikler tutulacak…"
-            : "Özgün NIC ayarları geri yükleniyor…");
+            : "Özgün ağ kartı ayarları geri yükleniyor…");
 
         try
         {
@@ -2189,7 +2189,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private async Task TestLatencyAsync()
     {
-        BeginLatency("NIC ayarı değiştirilmeden gateway ve internet gecikmesi ölçülüyor…");
+        BeginLatency("ağ kartı ayarı değiştirilmeden modem ve internet gecikmesi ölçülüyor…");
 
         try
         {
@@ -2220,7 +2220,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// </remarks>
     private async Task RestoreLatencyAsync()
     {
-        BeginLatency("Özgün NIC ayarları ve bu uygulamanın QoS ilkeleri geri yükleniyor…");
+        BeginLatency("Özgün ağ kartı ayarları ve bu uygulamanın QoS ilkeleri geri yükleniyor…");
 
         try
         {
@@ -2905,7 +2905,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             var results = await _service.VerifyAllAsync().ConfigureAwait(true);
             ProbeSummary = results.Count == 0
-                ? "Test sonucu alınamadı; günlük ayrıntılarını denetleyin."
+                ? "Test sonucu alınamadı. Yeniden dene; sürerse Günlük sayfasına bak."
                 : string.Join(Environment.NewLine, results.Select(r => FormatProbe(r.Host, r.Result)));
         }
         catch (Exception ex)

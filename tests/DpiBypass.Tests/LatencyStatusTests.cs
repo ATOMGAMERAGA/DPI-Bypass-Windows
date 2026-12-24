@@ -161,7 +161,7 @@ public sealed class LatencyStatusViewTests
         var status = LatencyStatusView.From(modeEnabled: true, Result(LatencyOptimizationStatus.Unsupported));
 
         Assert.Equal(LatencyModeState.UnsupportedAdapter, status.State);
-        Assert.Contains("tanılaması kullanılabilir", status.Headline, StringComparison.Ordinal);
+        Assert.Contains("diğer yöntemler kullanılabilir", status.Headline, StringComparison.Ordinal);
     }
 
     [Fact]

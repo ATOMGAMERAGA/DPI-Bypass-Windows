@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using DpiBypass.Core;
 using DpiBypass.Core.Connection;
 using DpiBypass.Core.Dns;
+using DpiBypass.Core.Interop;
 using DpiBypass.Core.Network;
 using Xunit;
 
@@ -103,6 +104,13 @@ public sealed class OfflineAndMessageTests
         const string written = "53 numaralı port başka bir program tarafından kullanılıyor.";
         Assert.Equal(written, UserMessages.For(new InvalidOperationException(written)));
         Assert.Equal(UserMessages.PermissionDeclined, UserMessages.For(new Win32Exception(1223)));
+
+        // The driver's own reasons are English and each has something to do about it.
+        var said = new[] { 2, 5, 577, 1275, 1753, 4242 }
+            .Select(error => UserMessages.For(new WinDivertException(error, "WinDivertOpen failed."))).ToArray();
+        Assert.Equal(said.Length, said.Distinct().Count());
+        Assert.All(said, sentence => Assert.DoesNotContain("failed", sentence));
+        Assert.DoesNotContain(UserMessages.For(new InvalidOperationException("?")), said);
         Assert.Equal(UserMessages.PermissionDeclined, UserMessages.For(new InvalidOperationException("PERMISSION_DECLINED")));
     }
 }

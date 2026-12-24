@@ -485,7 +485,7 @@ public sealed record LatencyStatusView
         (LatencySituation.Working, _) => "Ölçüm sürüyor; dilediğin an durdurabilirsin.",
 
         (LatencySituation.VerifiedGain, _) =>
-            "Ayarlar uygulandı. Bir sorun görürseniz \"Ayarları geri al\" ile eski haline dönebilirsin.",
+            "Ayarlar uygulandı. Bir sorun görürsen \"Ayarları geri al\" ile eski haline dönebilirsin.",
 
         (LatencySituation.LoadedGainOnly, _) => result.TrafficGuard?.ThrottleBitsPerSecond is { } cap
             ? $"Kazanç, gönderim hızı {cap / 1_000_000d:F1} Mbit/s ile sınırlandığı sürece geçerlidir."
@@ -500,7 +500,7 @@ public sealed record LatencyStatusView
             "Ölçüm tamamlanmadı. Testi başlatıp istenen aktarımı yaptığında sonuç çıkacaktır.",
 
         (LatencySituation.NotAvailableNow, LatencyNextAction.AllowRestart) =>
-            "Bazı ayarlar yalnız ağ kartı yeniden başlatılınca etkinleşir. İzin verirseniz ölçülebilirler; "
+            "Bazı ayarlar yalnız ağ kartı yeniden başlatılınca etkinleşir. İzin verirsen ölçülebilirler; "
                 + "bağlantın birkaç saniye kesilir.",
         (LatencySituation.NotAvailableNow, LatencyNextAction.LoadTest) =>
             "Bu bilgisayarda değiştirilebilecek bir ağ kartı ayarı yok, ama yük altındaki gecikme ölçülebilir.",
@@ -554,8 +554,8 @@ public sealed record LatencyStatusView
             LatencyModeState.DeepTesting => "Açık · yük altında derin test yapılıyor",
 
             LatencyModeState.GainApplied when result.VerifiedImprovement is { } gain =>
-                $"{prefix} · NIC ayarı medianı {gain.MedianMs:F1} ms, p95'i {gain.P95Ms:F1} ms azalttı",
-            LatencyModeState.GainApplied => $"{prefix} · doğrulanmış NIC değişikliği uygulandı",
+                $"{prefix} · ağ kartı ayarı medianı {gain.MedianMs:F1} ms, p95'i {gain.P95Ms:F1} ms azalttı",
+            LatencyModeState.GainApplied => $"{prefix} · doğrulanmış ağ kartı ayarı uygulandı",
 
             LatencyModeState.TrafficGuardActive when result.TrafficGuard?.ImprovementMs is { } removed =>
                 $"{prefix} · Traffic Guard gönderim kuyruklanmasını {removed:F0} ms azalttı",
@@ -574,7 +574,7 @@ public sealed record LatencyStatusView
 
             LatencyModeState.NeedsDeepTest => "Derin test gerekli · yalnız boşta bağlantı ölçüldü",
             LatencyModeState.UnsupportedAdapter =>
-                "Desteklenen NIC adayı yok · hedef ve yük tanılaması kullanılabilir",
+                "Bu ağ kartında denenecek ayar yok · diğer yöntemler kullanılabilir",
             LatencyModeState.Offline => "Bağlantı yok · ölçüm yapılamıyor",
             LatencyModeState.AwaitingRestore => "Geri yükleme bekliyor",
             LatencyModeState.Cancelled => "İptal edildi · özgün ayarlar geri alındı",

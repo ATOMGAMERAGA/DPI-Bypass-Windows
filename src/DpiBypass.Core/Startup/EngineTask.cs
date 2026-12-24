@@ -139,7 +139,7 @@ public sealed class EngineTask
         }
     }
 
-    /// <summary>Forgets the consent of every account. Used by the uninstaller.</summary>
+    /// <summary>Forgets the consent of every account, and the recovery task with it. Used by the uninstaller.</summary>
     public static void RemoveAll(Action<string>? log = null)
     {
         try
@@ -151,7 +151,7 @@ public sealed class EngineTask
                 foreach (dynamic task in tasks)
                 {
                     var name = (string)task.Name;
-                    if (name.StartsWith(TaskPrefix + "-", StringComparison.OrdinalIgnoreCase)) names.Add(name);
+                    if (name.StartsWith(TaskPrefix + "-", StringComparison.OrdinalIgnoreCase) || name == DnsRecoveryTask.TaskName) names.Add(name);
                 }
 
                 foreach (var name in names)
@@ -327,7 +327,7 @@ public sealed class EngineTask
         or "S-1-5-18" // SYSTEM
         or "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"; // TrustedInstaller
 
-    private static T WithRootFolder<T>(Func<dynamic, T> action)
+    internal static T WithRootFolder<T>(Func<dynamic, T> action)
     {
         var type = Type.GetTypeFromProgID("Schedule.Service", throwOnError: true)!;
         dynamic service = Activator.CreateInstance(type)!;
@@ -341,7 +341,7 @@ public sealed class EngineTask
         finally { Release(service); }
     }
 
-    private static void Release(object? value)
+    internal static void Release(object? value)
     {
         if (value is not null && Marshal.IsComObject(value)) Marshal.FinalReleaseComObject(value);
     }

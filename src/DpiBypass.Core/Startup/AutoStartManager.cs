@@ -258,6 +258,7 @@ public sealed class AutoStartManager
 
             if (create.Success)
             {
+                LetOwnerManage(_log);
                 await RemoveLegacyAutoStartAsync(cancellationToken).ConfigureAwait(false);
 
                 if (WriteTaskRunKey())
@@ -293,6 +294,53 @@ public sealed class AutoStartManager
             TryDelete(xmlPath);
         }
     }
+
+    /// <summary>
+    /// Lets this account change and remove its own logon task without administrator rights.
+    /// </summary>
+    /// <remarks>
+    /// Setup registers the task as an administrator, and a task belongs to whoever made it:
+    /// the switch inside the app, which runs without those rights, could then neither change
+    /// nor remove it. The task runs as this user with this user's own rights, so letting them
+    /// manage it gives nothing away. Called wherever there are rights to do it with, because
+    /// the tasks of earlier versions need it too.
+    /// </remarks>
+    public static void LetOwnerManage(Action<string>? log = null)
+    {
+        var sid = Elevation.CurrentUserSid;
+        if (!Elevation.IsElevated || string.IsNullOrEmpty(sid))
+        {
+            return;
+        }
+
+        try
+        {
+            EngineTask.WithRootFolder(folder =>
+            {
+                const int dacl = 4;
+                dynamic task = folder.GetTask(TaskName);
+                try
+                {
+                    if (!((string)task.GetSecurityDescriptor(dacl)).Contains($"(A;;FA;;;{sid})", StringComparison.OrdinalIgnoreCase))
+                    {
+                        task.SetSecurityDescriptor(BuildSecurity(sid), 0);
+                    }
+                }
+                finally { EngineTask.Release(task); }
+                return true;
+            });
+        }
+        catch (FileNotFoundException)
+        {
+            // Autostart is off.
+        }
+        catch (Exception ex)
+        {
+            log?.Invoke($"The logon task could not be handed to its owner: {ex.Message}");
+        }
+    }
+
+    internal static string BuildSecurity(string sid) => $"D:(A;;FA;;;BA)(A;;FA;;;SY)(A;;FA;;;{sid})";
 
     /// <remarks>
     /// A task registered by an earlier Setup may refuse to be deleted without administrator
@@ -375,13 +423,10 @@ public sealed class AutoStartManager
             ? string.Empty
             : $"      <UserId>{identity}</UserId>";
 
-        // Setup registers this as an administrator, and a task belongs to whoever made it:
-        // the switch inside the app, which runs without those rights, could then neither
-        // change nor remove it. The task runs as this user with this user's own rights, so
-        // letting them manage it gives nothing away.
+        // See LetOwnerManage, which says the same to a Windows that ignores this line.
         var permission = string.IsNullOrEmpty(sid)
             ? string.Empty
-            : $"    <SecurityDescriptor>D:(A;;FA;;;BA)(A;;FA;;;SY)(A;;FA;;;{Escape(sid)})</SecurityDescriptor>";
+            : $"    <SecurityDescriptor>{Escape(BuildSecurity(sid))}</SecurityDescriptor>";
 
         return $"""
             <?xml version="1.0" encoding="UTF-16"?>

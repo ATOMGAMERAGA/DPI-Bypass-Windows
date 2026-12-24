@@ -46,6 +46,7 @@ public sealed class SocialAccessWindow : Window
     // What this window itself has to say, until the experiment has something newer.
     private (string Text, long Version)? _note;
     private bool _partial;
+    private bool _previewing;
     private bool _busy;
     private bool _closing;
 
@@ -117,11 +118,9 @@ public sealed class SocialAccessWindow : Window
         _network.IsChecked = service.Settings.SocialAccess.AllowNetworkChanges;
         _data.IsChecked = false; // one-session data preference is never replayed on startup
 
-        _enabled.Click += async (_, _) => await RunAsync(async () =>
-        {
-            await _runtime.EnableAsync(_enabled.IsChecked == true);
-            _service.SaveSettings();
-        });
+        // Not Click: a screen reader switches it without one.
+        _enabled.Checked += async (_, _) => await SwitchAsync();
+        _enabled.Unchecked += async (_, _) => await SwitchAsync();
         _mode.SelectionChanged += async (_, _) =>
         {
             service.Settings.SocialAccess.TestMode = _mode.SelectedIndex == 1 ? "AUTO_BETA" : "MANUAL";
@@ -149,10 +148,20 @@ public sealed class SocialAccessWindow : Window
         Refresh();
     }
 
+    private Task SwitchAsync() => _previewing
+        ? Task.CompletedTask
+        : RunAsync(async () =>
+        {
+            await _runtime.EnableAsync(_enabled.IsChecked == true);
+            _service.SaveSettings();
+        });
+
     /// <summary>The form as it looks switched on, without switching anything on.</summary>
     internal void Preview(bool on)
     {
+        _previewing = true;
         _enabled.IsChecked = on;
+        _previewing = false;
         Refresh();
     }
 

@@ -174,7 +174,7 @@ public sealed class ObservedLoadExperiment : ILoadExperiment
     }
 
     public string Instruction(LoadDirection direction) => direction == LoadDirection.Upload
-        ? "Şimdi büyük bir dosya göndermeye başlayın (bulut yedeklemesi, video yükleme, oyun yayını). "
+        ? "Şimdi büyük bir dosya göndermeye başla (bulut yedeklemesi, video yükleme, oyun yayını). "
           + "Uygulama hiçbir veri göndermez; yalnız senin trafiğin sürerken gecikmeyi ölçer."
         : "Şimdi büyük bir indirme başlat (oyun güncellemesi, büyük dosya). "
           + "Uygulama hiçbir veri indirmez; yalnız senin trafiğin sürerken gecikmeyi ölçer.";
