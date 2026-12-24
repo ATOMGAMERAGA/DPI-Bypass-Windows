@@ -35,6 +35,14 @@ $guid = (Get-NetAdapter -InterfaceIndex $adapter).InterfaceGuid
 $script:failed = [Collections.Generic.List[string]]::new()
 $script:shots = 0
 
+# Another script watches this one: a machine that lost its connection, or a call that never
+# comes back, would otherwise end without a word about why.
+$beat = Join-Path $Out 'step.txt'
+function Beat([string] $What) { try { [IO.File]::WriteAllText($beat, $What) } catch { } }
+Beat 'start'
+$watcher = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$PSScriptRoot\functions-watch.ps1`"",
+    '-Watched', $PID, '-Beat', "`"$beat`"", '-Out', "`"$Out`""
+
 # --- looking -------------------------------------------------------------------------
 
 function Setting([string] $Name) { (Get-Content $file -Raw | ConvertFrom-Json).$Name }
@@ -78,15 +86,17 @@ function Chosen([string] $Name) {
 # --- doing ---------------------------------------------------------------------------
 
 function Page([string] $Name) {
+    Beat "page $Name"
     (Find $Name 'TabItem').GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
     Start-Sleep -Milliseconds 900
 }
 function Press([string] $Name) {
+    Beat "press $Name"
     $found = Find $Name 'Button'
     if (-not $found) { throw "no button '$Name'" }
     $found.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
-function Flip([string] $Name) { (Find $Name 'CheckBox').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle() }
+function Flip([string] $Name) { Beat "flip $Name"; (Find $Name 'CheckBox').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle() }
 function Write-In([string] $Name, [string] $Text) { (Find $Name 'Edit').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($Text) }
 function Open-All {
     $kind = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::IsExpandCollapsePatternAvailableProperty), $true
@@ -105,6 +115,7 @@ function Items([string] $List) {
     @($found.FindAll('Descendants', $kind))
 }
 function Choose([string] $List, [string] $Like) {
+    Beat "choose $Like in $List"
     $item = Items $List | Where-Object { $_.Current.Name -match $Like } | Select-Object -First 1
     if (-not $item) { throw "'$List' has nothing like '$Like': $((Items $List | ForEach-Object { $_.Current.Name }) -join ' | ')" }
     $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
@@ -132,6 +143,7 @@ function Check([string] $What, [scriptblock] $Is, [int] $Within = 8, [int] $Stay
     $why = ''
     $good = $false
     do {
+        Beat $What
         try { $good = [bool](& $Is); $why = '' } catch { $good = $false; $why = $_.Exception.Message }
         if ($good) { break }
         Start-Sleep -Milliseconds 300
@@ -141,6 +153,7 @@ function Check([string] $What, [scriptblock] $Is, [int] $Within = 8, [int] $Stay
         $clock.Restart()
         while ($good -and $clock.Elapsed.TotalSeconds -lt $Stays) {
             Start-Sleep -Milliseconds 250
+            Beat $What
             try { $good = [bool](& $Is) } catch { $good = $false; $why = $_.Exception.Message }
         }
         if (-not $good) { $why = "true at first, no longer after $([int]$clock.Elapsed.TotalSeconds) s. $why" }
@@ -153,6 +166,7 @@ function Check([string] $What, [scriptblock] $Is, [int] $Within = 8, [int] $Stay
 function Part([string] $Name, [scriptblock] $Body) {
     if ($Only -and $Only -notcontains $Name) { return }
     Write-Host "== $Name"
+    Beat $Name
     try { & $Body } catch {
         Write-Host "FAIL $Name stopped: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
         $script:failed.Add("$Name stopped")
@@ -524,6 +538,7 @@ try {
         Stop-App; Set-Settings $quiet; Start-App
         foreach ($line in 'status', 'domains', 'strategies', 'isps', 'version', 'help',
             'enable', 'status', 'test', 'latency status', 'vodafone status', 'hotspot', 'disable', 'bilinmeyen') {
+            Beat "command $line"
             $said = Join-Path $Out ('command-' + ($line -replace '\W+', '-') + '.txt')
             $process = Start-Process $App $line -PassThru -RedirectStandardOutput $said -WindowStyle Hidden
             $ended = $process.WaitForExit(90000)
@@ -669,6 +684,7 @@ try {
 }
 finally {
     Stop-App
+    $watcher | Stop-Process -Force -ErrorAction SilentlyContinue
     Get-ChildItem (Join-Path $state 'logs') -File -ErrorAction SilentlyContinue | Copy-Item -Destination $Out
     Write-Host "== $($script:failed.Count) failed"
     $script:failed | ForEach-Object { Write-Host "   $_" }

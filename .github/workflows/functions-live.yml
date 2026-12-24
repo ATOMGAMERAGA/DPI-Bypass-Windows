@@ -16,9 +16,11 @@ jobs:
         os: [windows-latest]
         parts:
           - installed, switches, lists, logon, sites
-          - connect, servers, crash
+          - connect, servers
+          - crash
           - ads, vodafone, ping
-          - shortcuts, social, tray, commands
+          - shortcuts, tray, commands
+          - social
           - log, removed
           - update
     runs-on: ${{ matrix.os }}
@@ -47,6 +49,7 @@ jobs:
           # What Setup has the app do once its files are there.
           foreach ($job in '--install-autostart', '--remember-permission') { Start-Process "$env:ProgramFiles/DPI Bypass/DpiBypass.exe" $job -Wait }
       - name: Use it
+        timeout-minutes: 30
         shell: pwsh
         run: ./scripts/functions-live.ps1 -App "$env:ProgramFiles/DPI Bypass/DpiBypass.exe" -Out shots -Only ('${{ matrix.parts }}' -split ', ')
       - name: Print the pictures
