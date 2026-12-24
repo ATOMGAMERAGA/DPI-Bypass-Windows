@@ -148,6 +148,8 @@ public partial class MainWindow : Window
         WindowBackdrop.UpdateTitleBarTheme(this, _theme?.IsDark ?? false);
         if (_startWith is { } appearance && !_backdropSuppressed)
         {
+            // Once: a handle rebuilt later gets what the user has picked by then.
+            _startWith = null;
             Dress(appearance);
         }
 

@@ -1,8 +1,7 @@
 name: ui-live
+# Started by hand: opens the released app and this branch's on a real Windows desktop, goes
+# through every page the same way in both, and prints what the screen showed.
 on:
-  push:
-    branches: ['claude/**']
-    paths: ['scripts/ui-live.ps1', '.github/workflows/ui-live.yml']
   workflow_dispatch:
 permissions:
   contents: read
