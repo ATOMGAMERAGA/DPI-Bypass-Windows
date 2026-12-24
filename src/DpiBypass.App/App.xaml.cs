@@ -538,6 +538,7 @@ public partial class App : Application
             _window.CloseToTrayRequested += OnCloseToTray;
             _window.ExitRequested += () => _ = ShutdownAsync();
             _window.FirstFrameRendered += OnFirstFrameRendered;
+            if (_service?.Settings is { HasShownWindow: true } settings) _window.StartWith(settings.Appearance);
             return true;
         }
         catch (Exception ex)
@@ -1025,7 +1026,14 @@ public partial class App : Application
             return;
         }
 
-        _window.ApplyAppearance(_service?.Settings.Appearance ?? AppearanceMode.Mica);
+        var wanted = _service?.Settings.Appearance ?? AppearanceMode.Mica;
+        if (_window.BackdropActive && _window.Appearance == wanted)
+        {
+            // There since before the first frame.
+            return;
+        }
+
+        _window.ApplyAppearance(wanted);
     }
 
     /// <summary>

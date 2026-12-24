@@ -136,7 +136,7 @@
                 <TabItem.Header>
                     <StackPanel Orientation="Horizontal">
                         <infra:FluentIcon Style="{StaticResource NavIconStyle}" Symbol="Shield" />
-                        <AccessText Text="_Durum" Margin="{StaticResource Nav.LabelOffset}" VerticalAlignment="Center" />
+                        <AccessText Text="_Durum" Style="{StaticResource NavLabelStyle}" />
                     </StackPanel>
                 </TabItem.Header>
                 <ScrollViewer Style="{StaticResource PageSurfaceStyle}">
@@ -462,7 +462,7 @@
                 <TabItem.Header>
                     <StackPanel Orientation="Horizontal">
                         <infra:FluentIcon Style="{StaticResource NavIconStyle}" Symbol="Target" />
-                        <AccessText Text="_Neler korunsun" Margin="{StaticResource Nav.LabelOffset}" VerticalAlignment="Center" />
+                        <AccessText Text="_Neler korunsun" Style="{StaticResource NavLabelStyle}" />
                     </StackPanel>
                 </TabItem.Header>
                 <infra:DeferredTabContent.Template>
@@ -535,7 +535,7 @@
                 <TabItem.Header>
                     <StackPanel Orientation="Horizontal">
                         <infra:FluentIcon Style="{StaticResource NavIconStyle}" Symbol="Globe" />
-                        <AccessText Text="_Siteler" Margin="{StaticResource Nav.LabelOffset}" VerticalAlignment="Center" />
+                        <AccessText Text="_Siteler" Style="{StaticResource NavLabelStyle}" />
                     </StackPanel>
                 </TabItem.Header>
                 <infra:DeferredTabContent.Template>
@@ -700,7 +700,7 @@
                 <TabItem.Header>
                     <StackPanel Orientation="Horizontal">
                         <infra:FluentIcon Style="{StaticResource NavIconStyle}" Symbol="TopSpeed" />
-                        <AccessText Text="_Yöntem" Margin="{StaticResource Nav.LabelOffset}" VerticalAlignment="Center" />
+                        <AccessText Text="_Yöntem" Style="{StaticResource NavLabelStyle}" />
                     </StackPanel>
                 </TabItem.Header>
                 <infra:DeferredTabContent.Template>
@@ -929,7 +929,7 @@
                 <TabItem.Header>
                     <StackPanel Orientation="Horizontal">
                         <infra:FluentIcon Style="{StaticResource NavIconStyle}" Symbol="Options" />
-                        <AccessText Text="_Ayarlar" Margin="{StaticResource Nav.LabelOffset}" VerticalAlignment="Center" />
+                        <AccessText Text="_Ayarlar" Style="{StaticResource NavLabelStyle}" />
                     </StackPanel>
                 </TabItem.Header>
                 <infra:DeferredTabContent.Template>
@@ -2094,7 +2094,7 @@
                 <TabItem.Header>
                     <StackPanel Orientation="Horizontal">
                         <infra:FluentIcon Style="{StaticResource NavIconStyle}" Symbol="TextBulletList" />
-                        <AccessText Text="_Günlük" Margin="{StaticResource Nav.LabelOffset}" VerticalAlignment="Center" />
+                        <AccessText Text="_Günlük" Style="{StaticResource NavLabelStyle}" />
                     </StackPanel>
                 </TabItem.Header>
                 <Grid infra:Motion.Entrance="True">

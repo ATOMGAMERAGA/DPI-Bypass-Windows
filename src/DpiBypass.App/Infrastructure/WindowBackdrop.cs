@@ -351,8 +351,8 @@ public static class WindowBackdrop
     }
 
     /// <summary>
-    /// Fills the window with its own colour from the moment it is shown until WPF has drawn
-    /// into it.
+    /// Fills the window with its own colour, or leaves it to the material, from the moment it
+    /// is shown until WPF has drawn into it.
     /// </summary>
     /// <remarks>
     /// Windows puts a new window on screen before the first frame exists, and paints what is
@@ -361,14 +361,15 @@ public static class WindowBackdrop
     /// could leave a window hidden.
     /// </remarks>
     /// <returns>Call it once the window draws itself.</returns>
-    public static Action PaintUntilDrawn(Window window)
+    public static Action PaintUntilDrawn(Window window, bool material)
     {
         if (PresentationSource.FromVisual(window) is not HwndSource source)
         {
             return () => { };
         }
 
-        var colour = SurfaceColour(window);
+        // Where the compositor paints, black is what it takes for nothing.
+        var colour = material ? Colors.Black : SurfaceColour(window);
         nint OnMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
         {
             if (message != WmEraseBackground || wParam == nint.Zero || !GetClientRect(hwnd, out var area))

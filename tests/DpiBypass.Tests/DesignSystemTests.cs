@@ -606,10 +606,16 @@ public sealed class DesignSystemTests
         var labels = document.Descendants(ns + "AccessText").ToArray();
         Assert.Equal(6, labels.Length);
         Assert.All(labels, label =>
-            Assert.Equal("{StaticResource Nav.LabelOffset}", (string?)label.Attribute("Margin")));
+        {
+            Assert.Equal("{StaticResource NavLabelStyle}", (string?)label.Attribute("Style"));
+            Assert.Null(label.Attribute("Margin"));
+        });
 
         // And the one button template every button in the window is built from.
         var theme = File.ReadAllText(RepoFiles.SharedThemeXaml);
+        Assert.Matches(
+            "<Style x:Key=\"NavLabelStyle\" TargetType=\"AccessText\">\\s*<Setter Property=\"Margin\" Value=\"\\{StaticResource Nav.LabelOffset\\}\" />",
+            theme);
         Assert.Contains("Margin=\"{StaticResource Text.OpticalLift}\"", theme, StringComparison.Ordinal);
     }
 

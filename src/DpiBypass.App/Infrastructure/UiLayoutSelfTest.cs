@@ -743,6 +743,8 @@ internal static class UiLayoutSelfTest
             // A page inherits from the navigation item it belongs to: what makes the open
             // page's name stand out must not reach the text on the page.
             Require(System.Windows.Documents.TextElement.GetFontWeight(page) == FontWeights.Normal, $"All of page {i} is written in the navigation's weight.");
+            Require(Descendants<AccessText>(tabs).Where(name => name.FontWeight != FontWeights.Normal && name.IsVisible)
+                .Select(name => name.Text).SequenceEqual([Descendants<AccessText>(item).First().Text]), $"Not only the name of page {i} stands out while it is open.");
             var title = window.FindResource("PageTitleStyle");
             foreach (var heading in Descendants<TextBlock>(page).Where(text => ReferenceEquals(text.Style, title)))
             {
@@ -839,6 +841,19 @@ internal static class UiLayoutSelfTest
                 .Select(tabs.Items.IndexOf);
             Require(lit.SequenceEqual([page]), $"The navigation marks pages {string.Join(", ", lit)} while page {page} is open.");
         }
+
+        // A press on a page's name opens the page and does not wander into its first control.
+        var pressed = (TabItem)tabs.Items[2];
+        Descendants<TextBlock>(pressed).First().RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(
+            System.Windows.Input.InputManager.Current.PrimaryMouseDevice, Environment.TickCount, System.Windows.Input.MouseButton.Left)
+        {
+            RoutedEvent = System.Windows.Input.Mouse.PreviewMouseDownEvent,
+        });
+        Pump(300, () => { });
+        Require(pressed.IsSelected, "A press on a page's name did not open it.");
+        Require(System.Windows.Input.FocusManager.GetFocusedElement(window) is TabItem, "Opening a page put the keyboard into it.");
+        tabs.SelectedIndex = 4;
+        Pump(300, () => { });
 
         // A page arrives, all of it, and nothing is left moving or half visible.
         tabs.SelectedIndex = 1;

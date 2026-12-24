@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     private bool _contentRenderedSeen;
     private bool _presenting;
     private Action? _drawn;
+    private AppearanceMode? _startWith;
 
     public MainWindow(MainViewModel viewModel, ThemeManager? theme)
     {
@@ -53,6 +54,7 @@ public partial class MainWindow : Window
 
         ((INotifyCollectionChanged)_viewModel.VisibleLogLines).CollectionChanged += OnLogLinesChanged;
         _viewModel.WelcomeFinished += OnWelcomeFinished;
+        NavigationTabs.PreviewMouseLeftButtonDown += OnNavigationPressed;
 
         // Away in the notification area or shrunk to a taskbar button, the only thing the
         // counter timer produces is formatted text nobody can see. Protection and the
@@ -142,10 +144,26 @@ public partial class MainWindow : Window
         StartupTrace.Mark($"SourceInitialized · HWND=0x{new WindowInteropHelper(this).Handle:X}");
 
         // Only the title bar's light/dark rendering here. The material itself is a
-        // separate, later decision: see EnableBackdrop.
+        // separate, later decision: see ApplyAppearance. Unless this is not the first time.
         WindowBackdrop.UpdateTitleBarTheme(this, _theme?.IsDark ?? false);
-        _drawn = WindowBackdrop.PaintUntilDrawn(this);
+        if (_startWith is { } appearance && !_backdropSuppressed)
+        {
+            Dress(appearance);
+        }
+
+        _drawn = WindowBackdrop.PaintUntilDrawn(this, _backdropActive);
     }
+
+    /// <summary>
+    /// Has the material there from the first frame, for a machine this window has been seen on
+    /// before.
+    /// </summary>
+    /// <remarks>
+    /// The first launch shows a plain frame and asks for the material afterwards, for the
+    /// reasons given at <see cref="ApplyAppearance"/>. Every launch after that went through
+    /// the same change of colour for nothing: blue, a paler blue, then the material.
+    /// </remarks>
+    public void StartWith(AppearanceMode appearance) => _startWith = appearance;
 
     protected override void OnActivated(EventArgs e)
     {
@@ -286,6 +304,13 @@ public partial class MainWindow : Window
             GoFlat("bu oturumda kapatıldı");
             return WindowBackdrop.Last;
         }
+
+        return Dress(appearance);
+    }
+
+    private BackdropOutcome Dress(AppearanceMode appearance)
+    {
+        _appearance = appearance;
 
         try
         {
@@ -502,6 +527,30 @@ public partial class MainWindow : Window
         _viewModel.WelcomeFinished -= OnWelcomeFinished;
         ((INotifyCollectionChanged)_viewModel.VisibleLogLines).CollectionChanged -= OnLogLinesChanged;
         IsVisibleChanged -= OnWindowVisibilityChanged;
+    }
+
+    /// <summary>
+    /// Opens the pressed page and leaves the keyboard on its name.
+    /// </summary>
+    /// <remarks>
+    /// Left to itself WPF moves it on to the first control of the page that opens: a caret
+    /// starts blinking in a box nobody asked for, and on the status page the next press of
+    /// the space bar turns protection off.
+    /// </remarks>
+    private static void OnNavigationPressed(object sender, MouseButtonEventArgs e)
+    {
+        // The underlined letter of a name is a piece of text and not a visual.
+        for (var at = e.OriginalSource as DependencyObject; at is not null && !ReferenceEquals(at, sender);
+            at = at is Visual ? VisualTreeHelper.GetParent(at) : LogicalTreeHelper.GetParent(at))
+        {
+            if (at is TabItem { IsEnabled: true } item)
+            {
+                item.SetCurrentValue(TabItem.IsSelectedProperty, true);
+                item.Focus();
+                e.Handled = true;
+                return;
+            }
+        }
     }
 
     /// <summary>

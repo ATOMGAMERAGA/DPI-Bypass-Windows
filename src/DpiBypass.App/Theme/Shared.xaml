@@ -475,6 +475,22 @@
         </Setter>
     </Style>
 
+    <!--
+      A page's name, which stands out while its page is open.
+
+      The weight is set here and never on the TabItem. The page is the item's child and
+      inherits from it, so everything on every page was bold with it.
+    -->
+    <Style x:Key="NavLabelStyle" TargetType="AccessText">
+        <Setter Property="Margin" Value="{StaticResource Nav.LabelOffset}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=TabItem}}" Value="True">
+                <Setter Property="FontWeight" Value="SemiBold" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
     <Style x:Key="NavTabItemStyle" TargetType="TabItem">
         <Setter Property="Foreground" Value="{DynamicResource AppTextSecondaryBrush}" />
         <Setter Property="FontSize" Value="{StaticResource Type.Body}" />
@@ -527,8 +543,7 @@
                                     infra:Motion.Fade="0"
                                     infra:Motion.Scale="0.3"
                                     VerticalAlignment="Center" />
-                            <ContentPresenter x:Name="Label"
-                                              Grid.Column="1"
+                            <ContentPresenter Grid.Column="1"
                                               VerticalAlignment="Center"
                                               ContentSource="Header"
                                               RecognizesAccessKey="True"
@@ -544,9 +559,6 @@
                             <Setter TargetName="Pill" Property="infra:Motion.Fade" Value="1" />
                             <Setter TargetName="Pill" Property="infra:Motion.Scale" Value="1" />
                             <Setter Property="Foreground" Value="{DynamicResource AppTextPrimaryBrush}" />
-                            <!-- On the label, never on the TabItem: the page is the item's child
-                                 and inherits from it, so the whole page would turn bold. -->
-                            <Setter TargetName="Label" Property="TextBlock.FontWeight" Value="SemiBold" />
                         </Trigger>
                         <Trigger Property="infra:KeyboardFocus.IsVisible" Value="True">
                             <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AppFocusStrokeBrush}" />

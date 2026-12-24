@@ -28,6 +28,7 @@ public static class Desk
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern void mouse_event(uint what, int x, int y, int data, IntPtr extra);
+    [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint what, IntPtr extra);
     [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out Rect value, int size);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfoW(uint action, uint number, string text, uint how);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeoutW(IntPtr window, uint message, IntPtr first, string second, uint how, uint wait, out IntPtr result);
@@ -228,6 +229,10 @@ $bitmap.Save($paper, [Drawing.Imaging.ImageFormat]::Bmp)
 reg.exe add 'HKLM\SOFTWARE\Policies\Microsoft\Windows\OOBE' /v DisablePrivacyExperience /t REG_DWORD /d 1 /f | Out-Null
 Get-Process WWAHost, CloudExperienceHost*, UserOOBEBroker, WebExperienceHostApp -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep 3
+# What Windows 11 opens on its own in the meantime: the start menu, and an offer to install Linux.
+$watch = Start-Process pwsh '-NoProfile', '-Command', 'while ($true) { Get-Process wsl -ErrorAction Ignore | Stop-Process -Force; Start-Sleep -Milliseconds 700 }' -WindowStyle Hidden -PassThru
+[Desk]::keybd_event(0x1B, 0, 0, [IntPtr]::Zero); [Desk]::keybd_event(0x1B, 0, 2, [IntPtr]::Zero)
+Start-Sleep 1
 Write-Host "on screen: $((Get-Process | Where-Object MainWindowHandle -ne 0 | ForEach-Object { "$($_.Name) [$($_.MainWindowTitle)]" }) -join ', ')"
 
 try {
@@ -349,5 +354,6 @@ try {
 }
 finally {
     Stop-App
+    $watch | Stop-Process -Force -ErrorAction SilentlyContinue
     Get-ChildItem (Join-Path $env:ProgramData 'DPI Bypass\logs') -File -ErrorAction SilentlyContinue | Copy-Item -Destination $Out
 }
