@@ -10,7 +10,10 @@ namespace DpiBypass.Tests;
 [Collection("driver")]
 public sealed class LatencyDriverTests(ITestOutputHelper output)
 {
-    /// <summary>The send limit is written, read back as asked for, found again and taken off.</summary>
+    /// <summary>
+    /// The send limit is written, read back as asked for, really slows that program down,
+    /// is found again and taken off.
+    /// </summary>
     [Fact]
     public async Task WindowsKeepsTheSendLimitAsItWasAskedFor()
     {
@@ -20,9 +23,11 @@ public sealed class LatencyDriverTests(ITestOutputHelper output)
         var request = new QosPolicyRequest
         {
             Name = WindowsQosController.NameFor("test", "bulk"),
-            AppPathName = "curl.exe",
+            AppPathName = Curl,
             ThrottleBitsPerSecond = 8_000_000,
         };
+
+        var free = await UploadMbpsAsync();
 
         try
         {
@@ -30,8 +35,13 @@ public sealed class LatencyDriverTests(ITestOutputHelper output)
             Assert.True(created.Created, created.Reason);
             var seen = await controller.DetectAsync();
             Assert.True(seen.Available, seen.Reason);
-            Assert.Contains(request.Name, seen.OwnedPolicies);
-            Assert.DoesNotContain(request.Name, seen.CompetingPolicies);
+            Assert.Contains(request.Name, seen.OwnedPolicies, StringComparer.OrdinalIgnoreCase);
+            Assert.Empty(seen.CompetingPolicies);
+
+            var limited = await UploadMbpsAsync();
+            output.WriteLine($"send limit of 8 Mbit/s: {free:F1} Mbit/s without, {limited:F1} with");
+            Assert.True(free > 16, "the line is too slow to tell the limit from it");
+            Assert.InRange(limited, 4, 10);
         }
         finally
         {
@@ -39,6 +49,41 @@ public sealed class LatencyDriverTests(ITestOutputHelper output)
         }
 
         Assert.Empty((await controller.DetectAsync()).OwnedPolicies);
+        output.WriteLine($"send limit taken off: {await UploadMbpsAsync():F1} Mbit/s");
+    }
+
+    private static string Curl => Path.Combine(Environment.SystemDirectory, "curl.exe");
+
+    /// <summary>What one upload by curl gets, in megabits a second.</summary>
+    private static async Task<double> UploadMbpsAsync()
+    {
+        var file = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllBytesAsync(file, new byte[8_000_000]);
+            var start = new System.Diagnostics.ProcessStartInfo(Curl)
+            {
+                RedirectStandardOutput = true,
+                UseShellExecute = false,
+            };
+            foreach (var argument in new[]
+            {
+                "--silent", "--max-time", "60", "--output", "NUL", "--write-out", "%{speed_upload}",
+                "--data-binary", $"@{file}", "https://speed.cloudflare.com/__up",
+            })
+            {
+                start.ArgumentList.Add(argument);
+            }
+
+            using var curl = System.Diagnostics.Process.Start(start)!;
+            var speed = await curl.StandardOutput.ReadToEndAsync();
+            await curl.WaitForExitAsync();
+            return double.Parse(speed, System.Globalization.CultureInfo.InvariantCulture) * 8 / 1e6;
+        }
+        finally
+        {
+            File.Delete(file);
+        }
     }
 
     /// <summary>A program's new connection is seen, with the address and port it really has.</summary>

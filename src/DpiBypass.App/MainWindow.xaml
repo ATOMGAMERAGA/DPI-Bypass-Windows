@@ -964,7 +964,7 @@
                                     Style="{StaticResource SecondaryActionButtonStyle}"
                                     Tag="{Binding ElementName=LatencySection}"
                                     Click="OnJumpToSection" />
-                            <Button Content="Gönderim sınırı"
+                            <Button Content="Gönderme sınırı"
                                     Margin="0,0,8,8"
                                     MinWidth="140"
                                     Style="{StaticResource SecondaryActionButtonStyle}"
@@ -1873,14 +1873,14 @@
                                              loaded latency, and the one that costs upload
                                              speed. Both halves are stated. -->
                                         <TextBlock x:Name="TrafficGuardSection"
-                                                   Text="Gönderim sınırı (Traffic Guard)"
+                                                   Text="Gönderme sınırı"
                                                    Style="{StaticResource SectionTitleStyle}"
                                                    Margin="0,16,0,6" />
                                         <TextBlock Style="{StaticResource CaptionStyle}"
                                                    TextWrapping="Wrap"
                                                    Text="Evde ping en çok, sen büyük bir şey gönderirken yükselir. Bu seçenek seçtiğin uygulamanın gönderme hızını biraz sınırlar. Önce birkaç sınır denenir, en iyisi ikinci bir turda doğrulanır; ping ölçülerek düşmezse sınır kaldırılır. Oyunun sınırlanmaz, başka programların kurallarına dokunulmaz. İndirirken artan pinge bu sınırın etkisi olmaz; onu yukarıdaki Ping optimizasyonu düşürmeye çalışır." />
 
-                                        <CheckBox Content="Yük altında testte gönderim sınırını dene"
+                                        <CheckBox Content="Yük altında testte gönderme sınırını da dene"
                                                   Margin="0,12,0,0"
                                                   Style="{StaticResource SettingSwitchStyle}"
                                                   IsChecked="{Binding TrafficGuardEnabled, Mode=TwoWay}" />
@@ -1900,7 +1900,7 @@
                                                    Margin="0,6,0,0"
                                                    TextWrapping="Wrap" />
 
-                                        <TextBlock Text="Sınırlanacak uygulama — oyun değil, toplu aktarım yapan program"
+                                        <TextBlock Text="Hangi program sınırlansın? Oyununu değil, dosya gönderen programı seç."
                                                    Style="{StaticResource FieldLabelStyle}"
                                                    Margin="0,12,0,4" />
                                         <ComboBox infra:NestedScrolling.IgnoreWheel="True"
@@ -1922,7 +1922,7 @@
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Grid.Column="0" Margin="0,0,16,0">
-                                                <TextBlock Text="Gönderim hızın (Mbit/s)"
+                                                <TextBlock Text="Gönderme hızın (Mbit/s)"
                                                            Style="{StaticResource FieldLabelStyle}"
                                                            Margin="0,0,0,4" />
                                                 <TextBox MinHeight="34"

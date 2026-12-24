@@ -226,14 +226,14 @@ public sealed record LinkCapacityEstimate
         var capacity = CapacityFor(direction);
         if (capacity is not > 0)
         {
-            return "kapasite ölçülmedi";
+            return "ölçülmedi";
         }
 
         var qualifier = ConfidenceFor(direction) switch
         {
-            LinkCapacityConfidence.UserSupplied => "kullanıcı girdisi",
+            LinkCapacityConfidence.UserSupplied => "senin yazdığın",
             LinkCapacityConfidence.Measured => "ölçüldü",
-            _ => "alt sınır",
+            _ => "en az",
         };
 
         return string.Create(
@@ -241,7 +241,7 @@ public sealed record LinkCapacityEstimate
             $"{capacity.Value / 1000:F1} Mbit/s ({qualifier})");
     }
 
-    public string Describe() => $"gönderim {Describe(LoadDirection.Upload)} · indirme {Describe(LoadDirection.Download)}";
+    public string Describe() => $"gönderme {Describe(LoadDirection.Upload)} · indirme {Describe(LoadDirection.Download)}";
 }
 
 /// <summary>

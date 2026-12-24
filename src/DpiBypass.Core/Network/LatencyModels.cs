@@ -482,8 +482,8 @@ public sealed record LatencyPathAnalysis
                 DownloadQueueingMs = downloadQueueing,
                 LocallyImprovable = false,
                 TrafficGuardApplicable = uploadQueueing >= QueueingThresholdMs,
-                Summary = $"Kendi trafiğin aktifken gecikme {queue:F0} ms artıyor (kuyruklanma). "
-                    + "Bu, yükleme/gönderim hızını sınırlamakla düzelir; ağ kartı ayarıyla düzelmez.",
+                Summary = $"İnternetin yoğunken ping {queue:F0} ms artıyor. "
+                    + "Bunu ağ kartı ayarı değil, büyük aktarımları biraz yavaşlatmak düzeltir.",
             };
         }
 
@@ -889,7 +889,7 @@ public sealed record LatencyLaneReport
         LatencyLane.TargetMeasurement => "Bağlantı ölçümü",
         LatencyLane.AdapterSettings => "Ağ kartı ayarları",
         LatencyLane.LoadedLatency => "Yük altında ölçüm",
-        LatencyLane.TrafficGuard => "Gönderim sınırı",
+        LatencyLane.TrafficGuard => "Gönderme sınırı",
         _ => "Bilinmeyen",
     };
 }

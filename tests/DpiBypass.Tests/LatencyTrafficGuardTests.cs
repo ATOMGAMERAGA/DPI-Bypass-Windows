@@ -119,7 +119,7 @@ public sealed class TrafficGuardTests
         Assert.Equal(TrafficGuardStatus.RolledBack, outcome.State.Status);
         Assert.Empty(qos.Policies);
         Assert.Null(outcome.Resource);
-        Assert.Contains("anlamlı bir azalma değil", outcome.State.Summary, StringComparison.Ordinal);
+        Assert.Contains("bu yeterli değil", outcome.State.Summary, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -151,7 +151,7 @@ public sealed class TrafficGuardTests
         var outcome = await Guard(qos, load).RunAsync(Request());
 
         Assert.Equal(TrafficGuardStatus.RolledBack, outcome.State.Status);
-        Assert.Contains("fazla düştü", outcome.State.Summary, StringComparison.Ordinal);
+        Assert.Contains("bu çok fazla", outcome.State.Summary, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -222,7 +222,7 @@ public sealed class TrafficGuardTests
         });
 
         Assert.Equal(TrafficGuardStatus.RolledBack, outcome.State.Status);
-        Assert.Contains("sınırlamadı", outcome.State.Summary, StringComparison.Ordinal);
+        Assert.Contains("hızını değiştirmedi", outcome.State.Summary, StringComparison.Ordinal);
         Assert.Empty(qos.Policies);
     }
 
@@ -256,8 +256,8 @@ public sealed class TrafficGuardTests
         var outcome = await Guard(qos, load).RunAsync(Request());
 
         Assert.Equal(TrafficGuardStatus.NotMeasured, outcome.State.Status);
-        Assert.Contains("doygunluğa ulaşmadı", outcome.State.Summary, StringComparison.Ordinal);
-        Assert.Contains("kuyruklanma yok demek değildir", outcome.State.Summary, StringComparison.Ordinal);
+        Assert.Contains("hattı doldurmadı", outcome.State.Summary, StringComparison.Ordinal);
+        Assert.Contains("ölçülemedi", outcome.State.Summary, StringComparison.Ordinal);
         Assert.Empty(qos.Policies);
     }
 
@@ -358,7 +358,7 @@ public sealed class TrafficGuardTests
 
         Assert.Equal(TrafficGuardStatus.Active, outcome.State.Status);
         Assert.Contains("steam.exe", outcome.State.ThrottledApplication, StringComparison.Ordinal);
-        Assert.Contains("oyun değil toplu aktarım", outcome.State.Summary, StringComparison.Ordinal);
+        Assert.Contains("Oyunun sınırlanmadı", outcome.State.Summary, StringComparison.Ordinal);
         Assert.Equal(@"C:\Program Files\Steam\steam.exe", qos.Policies.Values.Single().AppPathName);
     }
 
@@ -375,6 +375,30 @@ public sealed class TrafficGuardTests
 
         Assert.Equal(TrafficGuardStatus.ApplicationNotRunning, outcome.State.Status);
         Assert.Empty(qos.Policies);
+    }
+
+    /// <summary>Closing the program and opening it again is a fresh transfer too.</summary>
+    [Fact]
+    public async Task AProgramThatWasRestartedForTheTestIsStillTheProgram()
+    {
+        const uint restarted = 9876;
+        var qos = new FakeQosController();
+        var load = new FakeLoadExperiment(
+            FakeLoadExperiment.Upload(idleMedian: 24, loadedMedian: 140, loadedP95: 190),
+            FakeLoadExperiment.Upload(idleMedian: 24, loadedMedian: 34, loadedP95: 42, uplinkKbps: 16_000),
+            FakeLoadExperiment.Upload(idleMedian: 24, loadedMedian: 34, loadedP95: 42, uplinkKbps: 16_000));
+        var observer = new FakeFlowObserver
+        {
+            OnQuery = _ => Fake.Flow(at: DateTimeOffset.UtcNow.AddSeconds(1)) with { ProcessId = restarted },
+        };
+
+        var outcome = await Guard(qos, load, observer).RunAsync(Request() with
+        {
+            MaximumTrials = 1,
+            CurrentProcessIds = () => [restarted],
+        });
+
+        Assert.Equal(TrafficGuardStatus.Active, outcome.State.Status);
     }
 
     private static TrafficGuard Guard(
@@ -444,7 +468,7 @@ public sealed class TrafficGuardCapPlannerTests
 
         Assert.Null(TrafficGuardCapPlanner.Choose([ignored], baseline, TrafficGuardMode.Balanced));
         Assert.Contains(
-            "sınırlamadı",
+            "hızını değiştirmedi",
             TrafficGuardCapPlanner.ExplainRejection([ignored], baseline, TrafficGuardMode.Balanced),
             StringComparison.Ordinal);
     }
@@ -490,7 +514,7 @@ public sealed class QosOwnershipTests
     {
         Assert.True(WindowsQosController.IsOwnedName("DPIBypass.Latency.bulk.abc"));
         Assert.False(WindowsQosController.IsOwnedName("Corp-Backup-Throttle"));
-        Assert.False(WindowsQosController.IsOwnedName("dpibypass.latency.bulk"));
+        Assert.False(WindowsQosController.IsOwnedName("dpibypass.speed.bulk"));
         Assert.False(WindowsQosController.IsOwnedName(null));
     }
 

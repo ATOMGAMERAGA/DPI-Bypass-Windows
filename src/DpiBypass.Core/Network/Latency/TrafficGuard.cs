@@ -135,6 +135,12 @@ public sealed record TrafficGuardRequest
     /// </remarks>
     public required BulkApplicationSelection BulkApplication { get; init; }
 
+    /// <summary>
+    /// The program's process ids as they are now. The run asks for its transfer to be
+    /// stopped and started again, and closing the program is one way of doing that.
+    /// </summary>
+    public Func<IReadOnlyList<uint>>? CurrentProcessIds { get; init; }
+
     public LinkCapacityEstimate Capacity { get; init; } = LinkCapacityEstimate.Unknown;
 
     /// <summary>Which trade-off to search for.</summary>
@@ -240,7 +246,7 @@ public sealed class TrafficGuard
         {
             return Plain(
                 TrafficGuardStatus.ApplicationNotRunning,
-                $"'{request.BulkApplication.ExecutableName}' çalışmıyor; sınırlanacak bir gönderim yok.");
+                $"'{request.BulkApplication.ExecutableName}' çalışmıyor; önce onu aç.");
         }
 
         var capability = await _qos.DetectAsync(cancellationToken).ConfigureAwait(false);
@@ -248,7 +254,7 @@ public sealed class TrafficGuard
         {
             return Plain(
                 TrafficGuardStatus.Unavailable,
-                $"Windows QoS ilkesi kullanılamıyor: {capability.Reason ?? "bilinmeyen neden"}.");
+                "Windows'un hız sınırlama özelliği bu bilgisayarda kullanılamıyor.");
         }
 
         if (capability.HasConflict)
@@ -261,8 +267,8 @@ public sealed class TrafficGuard
                 new TrafficGuardState
                 {
                     Status = TrafficGuardStatus.ConflictSkipped,
-                    Summary = "Bu makinede zaten hız sınırlayan bir QoS ilkesi var; "
-                        + "mevcut ilkeye dokunulmaması için otomatik müdahale yapılmadı.",
+                    Summary = "Bu bilgisayarda başka bir programın koyduğu hız sınırı var. "
+                        + "Ona dokunmamak için yeni bir sınır konmadı.",
                     Conflicts = capability.CompetingPolicies,
                     Mode = request.Mode,
                 },
@@ -288,8 +294,8 @@ public sealed class TrafficGuard
         {
             return Plain(
                 TrafficGuardStatus.NotMeasured,
-                "Gönderim hattı ölçüm penceresi boyunca doygunluğa ulaşmadı; kuyruklanma ölçülemedi. "
-                    + "Bu, kuyruklanma yok demek değildir.",
+                "Gönderme, ölçüm boyunca hattı doldurmadı; pingin ne kadar arttığı ölçülemedi. "
+                    + "Daha büyük bir dosya göndererek yeniden dene.",
                 dataUsed);
         }
 
@@ -300,8 +306,8 @@ public sealed class TrafficGuard
                 new TrafficGuardState
                 {
                     Status = TrafficGuardStatus.NoQueueing,
-                    Summary = $"Hat doluyken gecikme yalnız {queueingBefore:F0} ms artıyor; "
-                        + "sınırlanacak bir kuyruklanma yok.",
+                    Summary = $"Hat doluyken ping yalnızca {queueingBefore:F0} ms artıyor; "
+                        + "sınır koymaya gerek yok.",
                     UploadQueueingBeforeMs = queueingBefore,
                     UplinkBeforeKbps = before.ThroughputKbps,
                     LoadedP95BeforeMs = before.Loaded?.P95RttMs,
@@ -316,7 +322,7 @@ public sealed class TrafficGuard
         {
             return Plain(
                 TrafficGuardStatus.NotMeasured,
-                "Gönderim kapasitesi ölçülemediği için güvenli bir sınır hesaplanamadı.",
+                "Gönderme hızın ölçülemediği için uygun bir sınır bulunamadı.",
                 dataUsed);
         }
 
@@ -387,8 +393,8 @@ public sealed class TrafficGuard
                     {
                         Status = removed ? TrafficGuardStatus.RolledBack : TrafficGuardStatus.Failed,
                         Summary = removed
-                            ? $"Gönderim sınırı kaldırıldı: {reason}"
-                            : $"Gönderim sınırı kaldırılamadı ({reason}); ilke kurtarma için kayıtlı.",
+                            ? $"Gönderme sınırı konmadı: {reason}"
+                            : $"{reason} Denenen sınır kaldırılamadı; uygulama bir sonraki açılışta yeniden kaldırmayı dener.",
                         PolicyName = removed ? null : policyName,
                         UploadQueueingBeforeMs = queueingBefore,
                         UplinkBeforeKbps = before.ThroughputKbps,
@@ -401,7 +407,7 @@ public sealed class TrafficGuard
             }
 
             // --- confirmation: a fresh round, on measurements the search never saw -----
-            _stages.Report(Stage(request, LoadedLaneStage.Confirming, "Seçilen sınır bağımsız bir turda doğrulanıyor.", dataUsed));
+            _stages.Report(Stage(request, LoadedLaneStage.Confirming, "Seçilen sınır ikinci bir turda doğrulanıyor.", dataUsed));
 
             var confirmation = await TrialAsync(
                 request, policyName, choice.BitsPerSecond, choice.Trial.Share, before, cancellationToken)
@@ -435,8 +441,8 @@ public sealed class TrafficGuard
                     {
                         Status = removed ? TrafficGuardStatus.RolledBack : TrafficGuardStatus.Failed,
                         Summary = removed
-                            ? "Seçilen sınır bağımsız doğrulama turunda kazancı tekrarlamadı; ilke kaldırıldı."
-                            : "Doğrulama turu geçilemedi ve ilke kaldırılamadı; kurtarma için kayıtlı.",
+                            ? "Seçilen sınır ikinci turda pingi düşürmedi; kaldırıldı."
+                            : "Seçilen sınır ikinci turda pingi düşürmedi ama kaldırılamadı; uygulama bir sonraki açılışta yeniden kaldırmayı dener.",
                         PolicyName = removed ? null : policyName,
                         UploadQueueingBeforeMs = queueingBefore,
                         UploadQueueingAfterMs = confirmation.Trial?.QueueingMs,
@@ -460,10 +466,9 @@ public sealed class TrafficGuard
                 new TrafficGuardState
                 {
                     Status = TrafficGuardStatus.Active,
-                    Summary = $"Gönderim kuyruklanması {queueingBefore:F0} ms → {kept.QueueingMs ?? 0:F0} ms düştü; "
+                    Summary = $"Gönderirken ping artışı {queueingBefore:F0} ms'den {kept.QueueingMs ?? 0:F0} ms'ye düştü; "
                         + $"{request.BulkApplication.ExecutableName} gönderimi {choice.Describe()} "
-                        + $"olacak şekilde sınırlandı ({choice.Why}). "
-                        + "Sınırlanan, oyun değil toplu aktarım yapan uygulamadır.",
+                        + "olacak şekilde sınırlandı. Oyunun sınırlanmadı.",
                     PolicyName = policyName,
                     ThrottleBitsPerSecond = choice.BitsPerSecond,
                     ThrottledApplication = request.BulkApplication.Describe(),
@@ -517,7 +522,7 @@ public sealed class TrafficGuard
         await _load.WaitForQuietLinkAsync(request.Network, TimeSpan.FromSeconds(30), cancellationToken)
             .ConfigureAwait(false);
 
-        _stages.Report(Stage(request, LoadedLaneStage.ApplyingPolicy, "Gönderim sınırı uygulanıyor.", 0));
+        _stages.Report(Stage(request, LoadedLaneStage.ApplyingPolicy, "Gönderme sınırı konuyor.", 0));
 
         var policy = new QosPolicyRequest
         {
@@ -529,13 +534,13 @@ public sealed class TrafficGuard
         var created = await _qos.CreateAsync(policy, cancellationToken).ConfigureAwait(false);
         if (!created.Created)
         {
+            _log?.Invoke($"latency.guard: sınır konamadı ({created.Reason ?? "neden bildirilmedi"}).");
             return new TrialOutcome(
                 null,
                 new TrafficGuardState
                 {
                     Status = TrafficGuardStatus.Failed,
-                    Summary = $"QoS ilkesi oluşturulamadı veya beklenenden farklı yazıldı: "
-                        + $"{created.Reason ?? "bilinmeyen hata"}.",
+                    Summary = "Windows gönderme sınırını kabul etmedi. Hiçbir şey değiştirilmedi.",
                     UploadQueueingBeforeMs = baseline.QueueingMs,
                 },
                 null,
@@ -558,8 +563,8 @@ public sealed class TrafficGuard
             request,
             LoadedLaneStage.AwaitingFreshUpload,
             LoadedLaneStage.MeasuringUploadCandidate,
-            "Yeni bir gönderim başlat. Windows QoS ilkesi yalnız ilke oluşturulduktan sonra açılan "
-                + "bağlantılara uygulanır, bu yüzden önceki aktarımın devamı ölçülemez.",
+            "Şimdi yeni bir gönderme başlat. Sınır yalnızca yeni açılan bağlantılara uygulanır; "
+                + "önceki göndermenin devamı ölçülemez.",
             cancellationToken).ConfigureAwait(false);
 
         if (!measured.Succeeded)
@@ -609,14 +614,12 @@ public sealed class TrafficGuard
     {
         if (_flows is not { IsRunning: true } observer)
         {
-            var reason = _flows?.Unavailable;
-
+            _log?.Invoke($"latency.guard: bağlantılar izlenemiyor ({_flows?.Unavailable ?? "izleyici yok"}).");
             return new TrafficGuardState
             {
                 Status = TrafficGuardStatus.NeedsNewConnection,
-                Summary = "Akış gözlemi çalışmadığı için ilkenin yeni bir bağlantıya uygulandığı "
-                    + "doğrulanamadı; sonuç üretilmedi."
-                    + (reason is { Length: > 0 } ? $" ({reason})" : string.Empty),
+                Summary = "Yeni açılan bağlantılar izlenemediği için sınırın işe yarayıp yaramadığı "
+                    + "anlaşılamadı; sınır konmadı.",
                 Mode = request.Mode,
             };
         }
@@ -627,6 +630,7 @@ public sealed class TrafficGuard
         while (elapsed.Elapsed < request.NewFlowTimeout)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            pids.UnionWith(request.CurrentProcessIds?.Invoke() ?? []);
 
             if (observer.Flows().Any(flow => pids.Contains(flow.ProcessId) && flow.EstablishedAt >= since))
             {
@@ -636,8 +640,8 @@ public sealed class TrafficGuard
             _stages.Report(Stage(
                 request,
                 LoadedLaneStage.AwaitingFreshUpload,
-                $"{request.BulkApplication.ExecutableName} için yeni bir gönderim başlat. "
-                    + "İlke yalnız yeni açılan bağlantılara uygulanır.",
+                $"{request.BulkApplication.ExecutableName} ile yeni bir gönderme başlat. "
+                    + "Sınır yalnızca yeni açılan bağlantılara uygulanır.",
                 0,
                 request.NewFlowTimeout - elapsed.Elapsed));
 
@@ -647,9 +651,8 @@ public sealed class TrafficGuard
         return new TrafficGuardState
         {
             Status = TrafficGuardStatus.NeedsNewConnection,
-            Summary = $"İlke oluşturulduktan sonra {request.BulkApplication.ExecutableName} yeni bir bağlantı "
-                + "açmadı. Windows QoS ilkesi yalnız yeni bağlantılara uygulandığı için aktarımı "
-                + "yeniden başlat; bu turdan sonuç üretilmedi.",
+            Summary = $"{request.BulkApplication.ExecutableName} sınırdan sonra yeni bir bağlantı açmadı. "
+                + "Sınır yalnızca yeni bağlantılara uygulanır; göndermeyi durdurup baştan başlat ve yeniden dene.",
             Mode = request.Mode,
         };
     }
@@ -711,7 +714,7 @@ public sealed class TrafficGuard
 
         return string.Create(
             CultureInfo.CurrentCulture,
-            $"{trial.BitsPerSecond / 1_000_000d:F1} Mbit/s (%{trial.Share * 100:F0}): kuyruklanma {queueingBefore:F0} → {trial.QueueingMs ?? double.NaN:F0} ms · p95 {trial.LoadedP95Ms:F0} ms · hız {trial.ThroughputKbps / 1000:F1} Mbit/s{honoured}");
+            $"{trial.BitsPerSecond / 1_000_000d:F1} Mbit/s (%{trial.Share * 100:F0}): ping artışı {queueingBefore:F0} → {trial.QueueingMs ?? double.NaN:F0} ms · hız {trial.ThroughputKbps / 1000:F1} Mbit/s{honoured}");
     }
 
     private static LatencyResourceSnapshot Snapshot(

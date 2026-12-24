@@ -134,9 +134,9 @@ public sealed class LoadedLatencyLane
             {
                 Status = sweep.IsClean ? LatencyOptimizationStatus.Cancelled : LatencyOptimizationStatus.Failed,
                 StatusLine = sweep.IsClean
-                    ? $"Derin test iptal edildi. {sweep.Describe()}"
-                    : "Derin test iptal edildi, ancak bu uygulamanın oluşturduğu QoS ilkeleri kaldırılamadı; "
-                        + $"gönderim hızın hâlâ sınırlı olabilir. {sweep.Failure} "
+                    ? $"Test iptal edildi. {sweep.Describe()}"
+                    : "Test iptal edildi ama denenen hız sınırı kaldırılamadı; "
+                        + "gönderme hızın hâlâ sınırlı olabilir. "
                         + "\"Ayarları geri al\" ile yeniden dene.",
                 RestoreFailed = !sweep.IsClean,
                 TargetLabel = request.Target.Describe(),
@@ -385,9 +385,9 @@ public sealed class LoadedLatencyLane
 
         public string Describe() => (Succeeded, Removed) switch
         {
-            (false, _) => $"QoS ilkeleri kaldırılamadı: {Failure}",
-            (true, 0) => "Kaldırılacak bir QoS ilkesi yoktu.",
-            _ => $"Bu çalışmanın oluşturduğu {Removed} QoS ilkesi kaldırıldı.",
+            (false, _) => $"Hız sınırı kaldırılamadı: {Failure}",
+            (true, 0) => "Kaldırılacak bir hız sınırı yoktu.",
+            _ => "Uygulamanın koyduğu hız sınırı kaldırıldı.",
         };
     }
 
@@ -426,7 +426,7 @@ public sealed class LoadedLatencyLane
             return new TrafficGuardState
             {
                 Status = TrafficGuardStatus.NotMeasured,
-                Summary = "Sınırlanacak uygulama seçilmedi; Traffic Guard çalıştırılmadı.",
+                Summary = "Önce sınırlanacak programı seç.",
             };
         }
 
@@ -438,8 +438,7 @@ public sealed class LoadedLatencyLane
             return new TrafficGuardState
             {
                 Status = TrafficGuardStatus.ApplicationNotRunning,
-                Summary = $"'{request.BulkApplication}' çalışan süreçler arasında bulunamadı; "
-                    + "sınırlanacak bir gönderim yok.",
+                Summary = $"'{request.BulkApplication}' çalışmıyor; önce onu aç.",
                 Mode = request.GuardMode,
             };
         }
@@ -452,6 +451,7 @@ public sealed class LoadedLatencyLane
                 Endpoint = endpoint,
                 ProfileId = network.Key,
                 BulkApplication = application,
+                CurrentProcessIds = () => _applications.Resolve(request.BulkApplication)?.ProcessIds ?? [],
                 Capacity = capacity,
                 Mode = request.GuardMode,
                 Probe = request.Probe,
@@ -568,7 +568,7 @@ public sealed class LoadedLatencyLane
             {
                 Lane = LatencyLane.TargetMeasurement,
                 State = LatencyLaneState.Completed,
-                Detail = $"{endpoint.Label} ölçüldü ({endpoint.ProtocolLabel}).",
+                Detail = $"{endpoint.Label} ({endpoint.ProtocolLabel}).",
             },
             new()
             {
@@ -604,7 +604,7 @@ public sealed class LoadedLatencyLane
                 _ => LatencyLaneState.Incomplete,
             },
             Detail = string.IsNullOrWhiteSpace(guard.Summary)
-                ? "Gönderim sınırı denenmedi."
+                ? "Gönderme sınırı denenmedi."
                 : guard.Summary,
         });
 

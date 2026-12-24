@@ -554,12 +554,12 @@ public sealed record LatencyStatusView
             LatencyModeState.DeepTesting => "Açık · yük altında derin test yapılıyor",
 
             LatencyModeState.GainApplied when result.VerifiedImprovement is { } gain =>
-                $"{prefix} · ağ kartı ayarı medianı {gain.MedianMs:F1} ms, p95'i {gain.P95Ms:F1} ms azalttı",
+                $"{prefix} · ağ kartı ayarı pingi {gain.MedianMs:F1} ms, en yüksek pingleri {gain.P95Ms:F1} ms azalttı",
             LatencyModeState.GainApplied => $"{prefix} · doğrulanmış ağ kartı ayarı uygulandı",
 
             LatencyModeState.TrafficGuardActive when result.TrafficGuard?.ImprovementMs is { } removed =>
-                $"{prefix} · Traffic Guard gönderim kuyruklanmasını {removed:F0} ms azalttı",
-            LatencyModeState.TrafficGuardActive => $"{prefix} · Traffic Guard etkin",
+                $"{prefix} · gönderme sınırı, hat doluyken pingi {removed:F0} ms azalttı",
+            LatencyModeState.TrafficGuardActive => $"{prefix} · gönderme sınırı etkin",
 
             LatencyModeState.NoLocalGain when Rolled(result) is { } reason =>
                 $"{prefix} · müdahale geri alındı · {reason}",

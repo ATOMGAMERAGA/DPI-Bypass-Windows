@@ -581,7 +581,7 @@ internal static class CommandLineTasks
             .ConfigureAwait(false);
 
         WriteConsole(removed > 0
-            ? $"{result.StatusLine}{Environment.NewLine}{removed} QoS ilkesi kaldırıldı."
+            ? $"{result.StatusLine}{Environment.NewLine}{removed} hız sınırı kaldırıldı."
             : result.StatusLine, allowDialog: false);
 
         return true;

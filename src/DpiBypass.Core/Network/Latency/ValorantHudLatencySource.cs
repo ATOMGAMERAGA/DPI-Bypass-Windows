@@ -23,6 +23,13 @@ public sealed partial class ValorantHudLatencySource : IGameLatencySource, IDisp
 {
     private const string ValorantProcess = "VALORANT-Win64-Shipping";
     private static readonly TimeSpan SamplePeriod = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// How sure the reader has to be. A frame it cannot read is only left out; a wrong
+    /// number would be shown as the ping.
+    /// </summary>
+    private const float MinimumConfidence = 0.80f;
+
     private readonly SemaphoreSlim _gate = new(1, 1);
     private TesseractEngine? _engine;
     private bool _disposed;
@@ -253,67 +260,127 @@ public sealed partial class ValorantHudLatencySource : IGameLatencySource, IDisp
     /// <summary>The number in one picture of the game's display.</summary>
     internal double? ReadPicture(Bitmap captured) => ReadPicture(GetEngine(), captured);
 
+    /// <remarks>
+    /// <para>
+    /// The number is read as a line, not as a word: as a word the engine loses thin
+    /// digits, so 138 came back as 38 and a single digit as nothing.
+    /// </para>
+    /// <para>
+    /// The panel is see-through, so the game moves behind the number. Everything darker
+    /// than the brighter part of the picture is taken out first, and the picture as it
+    /// was is only tried when that leaves nothing to read.
+    /// </para>
+    /// </remarks>
     private static double? ReadPicture(TesseractEngine engine, Bitmap captured)
     {
-        const int scale = 4;
-        const int padding = 16;
-        using var enlarged = new Bitmap(
-            (captured.Width * scale) + (padding * 2),
-            (captured.Height * scale) + (padding * 2),
-            PixelFormat.Format24bppRgb);
-        using (var graphics = Graphics.FromImage(enlarged))
-        {
-            graphics.Clear(Color.Black);
-            graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
-            graphics.DrawImage(
-                captured,
-                new Rectangle(padding, padding, captured.Width * scale, captured.Height * scale));
-        }
-
-        var value = Recognize(engine, enlarged);
-        if (value is not null)
-        {
-            return value;
-        }
-
-        // VALORANT themes and HDR paths can present bright text on a dark translucent
-        // panel. A second, inverted pass gives Tesseract dark digits on a light field.
-        using var inverted = Invert(enlarged);
-        return Recognize(engine, inverted);
+        using var bright = KeepBright(captured);
+        return Recognize(engine, bright, scale: 2)
+            ?? Recognize(engine, bright, scale: 3)
+            ?? Recognize(engine, captured, scale: 2);
     }
 
-    private static double? Recognize(TesseractEngine engine, Bitmap bitmap)
+    private static double? Recognize(TesseractEngine engine, Bitmap picture, int scale)
     {
+        using var enlarged = Enlarge(picture, scale);
         using var stream = new MemoryStream();
-        bitmap.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
+        enlarged.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
         using var pix = Pix.LoadFromMemory(stream.ToArray());
-        using var page = engine.Process(pix, PageSegMode.SingleWord);
-        return ParseRtt(page.GetText());
+        using var page = engine.Process(pix, PageSegMode.SingleLine);
+
+        var text = page.GetText();
+        return page.GetMeanConfidence() >= MinimumConfidence ? ParseRtt(text) : null;
     }
 
-    private static Bitmap Invert(Bitmap source)
+    /// <summary>The picture made larger, in a frame of its own background.</summary>
+    private static Bitmap Enlarge(Bitmap picture, int scale)
     {
-        var result = new Bitmap(source.Width, source.Height, PixelFormat.Format24bppRgb);
-        using var graphics = Graphics.FromImage(result);
+        const int padding = 20;
+        var enlarged = new Bitmap(
+            (picture.Width * scale) + (padding * 2),
+            (picture.Height * scale) + (padding * 2),
+            PixelFormat.Format24bppRgb);
+
+        using var graphics = Graphics.FromImage(enlarged);
         using var attributes = new ImageAttributes();
-        attributes.SetColorMatrix(new ColorMatrix(
-        [
-            [-1, 0, 0, 0, 0],
-            [0, -1, 0, 0, 0],
-            [0, 0, -1, 0, 0],
-            [0, 0, 0, 1, 0],
-            [1, 1, 1, 0, 1],
-        ]));
+
+        // Without this the edge pixels are blended with nothing, which draws a line
+        // around the picture that can be read as a digit.
+        attributes.SetWrapMode(WrapMode.TileFlipXY);
+        graphics.Clear(picture.GetPixel(0, 0));
+        graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        graphics.PixelOffsetMode = PixelOffsetMode.Half;
         graphics.DrawImage(
-            source,
-            new Rectangle(0, 0, result.Width, result.Height),
+            picture,
+            new Rectangle(padding, padding, picture.Width * scale, picture.Height * scale),
             0,
             0,
-            source.Width,
-            source.Height,
+            picture.Width,
+            picture.Height,
             GraphicsUnit.Pixel,
             attributes);
+        return enlarged;
+    }
+
+    /// <summary>The brightest part of a picture on black, in shades of grey.</summary>
+    private static Bitmap KeepBright(Bitmap picture)
+    {
+        const int bytesPerPixel = 3;
+        var area = new Rectangle(0, 0, picture.Width, picture.Height);
+        var result = picture.Clone(area, PixelFormat.Format24bppRgb);
+        var bits = result.LockBits(area, ImageLockMode.ReadWrite, PixelFormat.Format24bppRgb);
+        try
+        {
+            var pixels = new byte[bits.Stride * bits.Height];
+            System.Runtime.InteropServices.Marshal.Copy(bits.Scan0, pixels, 0, pixels.Length);
+            KeepBright(pixels, bits.Stride, bits.Width * bytesPerPixel);
+            System.Runtime.InteropServices.Marshal.Copy(pixels, 0, bits.Scan0, pixels.Length);
+        }
+        finally
+        {
+            result.UnlockBits(bits);
+        }
+
         return result;
+    }
+
+    /// <param name="pixels">Blue, green and red bytes, row by row.</param>
+    /// <param name="stride">Bytes from the start of one row to the start of the next.</param>
+    /// <param name="rowBytes">Bytes of a row that belong to the picture.</param>
+    internal static void KeepBright(byte[] pixels, int stride, int rowBytes)
+    {
+        var darkest = 255;
+        var brightest = 0;
+        for (var row = 0; row + rowBytes <= pixels.Length; row += stride)
+        {
+            for (var at = row; at < row + rowBytes; at += 3)
+            {
+                var grey = Grey(pixels, at);
+                darkest = Math.Min(darkest, grey);
+                brightest = Math.Max(brightest, grey);
+            }
+        }
+
+        // An even picture has no text to bring out; stretching it would only turn its
+        // noise into shapes.
+        var stretch = brightest - darkest >= 40;
+        var floor = darkest + ((brightest - darkest) * 0.6);
+
+        for (var row = 0; row + rowBytes <= pixels.Length; row += stride)
+        {
+            for (var at = row; at < row + rowBytes; at += 3)
+            {
+                var grey = Grey(pixels, at);
+                var value = (byte)(!stretch
+                    ? grey
+                    : grey <= floor ? 0 : Math.Min(255, (grey - floor) * 255 / (brightest - floor)));
+                pixels[at] = value;
+                pixels[at + 1] = value;
+                pixels[at + 2] = value;
+            }
+        }
+
+        static int Grey(byte[] pixels, int at)
+            => ((pixels[at] * 114) + (pixels[at + 1] * 587) + (pixels[at + 2] * 299)) / 1000;
     }
 
     internal static double? ParseRtt(string? text)

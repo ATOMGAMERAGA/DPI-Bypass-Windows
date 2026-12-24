@@ -217,7 +217,7 @@ public sealed partial class MainViewModel : ObservableObject
     private string _latencyStatusSeverity = "off";
     private string _latencyTargetSummary = "Genel internet referansı — oyun sunucusu değildir";
     private string _latencyPathSummary = string.Empty;
-    private string _latencyGuardSummary = "Traffic Guard kapalı.";
+    private string _latencyGuardSummary = "Gönderme sınırı kapalı.";
     private LatencyTargetOption _selectedLatencyTarget;
     private string _latencyCustomTarget = string.Empty;
     private string? _selectedLatencyProcess;
@@ -338,7 +338,7 @@ public sealed partial class MainViewModel : ObservableObject
             new TrafficGuardModeOption(
                 TrafficGuardMode.Balanced,
                 "Dengeli",
-                "Kuyruklanmayı kaldırırken aktarım hızının olabildiğince çoğunu korur."),
+                "Pingi düşürürken gönderme hızının olabildiğince çoğunu korur."),
             new TrafficGuardModeOption(
                 TrafficGuardMode.LowestLatency,
                 "En düşük gecikme",
@@ -1872,18 +1872,18 @@ public sealed partial class MainViewModel : ObservableObject
 
         if (status.Path is { } path)
         {
-            lines.Add($"Kuyruklanma — gönderim: {Milliseconds(path.UploadQueueingMs)} · "
-                + $"indirme: {Milliseconds(path.DownloadQueueingMs)}");
+            lines.Add($"Hat doluyken ping artışı — gönderirken: {Milliseconds(path.UploadQueueingMs)} · "
+                + $"indirirken: {Milliseconds(path.DownloadQueueingMs)}");
         }
 
         if (result.Capacity.HasUplink || result.Capacity.HasDownlink)
         {
-            lines.Add($"Ölçülen hat kapasitesi: {result.Capacity.Describe()}");
+            lines.Add($"Ölçülen internet hızı: {result.Capacity.Describe()}");
         }
 
         if (status.TrafficGuard is { } guard && guard.Status != TrafficGuardStatus.Off)
         {
-            lines.Add($"Traffic Guard: {guard.Summary}");
+            lines.Add($"Gönderme sınırı: {guard.Summary}");
 
             if (guard.ThrottleBitsPerSecond is { } cap)
             {
@@ -1907,7 +1907,7 @@ public sealed partial class MainViewModel : ObservableObject
 
         if (status.Improvement is { } improvement)
         {
-            lines.Add($"Doğrulanmış kazanç: median {improvement.MedianMs:F1} ms · p95 {improvement.P95Ms:F1} ms");
+            lines.Add($"Doğrulanmış kazanç: ping {improvement.MedianMs:F1} ms · en yüksek pingler {improvement.P95Ms:F1} ms");
         }
 
         foreach (var verdict in result.Verdicts.Where(entry => entry.ConfidenceLowerMs is not null))
@@ -2112,7 +2112,7 @@ public sealed partial class MainViewModel : ObservableObject
                 + (status.RouteReferenceOnly ? " · rota referansı, uygulamanın kendi RTT'si değil" : string.Empty);
 
         LatencyPathSummary = status.Path?.Summary ?? string.Empty;
-        LatencyGuardSummary = status.TrafficGuard?.Summary ?? "Traffic Guard kapalı.";
+        LatencyGuardSummary = status.TrafficGuard?.Summary ?? "Gönderme sınırı kapalı.";
 
         // One sentence and one action, both from the engine's own structured verdict
         // rather than assembled here from words in a report.
@@ -2169,7 +2169,7 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task ApplyLowLatencyModeAsync(bool enabled)
     {
         BeginLatency(enabled
-            ? "Aktif bağdaştırıcı ölçülüyor; yalnız doğrulanan değişiklikler tutulacak…"
+            ? "Bağlantın ölçülüyor; yalnızca pingi gerçekten düşüren ayarlar kalacak…"
             : "Özgün ağ kartı ayarları geri yükleniyor…");
 
         try
@@ -2222,7 +2222,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// </remarks>
     private async Task RestoreLatencyAsync()
     {
-        BeginLatency("Özgün ağ kartı ayarları ve bu uygulamanın QoS ilkeleri geri yükleniyor…");
+        BeginLatency("Ağ kartı ayarların eski hâline getiriliyor, hız sınırı kaldırılıyor…");
 
         try
         {

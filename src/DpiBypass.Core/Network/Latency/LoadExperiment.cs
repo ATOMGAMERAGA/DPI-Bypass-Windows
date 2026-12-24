@@ -442,9 +442,9 @@ public sealed class ObservedLoadExperiment : ILoadExperiment
     private static string Describe(LinkLoadClassification classification) => classification switch
     {
         LinkLoadClassification.Quiet => "hat boştaydı",
-        LinkLoadClassification.Traffic => "trafik vardı ancak kapasitenin çok altındaydı",
-        LinkLoadClassification.HighUtilisation => "kapasiteye yaklaştı fakat doygunluğa ulaşmadı",
-        LinkLoadClassification.Saturated => "hat doydu",
+        LinkLoadClassification.Traffic => "aktarım vardı ama internet hızının çok altındaydı",
+        LinkLoadClassification.HighUtilisation => "internet hızına yaklaştı ama hattı doldurmadı",
+        LinkLoadClassification.Saturated => "hat doldu",
         _ => "durum belirlenemedi",
     };
 }

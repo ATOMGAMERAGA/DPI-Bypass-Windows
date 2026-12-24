@@ -658,7 +658,7 @@ public sealed class LatencyOptimizer : IAsyncDisposable
         SetCurrent(new LatencyOptimizationResult
         {
             Status = LatencyOptimizationStatus.Measuring,
-            StatusLine = "Aktif bağdaştırıcı ve başlangıç gecikmesi ölçülüyor…",
+            StatusLine = "Şu anki pingin ölçülüyor…",
             AdapterName = network.AdapterName ?? network.DisplayName,
             NetworkKey = network.Key,
         });
@@ -748,12 +748,12 @@ public sealed class LatencyOptimizer : IAsyncDisposable
                 Lanes =
                 [
                     Lane(LatencyLane.TargetMeasurement, LatencyLaneState.Completed,
-                        $"{endpoint.Label} ölçüldü ({endpoint.ProtocolLabel})."),
+                        $"{endpoint.Label} ({endpoint.ProtocolLabel})."),
                     Lane(LatencyLane.AdapterSettings, LatencyLaneState.NotApplicable,
                         "Bu makinede ayarı değiştirilebilecek fiziksel bir ağ kartı bulunamadı."),
                     Lane(LatencyLane.LoadedLatency, LatencyLaneState.Available,
                         path.TrafficGuardApplicable
-                            ? "Ölçümler gönderim sırasında kuyruklanmaya işaret ediyor; yük altında test önerilir."
+                            ? "Bir şey gönderirken pingin yükseliyor gibi görünüyor; yük altında test et."
                             : "Yük altındaki gecikme henüz ölçülmedi."),
                 ],
             });
@@ -821,7 +821,7 @@ public sealed class LatencyOptimizer : IAsyncDisposable
                 Lanes =
                 [
                     Lane(LatencyLane.TargetMeasurement, LatencyLaneState.Completed,
-                        $"{endpoint.Label} ölçüldü ({endpoint.ProtocolLabel})."),
+                        $"{endpoint.Label} ({endpoint.ProtocolLabel})."),
                     Lane(LatencyLane.AdapterSettings, LatencyLaneState.Completed,
                         "Bu sürücüde denenebilecek güvenli bir ayar kalmadı."),
                     Lane(LatencyLane.LoadedLatency, LatencyLaneState.Available,
@@ -1158,7 +1158,7 @@ public sealed class LatencyOptimizer : IAsyncDisposable
             Lanes =
             [
                 Lane(LatencyLane.TargetMeasurement, LatencyLaneState.Completed,
-                    $"{endpoint.Label} ölçüldü ({endpoint.ProtocolLabel})."),
+                    $"{endpoint.Label} ({endpoint.ProtocolLabel})."),
                 Lane(LatencyLane.AdapterSettings, LatencyLaneState.Completed,
                     $"{applied.Length} ayar ölçüldü, doğrulandı ve uygulandı."),
                 Lane(LatencyLane.LoadedLatency, LatencyLaneState.Available,
@@ -1839,7 +1839,7 @@ public sealed class LatencyOptimizer : IAsyncDisposable
             Lanes =
             [
                 Lane(LatencyLane.TargetMeasurement, LatencyLaneState.Completed,
-                    $"{endpoint.Label} ölçüldü ({endpoint.ProtocolLabel})."),
+                    $"{endpoint.Label} ({endpoint.ProtocolLabel})."),
                 Lane(LatencyLane.AdapterSettings, LatencyLaneState.Completed,
                     $"Bu ağda daha önce doğrulanan {applied.Length} ayar yeniden uygulandı ve kontrol edildi."),
                 Lane(LatencyLane.LoadedLatency, LatencyLaneState.Available,
@@ -2098,7 +2098,7 @@ public sealed class LatencyOptimizer : IAsyncDisposable
                 Lane(LatencyLane.TargetMeasurement, LatencyLaneState.Completed,
                     endpoint is null
                         ? "Bağlantı ölçüldü."
-                        : $"{endpoint.Label} ölçüldü ({endpoint.ProtocolLabel})."),
+                        : $"{endpoint.Label} ({endpoint.ProtocolLabel})."),
                 Lane(
                     LatencyLane.AdapterSettings,
                     verdicts.Any(verdict => verdict.Cause.IsPerformanceEvidence())

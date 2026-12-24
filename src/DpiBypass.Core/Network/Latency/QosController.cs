@@ -215,8 +215,13 @@ public sealed class WindowsQosController : IQosController
     public WindowsQosController(Action<string>? log = null) => _log = log;
 
     /// <summary>Whether a name belongs to this application. The only thing that may be removed.</summary>
+    /// <remarks>
+    /// Whatever the case: the active store gives every name back in lower case. Compared
+    /// exactly, a limit of ours looked like somebody else's - it was refused as "not what
+    /// was asked for", and one left behind by a crash was never found again.
+    /// </remarks>
     public static bool IsOwnedName(string? name) =>
-        name is not null && name.StartsWith(PolicyNamePrefix, StringComparison.Ordinal);
+        name is not null && name.StartsWith(PolicyNamePrefix, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Builds a policy name for one profile. Deliberately the only way to make one.</summary>
     public static string NameFor(string profileId, string role)
@@ -353,7 +358,7 @@ public sealed class WindowsQosController : IQosController
             return "ilke oluşturuldu ancak depoda görünmüyor";
         }
 
-        if (!string.Equals(stored.Name, request.Name, StringComparison.Ordinal))
+        if (!string.Equals(stored.Name, request.Name, StringComparison.OrdinalIgnoreCase))
         {
             return $"ilke adı '{stored.Name}', beklenen '{request.Name}'";
         }
@@ -674,7 +679,7 @@ public sealed class WindowsQosController : IQosController
 
             # The guard exists on both sides of the boundary on purpose: the caller
             # refuses foreign names, and so does the script that would create them.
-            if (-not $name.StartsWith($prefix, [System.StringComparison]::Ordinal)) {
+            if (-not $name.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
                 Result $false 'İlke adı bu uygulamanın ad alanında değil.' $null
                 return
             }
@@ -758,7 +763,7 @@ public sealed class WindowsQosController : IQosController
             $name = [string]$env:DPI_BYPASS_QOS_NAME
             $prefix = [string]$env:DPI_BYPASS_QOS_PREFIX
 
-            if (-not $name.StartsWith($prefix, [System.StringComparison]::Ordinal)) {
+            if (-not $name.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
                 Result 'Failed' 'İlke adı bu uygulamanın ad alanında değil; silinmedi.'
                 return
             }
