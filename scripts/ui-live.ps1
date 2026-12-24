@@ -16,6 +16,11 @@ using System.Runtime.InteropServices;
 public static class Desk
 {
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string kind, string title);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr window, uint message, IntPtr first, IntPtr second);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] public static extern bool SetFlag(uint action, uint number, IntPtr on, uint how);
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
@@ -87,17 +92,38 @@ function Set-Look([string] $Theme) {
     Start-Sleep 1
 }
 
-function Get-Shot([string] $Name, [switch] $Quick) {
+function Get-Screen {
     $rect = New-Object Desk+Rect
     [void][Desk]::DwmGetWindowAttribute($script:window, 9, [ref]$rect, 16)
+    if ($rect.Right -le $rect.Left) { return }
     $bitmap = New-Object Drawing.Bitmap ($rect.Right - $rect.Left), ($rect.Bottom - $rect.Top)
     $canvas = [Drawing.Graphics]::FromImage($bitmap)
     $canvas.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size)
     $canvas.Dispose()
+    return $bitmap
+}
+
+function Save-Shot($Bitmap, [string] $Name, [string] $Kind) {
+    if (-not $Bitmap) { return }
     $script:count++
-    $file = Join-Path $Out ('{0:000}-{1}' -f $script:count, $Name)
-    if ($Quick) { $bitmap.Save("$file.jpg", [Drawing.Imaging.ImageFormat]::Jpeg) } else { $bitmap.Save("$file.png") }
-    $bitmap.Dispose()
+    $file = Join-Path $Out ('{0:000}-{1}.{2}' -f $script:count, $Name, $Kind)
+    if ($Kind -eq 'jpg') { $Bitmap.Save($file, [Drawing.Imaging.ImageFormat]::Jpeg) } else { $Bitmap.Save($file) }
+    $Bitmap.Dispose()
+}
+
+function Get-Shot([string] $Name) { Save-Shot (Get-Screen) $Name 'png' }
+
+# As many pictures as the time allows, written down only afterwards: saving one takes
+# longer than the movement it is a picture of.
+function Get-Burst([string] $Name, [int] $Milliseconds, [int] $Every = 0) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $taken = @()
+    while ($clock.ElapsedMilliseconds -lt $Milliseconds) {
+        $at = $clock.ElapsedMilliseconds
+        $taken += , @($at, (Get-Screen))
+        if ($Every) { Start-Sleep -Milliseconds ([Math]::Max(0, $Every - ($clock.ElapsedMilliseconds - $at))) }
+    }
+    foreach ($one in $taken) { Save-Shot $one[1] ('{0}-{1:0000}ms' -f $Name, $one[0]) 'jpg' }
 }
 
 function Find([string] $Name, [string] $Type) {
@@ -122,6 +148,7 @@ function Click($Element) {
 }
 
 function Wheel([int] $Notches) {
+    [void][Desk]::SetCursorPos(700, 420)
     for ($i = 0; $i -lt [Math]::Abs($Notches); $i++) {
         [Desk]::mouse_event(0x800, 0, 0, 120 * [Math]::Sign($Notches), [IntPtr]::Zero)
         Start-Sleep -Milliseconds 40
@@ -129,18 +156,36 @@ function Wheel([int] $Notches) {
     Start-Sleep -Milliseconds 300
 }
 
-function Start-App([int] $Width = 1080, [int] $Height = 780) {
-    # A build machine is an administrator, and the app shows no window to one.
-    runas.exe /trustlevel:0x20000 "`"$App`"" | Out-Host
+function Click-At([int] $X, [int] $Y) {
+    $scale = [Desk]::GetDpiForWindow($script:window) / 96
+    $rect = New-Object Desk+Rect
+    [void][Desk]::DwmGetWindowAttribute($script:window, 9, [ref]$rect, 16)
+    [void][Desk]::SetCursorPos($rect.Left + [int]($X * $scale), $rect.Top + [int]($Y * $scale))
+    Start-Sleep -Milliseconds 80
+    [Desk]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero)
+    [Desk]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
+}
+
+function Wait-Window([string] $Burst) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
     $script:window = [IntPtr]::Zero
-    for ($i = 0; $i -lt 100 -and $script:window -eq [IntPtr]::Zero; $i++) {
-        Start-Sleep -Milliseconds 200
-        foreach ($one in Get-Process DpiBypass -ErrorAction SilentlyContinue) {
-            if ($one.MainWindowHandle -ne [IntPtr]::Zero) { $script:window = $one.MainWindowHandle }
+    while ($clock.Elapsed.TotalSeconds -lt 40) {
+        $found = [Desk]::FindWindowW($null, 'DPI Bypass')
+        if ($found -ne [IntPtr]::Zero -and [Desk]::IsWindowVisible($found)) {
+            $script:window = $found
+            if ($Burst) { Get-Burst $Burst 1600 }
+            [void][Desk]::SetForegroundWindow($found)
+            return
         }
+        Start-Sleep -Milliseconds 5
     }
-    if ($script:window -eq [IntPtr]::Zero) { throw 'The window never came.' }
-    [void][Desk]::SetForegroundWindow($script:window)
+    throw 'The window never came.'
+}
+
+function Start-App([string] $Burst) {
+    # A build machine is an administrator, and the app shows no window to one.
+    runas.exe /trustlevel:0x20000 "`"$App`"" | Out-Null
+    Wait-Window $Burst
 }
 
 function Set-Size([int] $Width, [int] $Height) {
@@ -176,45 +221,57 @@ $canvas.FillRectangle((New-Object Drawing.Drawing2D.LinearGradientBrush $area, (
 $bitmap.Save($paper, [Drawing.Imaging.ImageFormat]::Bmp)
 [void][Desk]::SystemParametersInfoW(20, 0, $paper, 3)
 
+# A server has them off; a home computer does not.
+[void][Desk]::SetFlag(0x1043, 0, [IntPtr]1, 3)
+
 try {
     if (Wants 'welcome') {
-        Set-Look 'light'
-        Set-Settings $quiet
-        Start-App
-        1..6 | ForEach-Object { Get-Shot "welcome-start-$_" -Quick; Start-Sleep -Milliseconds 150 }
-        Start-Sleep 2
-        Set-Size 1080 780
-        for ($step = 1; $step -le 5; $step++) {
-            Get-Shot "welcome-$step"
-            $next = Find 'İleri' 'Button'
-            if (-not $next) { $next = Find 'Başla' 'Button' }
-            if (-not $next) { break }
-            Click $next
-            1..4 | ForEach-Object { Get-Shot "welcome-$step-to-$_" -Quick; Start-Sleep -Milliseconds 40 }
+        foreach ($theme in 'light', 'dark') {
+            Set-Look $theme
+            Set-Settings $quiet
+            Start-App "welcome-$theme-start"
+            Start-Sleep 2
+            Set-Size 1080 780
+            Get-Shot "welcome-$theme"
+            Click-At 1000 740
+            Get-Burst "welcome-$theme-next" 400
+            1..3 | ForEach-Object { Start-Sleep 1; Click-At 1000 740 }
+            Get-Burst "welcome-$theme-leave" 500
             Start-Sleep 1
+            Get-Shot "welcome-$theme-after"
+            Stop-App
         }
-        Get-Shot 'welcome-after'
-        Stop-App
     }
 
     foreach ($theme in 'dark', 'light') {
         if (-not (Wants $theme)) { continue }
         Set-Look $theme
         Set-Settings $done
-        Start-App
+        Start-App "$theme-start"
         Start-Sleep 3
         Set-Size 1080 780
         foreach ($page in $pages) {
             Click (Find $page 'TabItem')
-            if ($theme -eq 'dark') { 1..5 | ForEach-Object { Get-Shot "$theme-$page-to-$_" -Quick; Start-Sleep -Milliseconds 30 } }
+            if ($theme -eq 'dark') { Get-Burst "$theme-$page-to" 500 }
             Start-Sleep 1
             [void][Desk]::SetCursorPos(700, 420)
             Start-Sleep -Milliseconds 300
             Get-Shot "$theme-$page"
-            if ($page -notin 'Durum', 'Günlük') {
-                Wheel -5; Get-Shot "$theme-$page-scrolled"
-                Wheel -30; Get-Shot "$theme-$page-end"
-            }
+            if ($page -in 'Durum', 'Siteler', 'Günlük') { continue }
+            $turns = if ($page -eq 'Ayarlar') { 14 } else { 2 }
+            for ($i = 1; $i -le $turns; $i++) { Wheel -9; Get-Shot "$theme-$page-down-$i" }
+        }
+        if ($theme -eq 'dark') {
+            Click (Find 'Durum' 'TabItem'); Start-Sleep 1
+            Click-At 600 632; Get-Burst 'details-open' 500; Start-Sleep 1; Get-Shot 'details'
+            Wheel -20; Get-Shot 'details-end'
+            Click (Find 'Yöntem' 'TabItem'); Start-Sleep 1
+            Click-At 500 446; Get-Burst 'list-open' 400; Get-Shot 'list'
+            Click-At 850 130; Start-Sleep 1
+            Click (Find 'Ayarlar' 'TabItem'); Start-Sleep 1
+            Wheel 200
+            Click-At 984 277; Get-Burst 'switch' 400; Start-Sleep 1; Get-Shot 'switch-after'
+            Click-At 372 160; Get-Burst 'jump' 1600 60; Get-Shot 'jump-after'
         }
         Stop-App
     }
@@ -224,14 +281,22 @@ try {
         Set-Settings $done
         Start-App
         Start-Sleep 3
-        foreach ($size in @(760, 560), @(900, 640), @(1500, 950)) {
+        foreach ($size in @(760, 560), @(1500, 950)) {
             Set-Size @size
-            foreach ($page in 'Durum', 'Yöntem', 'Ayarlar') { Click (Find $page 'TabItem'); Start-Sleep 1; Get-Shot "size-$($size[0])-$page" }
+            foreach ($page in 'Durum', 'Yöntem', 'Ayarlar', 'Günlük') { Click (Find $page 'TabItem'); Start-Sleep 1; Get-Shot "size-$($size[0])-$page" }
         }
-        [void][Desk]::ShowWindow($script:window, 3); Start-Sleep 1; Get-Shot 'size-maximised'
-        [void][Desk]::ShowWindow($script:window, 9); Start-Sleep 1; Get-Shot 'size-restored'
-        [void][Desk]::ShowWindow($script:window, 6); Start-Sleep 1
-        [void][Desk]::ShowWindow($script:window, 9); Start-Sleep 1; Get-Shot 'size-back-from-minimised'
+        Set-Size 900 600
+        for ($i = 0; $i -lt 14; $i++) {
+            [void][Desk]::SetWindowPos($script:window, [IntPtr]::Zero, 60, 20, 900 + 45 * $i, 600 + 25 * $i, 0x40)
+            Start-Sleep -Milliseconds 16
+            Save-Shot (Get-Screen) "growing-$i" 'jpg'
+        }
+        [void][Desk]::ShowWindow($script:window, 3); Get-Burst 'maximise' 500; Start-Sleep 1; Get-Shot 'size-maximised'
+        [void][Desk]::ShowWindow($script:window, 9); Get-Burst 'restore' 500
+        [void][Desk]::ShowWindow($script:window, 6); Start-Sleep 2
+        [void][Desk]::ShowWindow($script:window, 9); Get-Burst 'from-minimised' 700
+        [void][Desk]::PostMessageW($script:window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero); Start-Sleep 3
+        Start-App 'from-tray'; Start-Sleep 1; Get-Shot 'from-tray-after'
         Set-Look 'light'; Start-Sleep 1; Get-Shot 'switched-to-light'
         Set-Look 'dark'; Start-Sleep 1; Get-Shot 'switched-to-dark'
         Stop-App
@@ -245,7 +310,7 @@ try {
             Start-App
             Start-Sleep 3
             Write-Host "dpi of the window: $([Desk]::GetDpiForWindow($script:window))"
-            Set-Size 1080 690
+            Set-Size 1080 660
             foreach ($page in 'Durum', 'Neler korunsun', 'Yöntem', 'Ayarlar') { Click (Find $page 'TabItem'); Start-Sleep 1; Get-Shot "scale-$scale-$page" }
             Stop-App
         }
@@ -258,14 +323,16 @@ try {
         Start-App
         Start-Sleep 3
         Set-Size 1080 780
-        Click (Find 'Korumayı aç' 'Button')
-        1..24 | ForEach-Object { Get-Shot "connect-$_" -Quick; Start-Sleep -Milliseconds 350 }
-        Start-Sleep 5
+        Click-At 341 217
+        Get-Burst 'connect' 1500
+        Get-Burst 'connect-later' 24000 600
+        Start-Sleep 8
         Get-Shot 'connected'
-        foreach ($page in 'Neler korunsun', 'Yöntem', 'Ayarlar', 'Durum') { Click (Find $page 'TabItem'); Start-Sleep 1; Get-Shot "connected-$page" }
-        Click (Find 'Korumayı kapat' 'Button')
-        Start-Sleep 5
-        Get-Shot 'after-stop'
+        foreach ($page in 'Neler korunsun', 'Siteler', 'Yöntem', 'Ayarlar', 'Durum') { Click (Find $page 'TabItem'); Start-Sleep 1; Get-Shot "connected-$page" }
+        Click-At 341 217
+        Get-Burst 'disconnect' 1500
+        Start-Sleep 8
+        Get-Shot 'disconnected'
         Stop-App
     }
 }
