@@ -330,6 +330,24 @@ public sealed class QosReadBackTests
     public void APolicyMatchingTheRequestInEveryFieldIsAccepted()
         => Assert.Null(WindowsQosController.DescribeMismatch(Request(), Stored()));
 
+    /// <summary>What a real machine answered for a limit that marks nothing.</summary>
+    [Fact]
+    public void APolicyThatMarksNothingReadsBackAsOne()
+    {
+        var stored = WindowsQosController.ToInfo(new WindowsQosController.PolicyDto
+        {
+            Name = "dpibypass.latency.bulk.net1",
+            PolicyStore = QosPolicyStores.Active,
+            AppPathName = Request().AppPathName!.ToLowerInvariant(),
+            ThrottleRateBitsPerSecond = 16_000_000,
+            DscpValue = -1,
+            Precedence = 127,
+        });
+
+        Assert.Null(stored.Dscp);
+        Assert.Null(WindowsQosController.DescribeMismatch(Request(), stored));
+    }
+
     /// <summary>
     /// Windows gives names in the active store back in lower case. Compared exactly, no
     /// limit was ever accepted on a real machine and none that was left behind was found.

@@ -423,7 +423,7 @@ public sealed class WindowsQosController : IQosController
         }
     }
 
-    private static QosPolicyInfo ToInfo(PolicyDto dto) => new()
+    internal static QosPolicyInfo ToInfo(PolicyDto dto) => new()
     {
         Name = dto.Name ?? string.Empty,
         Owner = dto.Owner ?? string.Empty,
@@ -433,7 +433,9 @@ public sealed class WindowsQosController : IQosController
         DestinationPrefix = dto.IPDstPrefix,
         DestinationPort = dto.IPDstPort == 0 ? null : dto.IPDstPort,
         ThrottleRateBitsPerSecond = dto.ThrottleRateBitsPerSecond == 0 ? null : dto.ThrottleRateBitsPerSecond,
-        Dscp = dto.DscpValue,
+
+        // Windows writes -1 for a policy that marks nothing.
+        Dscp = dto.DscpValue is >= 0 and <= 63 ? dto.DscpValue : null,
         Precedence = dto.Precedence,
     };
 
@@ -546,7 +548,7 @@ public sealed class WindowsQosController : IQosController
         public List<PolicyDto> Policies { get; init; } = [];
     }
 
-    private sealed record PolicyDto
+    internal sealed record PolicyDto
     {
         public string? Name { get; init; }
         public string? Owner { get; init; }
