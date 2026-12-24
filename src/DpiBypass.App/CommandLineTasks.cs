@@ -39,7 +39,7 @@ internal static class CommandLineTasks
     /// </summary>
     private static readonly HashSet<string> HeadlessVerbs = new(StringComparer.OrdinalIgnoreCase)
     {
-        "install-autostart", "uninstall-autostart", "remember-permission", "forget-permission",
+        "install-autostart", "uninstall-autostart", "remember-permission", "forget-permission", "keep-ping",
         "restore-dns", "restore-orphaned-dns", "restore-hosts",
         "dns-watchdog", "health-check",
         "strategies", "isps", "version", "v", "help", "h", "?",
@@ -59,7 +59,7 @@ internal static class CommandLineTasks
     /// </remarks>
     private static readonly HashSet<string> UnattendedVerbs = new(StringComparer.OrdinalIgnoreCase)
     {
-        "install-autostart", "uninstall-autostart", "remember-permission", "forget-permission",
+        "install-autostart", "uninstall-autostart", "remember-permission", "forget-permission", "keep-ping",
         "restore-dns", "restore-orphaned-dns", "restore-hosts",
     };
 
@@ -206,7 +206,7 @@ internal static class CommandLineTasks
         // this headless action; status/catalogue and the normal GUI stay user-level.
         var privileged = verb is "restore-dns" or "restore-orphaned-dns" or "restore-hosts" or "dns-watchdog"
             or "install-autostart" or "uninstall-autostart"
-            or "remember-permission" or "forget-permission"
+            or "remember-permission" or "forget-permission" or "keep-ping"
             || verb == "latency" && string.Equals(argument, "restore", StringComparison.OrdinalIgnoreCase);
         if (privileged && !DpiBypass.Core.Interop.Elevation.IsElevated)
         {
@@ -236,6 +236,15 @@ internal static class CommandLineTasks
 
             case "forget-permission":
                 EngineTask.RemoveAll(AppLog.InfoSink);
+                return true;
+
+            // Replacing the app puts the network card back first, which also turns ping
+            // lowering off. It was on, so Setup has it turned on again.
+            case "keep-ping":
+                var kept = new ConfigStore();
+                var choices = kept.Load();
+                choices.LowLatencyMode = true;
+                kept.Save(choices);
                 return true;
 
             case "restore-dns":
@@ -634,7 +643,7 @@ internal static class CommandLineTasks
                                             ölçüm hedefini kalıcı olarak ayarla (boş: genel referans)
           DpiBypass.exe latency optimize --quick | --deep
                                             hızlı ölçüm ya da yük altında derin test
-          DpiBypass.exe latency loaded-test yük altında derin test (siz indirme/gönderim başlatın)
+          DpiBypass.exe latency loaded-test yük altında derin test (indirme ya da göndermeyi sen başlatırsın)
           DpiBypass.exe latency retest      kayıtlı sonucu yok sayıp baştan ölç
           DpiBypass.exe latency report      son tam raporu yazdır
           DpiBypass.exe latency profiles clear

@@ -37,7 +37,7 @@ if ($errors -and $errors.Count -gt 0) {
     throw 'install.ps1 does not parse.'
 }
 
-foreach ($name in @('ConvertTo-ComparableVersion', 'Get-UpdateDecision', 'Get-InstalledRelease', 'Get-SafeWorkingDirectory', 'Get-SetupExitReason')) {
+foreach ($name in @('ConvertTo-ComparableVersion', 'Get-UpdateDecision', 'Get-InstalledRelease', 'Get-SafeWorkingDirectory', 'Get-SetupExitReason', 'Get-SetupChoices')) {
     $definition = $ast.Find(
         [Func[System.Management.Automation.Language.Ast, bool]] {
             param($node)
@@ -242,6 +242,42 @@ Test-Case 'nothing installed is reported as nothing installed' {
     if ($null -ne $installed -and -not $installed.RegistryPath) {
         throw 'an installation was reported without a registry path'
     }
+}
+
+Test-Case 'an update keeps what the user chose' {
+    $folder = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString('N'))
+    $desktop = Join-Path $folder 'Desktop'
+    New-Item -ItemType Directory -Path $desktop | Out-Null
+    $settings = Join-Path $folder 'settings.json'
+
+    try {
+        $cases = @(
+            @('{ "StartWithWindows": false, "LowLatencyMode": true }', $false, '/PING=1 /MERGETASKS=!autostart,!desktopicon'),
+            @('{ "StartWithWindows": true, "LowLatencyMode": false }', $false, '/MERGETASKS=!desktopicon'),
+            @('{ "StartWithWindows": true, "LowLatencyMode": true }', $true, '/PING=1'),
+            @('{ }', $true, ''),
+            @('not json', $true, '')
+        )
+        foreach ($case in $cases) {
+            Set-Content -Path $settings -Value $case[0]
+            $shortcut = Join-Path $desktop 'DPI Bypass.lnk'
+            if ($case[1]) { Set-Content -Path $shortcut -Value 'x' } else { Remove-Item $shortcut -ErrorAction Ignore }
+            $got = @(Get-SetupChoices -SettingsPath $settings -Desktops @($desktop, '')) -join ' '
+            if ($got -ne $case[2]) { throw "$($case[0]) gave '$got', not '$($case[2])'" }
+        }
+
+        Remove-Item $settings
+        if (@(Get-SetupChoices -SettingsPath $settings -Desktops @($desktop)).Count) { throw 'no settings file still chose something' }
+    }
+    finally { Remove-Item $folder -Recurse -Force }
+}
+
+Test-Case 'setup reads whether ping lowering is on before it closes the app' {
+    $body = (Get-InstallerRoutines $installerPath)['InitializeSetup']
+    $read = $body.IndexOf('NotePingLowering', [StringComparison]::Ordinal)
+    $sweep = $body.IndexOf('SweepRunningInstance', [StringComparison]::Ordinal)
+    if ($read -lt 0 -or $sweep -lt $read) { throw 'closing the app turns it off, and nobody would know it had been on' }
+    if ((Get-Content $installerPath -Raw) -notmatch 'Parameters: "--keep-ping".*Check: PingLoweringWasOn') { throw 'and it is never turned on again' }
 }
 
 Test-Case 'uninstall restores latency before DNS and the driver are removed' {

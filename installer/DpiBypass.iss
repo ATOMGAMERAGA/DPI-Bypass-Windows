@@ -119,6 +119,9 @@ Filename: "{app}\{#AppExeName}"; Parameters: "--uninstall-autostart"; WorkingDir
 ; that here makes this the only time the user is asked; without it every launch - at
 ; every logon - puts the same question on screen again. Both branches above need it.
 Filename: "{app}\{#AppExeName}"; Parameters: "--remember-permission"; WorkingDir: "{app}"; Flags: runhidden waituntilterminated
+; Closing the running copy puts the network card back, and the same command turns ping
+; lowering off for good. Whoever had it on did not ask for that.
+Filename: "{app}\{#AppExeName}"; Parameters: "--keep-ping"; WorkingDir: "{app}"; Flags: runhidden waituntilterminated; Check: PingLoweringWasOn
 Filename: "{app}\{#AppExeName}"; Parameters: "--show"; WorkingDir: "{app}"; Description: "{cm:LaunchAfterInstall}"; Flags: nowait postinstall skipifsilent
 ; A silent install - which is what the one line PowerShell installer runs - never
 ; reaches the checkbox above, and the logon task does not fire until the next sign
@@ -173,6 +176,9 @@ var
     abandoned rather than killed on the spot, so it may still write a marker while the
     next command is waiting for one. }
   MaintenanceStep: Integer;
+
+  { Read before the running copy is closed, which turns it off. }
+  PingWasOn: Boolean;
 
 { Says what Setup is doing, when there is a form to say it in.
 
@@ -464,8 +470,28 @@ begin
   end;
 end;
 
+{ PING=1 is how scripts/install.ps1 says it: that one removes the old copy first. }
+procedure NotePingLowering();
+var
+  Settings: AnsiString;
+begin
+  try
+    PingWasOn := (ExpandConstant('{param:PING|0}') = '1')
+      or (LoadStringFromFile(ExpandConstant('{commonappdata}\{#AppName}\settings.json'), Settings)
+        and (Pos('"LowLatencyMode": true', String(Settings)) > 0));
+  except
+    Log('Could not read the previous settings: ' + GetExceptionMessage);
+  end;
+end;
+
+function PingLoweringWasOn(): Boolean;
+begin
+  Result := PingWasOn;
+end;
+
 function InitializeSetup(): Boolean;
 begin
+  NotePingLowering();
   { Before Setup opens anything the running copy owns. Where that copy lives comes
     from its uninstall key, because the directory this install will use has not been
     decided yet - see PreviousInstallDir. }

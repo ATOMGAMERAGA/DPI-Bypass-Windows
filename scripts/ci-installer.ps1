@@ -89,6 +89,12 @@ try {
     if ((Start-Update ('0' * 64)) -ne 4) { throw 'A setup with another hash was not refused.' }
     if (Get-Process DpiBypass -ErrorAction SilentlyContinue) { throw 'A refused update still did something.' }
 
+    # Closing the running copy puts the network card back and switches this off with it.
+    $settings = Join-Path $env:ProgramData 'DPI Bypass\settings.json'
+    $chosen = Get-Content $settings -Raw | ConvertFrom-Json
+    $chosen | Add-Member LowLatencyMode $true -Force
+    $chosen | ConvertTo-Json -Depth 20 | Set-Content $settings -Encoding utf8
+
     $logged = (Get-AppLog).Count
     $code = Start-Update (Get-FileHash $Setup -Algorithm SHA256).Hash
     $log = Get-ChildItem $env:TEMP -Filter 'Setup Log*.txt' | Where-Object LastWriteTime -ge $before | Sort-Object LastWriteTime | Select-Object -Last 1
@@ -99,6 +105,7 @@ try {
     if (-not (Select-String -Path $log.FullName -SimpleMatch 'every file is in place' -Quiet)) { throw 'The window was not told how far Setup was.' }
     if (Get-ScheduledTask -TaskName 'DpiBypass-Autostart' -ErrorAction SilentlyContinue) { throw 'The update turned autostart back on.' }
     if (-not (Get-EngineTask)) { throw 'The update lost the recorded permission.' }
+    if (-not (Get-Content $settings -Raw | ConvertFrom-Json).LowLatencyMode) { throw 'The update turned ping lowering off.' }
 
     # Everything on this machine runs with administrator rights, and with those the app opens
     # no window: it says so in its log and leaves. So the log is where it shows up, started

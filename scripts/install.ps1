@@ -196,6 +196,32 @@ function Get-SetupExitReason([int]$ExitCode) {
     }
 }
 
+<#
+    What the copy on this machine was told, as switches for Setup.
+
+    Updating removes the old copy first, and removing it switches off both starting with
+    Windows and lowering the ping. Setup then cannot tell a choice from a new machine.
+#>
+function Get-SetupChoices([string]$SettingsPath, [string[]]$Desktops) {
+    $choices = @()
+    $tasks = @()
+
+    try {
+        $settings = Get-Content -Path $SettingsPath -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
+        if ($settings.StartWithWindows -eq $false) { $tasks += '!autostart' }
+        if ($settings.LowLatencyMode -eq $true) { $choices += '/PING=1' }
+    }
+    catch {
+        # No settings, or none that can be read: Setup's own answers are used.
+    }
+
+    $shortcuts = @($Desktops | Where-Object { $_ } | ForEach-Object { Join-Path $_ 'DPI Bypass.lnk' } | Where-Object { Test-Path $_ })
+    if (-not $shortcuts) { $tasks += '!desktopicon' }
+
+    if ($tasks) { $choices += "/MERGETASKS=$($tasks -join ',')" }
+    return $choices
+}
+
 if ($PSVersionTable.PSVersion.Major -lt 5) {
     throw 'Windows PowerShell 5.1 veya daha yenisi gerekiyor.'
 }
@@ -241,8 +267,8 @@ if (-not $isAdmin) {
     catch {
         Write-Host ''
         Write-Warn "Yükseltilmiş pencere açılamadı: $($_.Exception.Message)"
-        Write-Note 'Başlat menüsünden PowerShell''i sağ tıklayıp "Yönetici olarak çalıştır"'
-        Write-Note 'seçeneğiyle açın ve aynı komutu orada çalıştırın.'
+        Write-Note 'Başlat menüsünde PowerShell''e sağ tıklayıp "Yönetici olarak çalıştır"'
+        Write-Note 'seçeneğiyle aç ve aynı komutu orada çalıştır.'
         exit 1
     }
 
@@ -290,7 +316,7 @@ switch ($decision.Action) {
         Write-Host ''
         Write-Ok "GitHub'da olan zaten en güncel sürüm: $($decision.Installed) bilgisayarında kurulu."
         Write-Note 'Güncellenecek bir şey yok, hiçbir dosya indirilmedi.'
-        Write-Note 'Aynı sürümü yeniden kurmak isterseniz komutu -Force ile çalıştırın.'
+        Write-Note 'Aynı sürümü yeniden kurmak istersen komutu -Force ile çalıştır.'
         Write-Host ''
         Write-Note 'Uygulama Başlat menüsünde "DPI Bypass" adıyla yer alır;'
         Write-Note 'pencereyi her koşulda açmak için: DpiBypass.exe --show'
@@ -299,7 +325,7 @@ switch ($decision.Action) {
 
     'newer-installed' {
         Write-Warn "Kurulu sürüm ($($decision.Installed)) yayınlanandan ($($decision.Latest)) yeni; bir şey yapılmadı."
-        Write-Note 'Yine de kurmak için aynı komutu -Force ile çalıştırın.'
+        Write-Note 'Yine de kurmak için aynı komutu -Force ile çalıştır.'
         return
     }
 
@@ -356,7 +382,11 @@ try {
     # Only now, with a verified installer on disk, is it safe to take the working
     # copy away. Removing it first and then failing to download would leave the user
     # with no protection at all.
+    $choices = @()
     if ($installed) {
+        $choices = @(Get-SetupChoices -SettingsPath (Join-Path $env:ProgramData 'DPI Bypass\settings.json') -Desktops @(
+                [Environment]::GetFolderPath('CommonDesktopDirectory'), [Environment]::GetFolderPath('Desktop')))
+
         $uninstaller = $installed.QuietUninstall
         if (-not $uninstaller) { $uninstaller = $installed.UninstallString }
 
@@ -443,7 +473,7 @@ try {
     # nothing of its own, so an unquoted path through "C:\Users\Ad Soyad\..." would
     # reach the installer as a truncated switch followed by junk it never asked for.
     $mode = if ($Quiet) { '/VERYSILENT' } else { '/SILENT' }
-    $arguments = @($mode, '/NORESTART', '/SUPPRESSMSGBOXES', "`"/LOG=$setupLog`"")
+    $arguments = @($mode, '/NORESTART', '/SUPPRESSMSGBOXES', "`"/LOG=$setupLog`"") + $choices
 
     # Do not give Start-Process -Wait here. On Windows it waits for the whole child
     # process tree, not only Setup. The final [Run] entry deliberately starts the
