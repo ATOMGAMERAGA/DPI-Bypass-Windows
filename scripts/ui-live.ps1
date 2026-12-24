@@ -130,7 +130,8 @@ function Wheel([int] $Notches) {
 }
 
 function Start-App([int] $Width = 1080, [int] $Height = 780) {
-    $script:process = Start-Process $App -WorkingDirectory (Split-Path $App) -PassThru
+    # A build machine is an administrator, and the app shows no window to one.
+    runas.exe /trustlevel:0x20000 "`"$App`"" | Out-Host
     $script:window = [IntPtr]::Zero
     for ($i = 0; $i -lt 100 -and $script:window -eq [IntPtr]::Zero; $i++) {
         Start-Sleep -Milliseconds 200
@@ -157,6 +158,7 @@ function Set-Settings([hashtable] $Values) {
     $file = Join-Path $env:ProgramData 'DPI Bypass\settings.json'
     New-Item -ItemType Directory -Force (Split-Path $file) | Out-Null
     $Values | ConvertTo-Json | Set-Content $file -Encoding utf8
+    icacls (Split-Path $file) /grant '*S-1-5-32-545:(OI)(CI)F' /T /Q | Out-Null
 }
 
 function Wants([string] $Part) { -not $Only -or $Only -contains $Part }
