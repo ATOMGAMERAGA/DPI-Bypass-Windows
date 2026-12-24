@@ -250,33 +250,7 @@ public partial class App : Application
             return;
         }
 
-        if (!_selfTest)
-        {
-            _instance = SingleInstance.Acquire();
-            StartupTrace.Mark($"tek örnek kilidi alındı · birincil={_instance.IsPrimary}");
-            if (!TryContinueAsPrimary())
-            {
-                StartupTrace.Mark("ikincil kopya · devredildi, çıkılıyor");
-                Shutdown(); return;
-            }
-        }
-
-        StartupTrace.Mark("bu kopya birincil");
-
-        // Before anything that takes time, and that is the whole point. Everything
-        // below - the elevation check, the service, the palette, the window - happens
-        // in the seconds during which a second launch is deciding whether anyone is
-        // home, and until this thread is running the honest answer to that question
-        // never gets sent. A launch that hears nothing takes over and ends this
-        // process, which is a window appearing and vanishing again during an install.
-        // Listening from here means the answer is "on its way" from the first moment.
-        if (!_selfTest) Guarded("Etkinleştirme dinleyicisi", () =>
-        {
-            // A second launch (Start menu, desktop shortcut) arrives here.
-            _instance!.ActivationRequested += OnActivationRequested;
-            _instance.BeginListening();
-            StartupTrace.Mark("etkinleştirme dinleyicisi çalışıyor");
-        });
+        if (!_selfTest && !TryBecomeThePrimaryCopy()) { Shutdown(); return; }
 
         // Older scheduled tasks or an explicit elevated launch must still show only a user GUI.
         // The self test is exempt: it opens no driver and changes nothing, and on an
@@ -285,9 +259,13 @@ public partial class App : Application
         if (Elevation.IsElevated && !_selfTest)
         {
             _instance?.Dispose(); _instance = null;
-            if (!DpiBypass.Core.SocialAccess.DesktopUrlLauncher.TryLaunchUserApplication(e.Args))
-                AppLog.Error("Kullanıcı oturumunda arayüz başlatılamadı; yükseltilmiş pencere açılmadı.");
-            Shutdown(); return;
+            if (DpiBypass.Core.SocialAccess.DesktopUrlLauncher.TryLaunchUserApplication(e.Args)) { Shutdown(); return; }
+
+            // With UAC switched off, or signed in as the built-in Administrator, Windows has
+            // no lower rights to hand the window to: the desktop itself runs with these.
+            // Leaving here would mean an app that never opens, whatever starts it.
+            AppLog.Info("Windows bu oturumda pencereyi daha az hakla açmıyor; bu haklarla açılıyor.");
+            if (!TryBecomeThePrimaryCopy()) { Shutdown(); return; }
         }
 
         InstallExceptionHandlers();
@@ -1103,6 +1081,36 @@ public partial class App : Application
         {
             AppLog.Error("Ayar kaydedilemedi", ex);
         }
+    }
+
+    /// <summary>Takes the machine-wide lock and starts answering later launches; false when this one is finished.</summary>
+    private bool TryBecomeThePrimaryCopy()
+    {
+        _instance = SingleInstance.Acquire();
+        StartupTrace.Mark($"tek örnek kilidi alındı · birincil={_instance.IsPrimary}");
+        if (!TryContinueAsPrimary())
+        {
+            StartupTrace.Mark("ikincil kopya · devredildi, çıkılıyor");
+            return false;
+        }
+
+        StartupTrace.Mark("bu kopya birincil");
+
+        // Before anything that takes time, and that is the whole point. Everything
+        // after this - the elevation check, the service, the palette, the window - happens
+        // in the seconds during which a second launch is deciding whether anyone is
+        // home, and until this thread is running the honest answer to that question
+        // never gets sent. A launch that hears nothing takes over and ends this
+        // process, which is a window appearing and vanishing again during an install.
+        // Listening from here means the answer is "on its way" from the first moment.
+        Guarded("Etkinleştirme dinleyicisi", () =>
+        {
+            // A second launch (Start menu, desktop shortcut) arrives here.
+            _instance!.ActivationRequested += OnActivationRequested;
+            _instance.BeginListening();
+            StartupTrace.Mark("etkinleştirme dinleyicisi çalışıyor");
+        });
+        return true;
     }
 
     /// <summary>

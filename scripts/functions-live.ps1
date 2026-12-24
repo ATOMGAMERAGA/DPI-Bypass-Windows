@@ -4,7 +4,9 @@
 param(
     [Parameter(Mandatory)] [string] $App,
     [Parameter(Mandatory)] [string] $Out,
-    [string[]] $Only
+    [string[]] $Only,
+    # With the rights this machine gives every program, the way it is with UAC switched off.
+    [switch] $AsAdministrator
 )
 
 $ErrorActionPreference = 'Stop'
@@ -174,8 +176,11 @@ function Part([string] $Name, [scriptblock] $Body) {
     }
 }
 
-# A build machine is an administrator, and the app shows no window to one.
-function Open-App([string] $With = '') { runas.exe /trustlevel:0x20000 "`"$App`" $With" | Out-Null }
+# A build machine has UAC switched off; most people's do not, and there the window runs as a plain user.
+function Open-App([string] $With = '') {
+    if (-not $AsAdministrator) { runas.exe /trustlevel:0x20000 "`"$App`" $With" | Out-Null }
+    elseif ($With) { Start-Process $App $With } else { Start-Process $App }
+}
 function Start-App([string] $With = '') {
     Open-App $With
     $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -658,6 +663,15 @@ try {
         # A window opened by runas can never be given more rights, on this machine or any other,
         # so Setup starts and has to give up. ci-installer.ps1 covers the one that is allowed to.
         Check 'The app closes for Setup' { -not (Get-Process -Id $old -ErrorAction Ignore) } 120
+        if ($AsAdministrator) {
+            Check 'The released version is installed' { (Get-Item $App).VersionInfo.FileVersion -ne $was } 180
+            Check 'Its settings are still there' { (Setting 'WelcomeCompleted') -and -not (Setting 'StartEngineOnLaunch') } 20
+            # Up to this one, a release opened no window at all with these rights.
+            if ([version] (Get-Item $App).VersionInfo.FileVersion -gt [version] '1.1.0.225') {
+                Check 'And it opens again' { Window-Called 'DPI Bypass' } 120
+            }
+            return
+        }
         Check 'Setup gave up, and the app is back' { $script:window = Window-Called 'DPI Bypass'; $script:window -and (Find 'Durum' 'TabItem') } 120
         Check 'Still the same version' { (Get-Item $App).VersionInfo.FileVersion -eq $was }
         Page 'Ayarlar'; Press 'Güncellemeleri denetle'

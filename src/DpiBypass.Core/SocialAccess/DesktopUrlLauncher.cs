@@ -7,7 +7,10 @@ using DpiBypass.Core.Interop;
 
 namespace DpiBypass.Core.SocialAccess;
 
-/// <summary>Never lets the existing elevated engine give its token to a browser.</summary>
+/// <summary>
+/// Never lets the existing elevated engine give its token to a browser - unless the
+/// desktop itself runs with those rights, where every browser already has them.
+/// </summary>
 public static class DesktopUrlLauncher
 {
     public static bool TryLaunchUserApplication(IEnumerable<string> arguments)
@@ -15,8 +18,8 @@ public static class DesktopUrlLauncher
         if (!OperatingSystem.IsWindows()) return false;
         try
         {
-            using var token = UserShellToken();
-            if (token is null || !DuplicateTokenEx(token, 0xB, nint.Zero, 2, 1, out var primary)) return false;
+            using var token = UserShellToken(out var elevated);
+            if (token is null || elevated || !DuplicateTokenEx(token, 0xB, nint.Zero, 2, 1, out var primary)) return false;
             using (primary)
             {
                 var executable = Environment.ProcessPath!;
@@ -35,7 +38,7 @@ public static class DesktopUrlLauncher
     {
         if (!OperatingSystem.IsWindows()) return false;
         if (!Elevation.IsElevated) return true;
-        using var token = UserShellToken();
+        using var token = UserShellToken(out _);
         return token is not null;
     }
     public static void Open(SocialTarget target)
@@ -46,7 +49,11 @@ public static class DesktopUrlLauncher
         {
             Process.Start(new ProcessStartInfo(checkedTarget!.Url.AbsoluteUri) { UseShellExecute = true }); return;
         }
-        using var token = UserShellToken() ?? throw new InvalidOperationException("UNELEVATED_USER_SHELL_UNAVAILABLE");
+        using var token = UserShellToken(out var elevated) ?? throw new InvalidOperationException("UNELEVATED_USER_SHELL_UNAVAILABLE");
+        if (elevated)
+        {
+            Process.Start(new ProcessStartInfo(checkedTarget!.Url.AbsoluteUri) { UseShellExecute = true }); return;
+        }
         if (!DuplicateTokenEx(token, 0xB, nint.Zero, 2, 1, out var primary)) throw new InvalidOperationException("USER_TOKEN_UNAVAILABLE");
         using (primary)
         {
@@ -59,8 +66,10 @@ public static class DesktopUrlLauncher
             CloseHandle(process.Thread); CloseHandle(process.Process);
         }
     }
-    private static SafeAccessTokenHandle? UserShellToken()
+    /// <summary>The rights this user's desktop runs with, and whether they are an administrator's.</summary>
+    private static SafeAccessTokenHandle? UserShellToken(out bool elevated)
     {
+        elevated = false;
         var window = GetShellWindow();
         if (window == nint.Zero) return null;
         GetWindowThreadProcessId(window, out var pid);
@@ -69,8 +78,9 @@ public static class DesktopUrlLauncher
         try
         {
             using var identity = new WindowsIdentity(token.DangerousGetHandle());
-            if (identity.User?.Value != Elevation.CurrentUserSid || !GetTokenInformation(token, 20, out var elevated, sizeof(int), out _) || elevated != 0)
+            if (identity.User?.Value != Elevation.CurrentUserSid || !GetTokenInformation(token, 20, out var value, sizeof(int), out _))
             { token.Dispose(); return null; }
+            elevated = value != 0;
             return token;
         }
         catch { token.Dispose(); return null; }

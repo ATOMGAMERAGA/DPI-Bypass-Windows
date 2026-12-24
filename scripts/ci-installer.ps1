@@ -107,15 +107,18 @@ try {
     if (-not (Get-EngineTask)) { throw 'The update lost the recorded permission.' }
     if (-not (Get-Content $settings -Raw | ConvertFrom-Json).LowLatencyMode) { throw 'The update turned ping lowering off.' }
 
-    # Everything on this machine runs with administrator rights, and with those the app opens
-    # no window: it says so in its log and leaves. So the log is where it shows up, started
-    # from the new installation and asked for its window.
+    # Opened once, from the new installation, and with a window. This machine has UAC switched
+    # off, which is where the app once left without a word.
     $limit = [Diagnostics.Stopwatch]::StartNew()
     do {
         Start-Sleep -Milliseconds 500
         $opened = @(Get-AppLog | Select-Object -Skip $logged | Where-Object { $_ -match 'klasör: (.+?)\\? · komut satırı: --show$' -and $Matches[1] -eq $app })
     } while ($opened.Count -eq 0 -and $limit.Elapsed.TotalSeconds -lt 30)
     if ($opened.Count -ne 1) { throw "The app was opened $($opened.Count) times after the update, not once." }
+    $limit = [Diagnostics.Stopwatch]::StartNew()
+    do { Start-Sleep -Milliseconds 500; $shown = Get-Process DpiBypass -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -eq 'DPI Bypass' }
+    while (-not $shown -and $limit.Elapsed.TotalSeconds -lt 60)
+    if (-not $shown) { throw 'The app was started after the update but showed no window.' }
     Write-Host "Opened again: $($opened[0])"
     Remove-Item $folder -Recurse -Force
     Invoke-Bounded $exe @('--install-autostart') 'Turning autostart on' | Out-Null

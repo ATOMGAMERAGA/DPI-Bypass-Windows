@@ -3,6 +3,9 @@ name: functions-live
 # button of it, and looks at Windows itself for what each one did.
 on:
   workflow_dispatch:
+  push:
+    branches: ['claude/**']
+    paths: ['scripts/functions-live.ps1', '.github/workflows/functions-live.yml']
 permissions:
   contents: read
 jobs:
@@ -11,6 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest]
+        rights: [user, administrator]
         parts:
           - installed, switches, lists, logon, sites
           - connect, servers
@@ -48,7 +52,7 @@ jobs:
       - name: Use it
         timeout-minutes: 30
         shell: pwsh
-        run: ./scripts/functions-live.ps1 -App "$env:ProgramFiles/DPI Bypass/DpiBypass.exe" -Out shots -Only ('${{ matrix.parts }}' -split ', ')
+        run: ./scripts/functions-live.ps1 -App "$env:ProgramFiles/DPI Bypass/DpiBypass.exe" -Out shots -Only ('${{ matrix.parts }}' -split ', ') -AsAdministrator:('${{ matrix.rights }}' -eq 'administrator')
       - name: Print the pictures
         if: always()
         shell: pwsh
