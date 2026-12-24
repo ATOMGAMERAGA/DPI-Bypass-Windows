@@ -7,14 +7,14 @@ satır en çok 200 karakter. "Neler yapar" listesi yalnızca GitHub sayfasında 
 
 ## Bu sürümde
 
-- Açtığın anahtar yerinde kalıyor, menüde yalnızca açık olan sayfa işaretli, koruma kapanınca yeşil halka da sönüyor.
-- Sayfalar boş görünmeden değişiyor, "Ayrıntılar"a basınca açılan bölüm ekrana kayıyor, küçük pencerede başlıklar ezilmiyor.
+- Açtığın anahtar yerinde kalıyor, menüde yalnızca açık olan sayfa işaretli, sayfalar boş görünmeden değişiyor, küçük pencerede başlıklar ezilmiyor.
 - Koruma kapanınca DNS ayarın eskisi gibi "otomatik"e dönüyor. Önceden o günkü modemin adresi sabit kalabiliyordu ve başka ağda siteler açılmayabiliyordu.
+- Koruma açıkken elektrik giderse internet, uygulamayı açmasan da geri geliyor. Koruma beklenmedik şekilde kapanırsa aynı düğmeden yeniden açabiliyorsun.
+- Güncelleme artık ping düşürmeyi kapatmıyor, kapattığın "Windows açılışında başlat"ı da açmıyor. "Açılışta pencere gösterme" ayarı uygulanıyor.
+- Ping ölçümü kendi Minecraft sunucunu da ölçüyor, VALORANT'ın ekrandaki ping'ini daha doğru okuyor. Bir programa koyduğun gönderme sınırı artık çalışıyor.
 - Adres çubuğundan kopyaladığın bağlantı da listeye doğru ekleniyor; önceden eklenmiş hatalı adresler onarılıyor.
-- "Windows açılışında başlat"ı kapatınca kapalı kalıyor; "Açılışta pencere gösterme" ayarı da bir sonraki açılışta uygulanıyor.
-- Koruma beklenmedik şekilde kapanırsa uygulamayı kapatıp açmadan aynı düğmeden yeniden açabiliyorsun.
 - Listelerde seçtiğin satır ve uygulamanın verdiği yanıtlar bir saniye sonra kaybolmuyor.
-- Sosyal Erişim Deneyleri penceresi sadeleşti: neyin eksik olduğunu söylüyor, yalnızca o an işe yarayan düğmeleri gösteriyor.
+- Sosyal Erişim Deneyleri penceresi sadeleşti, neyin eksik olduğunu söylüyor ve kapatma düğmesine ilk basışta kapanıyor.
 
 ## Neler yapar
 

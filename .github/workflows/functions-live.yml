@@ -3,9 +3,6 @@ name: functions-live
 # button of it, and looks at Windows itself for what each one did.
 on:
   workflow_dispatch:
-  push:
-    branches: ['claude/**']
-    paths: ['scripts/functions-live.ps1', '.github/workflows/functions-live.yml']
 permissions:
   contents: read
 jobs:
