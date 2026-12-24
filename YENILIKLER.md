@@ -7,14 +7,13 @@ satır en çok 200 karakter. "Neler yapar" listesi yalnızca GitHub sayfasında 
 
 ## Bu sürümde
 
-- Uygulama artık kendini güncelliyor: yeni sürüm çıkınca sorar, istersen indirip kurar ve yeniden açılır.
-- Ping düşürme yeniden yapıldı: bir indirme ya da yükleme hattı doldurunca yükselen ping'i bütün bilgisayarda düşürür.
-- Yöntem taraması yenilendi: bütün yöntemleri dener, en iyilerini gerçek bir indirmeyle ikişer kez karşılaştırır.
-- Windows'un indirmeyi yavaşlatan bir ayarını bulur ve tek düğmeyle düzeltir.
-- Pencere varsayılan olarak Windows 11'in Mica görünümünü kullanır. İstersen Ayarlar'dan değiştir.
-- Koruma, güncel tarayıcıların iki pakete bölünen bağlantılarında da çalışır.
-- Arayüz yenilendi: uygulamayla gelen yeni yazı tipi, daha okunaklı renkler, düzenli ayarlar ve tek tıklamayla açılan yardım.
-- Yeni animasyonlar geldi. "Uygulama içi hareketi azalt" ayarı hepsini kapatır.
+- Açtığın anahtar yerinde kalıyor. Önceki sürümde açılıyor ama topuzu geri kayıp kapalı gibi görünüyordu.
+- Menüde yalnızca açık olan sayfa işaretli. Önceki sayfaların mavi işareti yanık kalıyordu.
+- Koruma kapanınca düğmenin çevresindeki yeşil halka da sönüyor.
+- Sayfalardaki yazılar artık baştan sona kalın değil; tıkladığın yerlerde çerçeve kalmıyor.
+- Sayfa değiştirirken ekran bir an boş kalmıyor, koyu temada pencere beyaz parlayarak açılmıyor.
+- "Ayrıntılar"a basınca açılan bölüm ekrana kayıyor.
+- Küçük pencerede "Günlük" sayfasının başlığı ezilmiyor; karşılama ekranındaki noktalar kaybolmuyor.
 
 ## Neler yapar
 
