@@ -4,6 +4,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using DpiBypass.Core.Logging;
 using Tesseract;
 
 namespace DpiBypass.Core.Network;
@@ -109,11 +110,12 @@ public sealed partial class ValorantHudLatencySource : IGameLatencySource, IDisp
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            AppLog.Warning($"latency.hud: ekran okunamadı ({ex.Message}).");
             return new GameLatencySeries
             {
                 Instrument = "VALORANT Network RTT (ekran)",
                 FramesRead = request.ProbeCount,
-                Failure = $"Ekran RTT okuması başarısız: {ex.Message}",
+                Failure = "Ekrandaki sayı okunamadı.",
             };
         }
         finally
@@ -245,11 +247,19 @@ public sealed partial class ValorantHudLatencySource : IGameLatencySource, IDisp
             graphics.CopyFromScreen(region.X, region.Y, 0, 0, captured.Size, CopyPixelOperation.SourceCopy);
         }
 
+        return ReadPicture(engine, captured);
+    }
+
+    /// <summary>The number in one picture of the game's display.</summary>
+    internal double? ReadPicture(Bitmap captured) => ReadPicture(GetEngine(), captured);
+
+    private static double? ReadPicture(TesseractEngine engine, Bitmap captured)
+    {
         const int scale = 4;
         const int padding = 16;
         using var enlarged = new Bitmap(
-            (region.Width * scale) + (padding * 2),
-            (region.Height * scale) + (padding * 2),
+            (captured.Width * scale) + (padding * 2),
+            (captured.Height * scale) + (padding * 2),
             PixelFormat.Format24bppRgb);
         using (var graphics = Graphics.FromImage(enlarged))
         {
@@ -257,7 +267,7 @@ public sealed partial class ValorantHudLatencySource : IGameLatencySource, IDisp
             graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
             graphics.DrawImage(
                 captured,
-                new Rectangle(padding, padding, region.Width * scale, region.Height * scale));
+                new Rectangle(padding, padding, captured.Width * scale, captured.Height * scale));
         }
 
         var value = Recognize(engine, enlarged);

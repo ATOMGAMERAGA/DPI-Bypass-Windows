@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using DpiBypass.Core.Logging;
 
 namespace DpiBypass.Core.Network;
 
@@ -40,11 +41,19 @@ public sealed class LatencySnapshotStore : ILatencySnapshotStore
                 return Task.FromResult<LatencyOptimizationSnapshot?>(null);
             }
 
-            var json = File.ReadAllText(_path);
-            var snapshot = JsonSerializer.Deserialize<LatencyOptimizationSnapshot>(json, Options)
-                ?? throw new InvalidDataException("Gecikme ayarları anlık görüntüsü boş.");
-
-            return Task.FromResult<LatencyOptimizationSnapshot?>(snapshot);
+            try
+            {
+                return Task.FromResult<LatencyOptimizationSnapshot?>(JsonSerializer.Deserialize<LatencyOptimizationSnapshot>(File.ReadAllText(_path), Options)
+                    ?? throw new JsonException("The file is empty."));
+            }
+            catch (JsonException ex)
+            {
+                // Nothing in it can be read, today or tomorrow. Left where it is, it would
+                // end every later run before it began.
+                AppLog.Warning($"latency.snapshot: okunamayan geri alma kaydı kenara ayrıldı ({ex.Message}).");
+                File.Move(_path, _path + ".unreadable", overwrite: true);
+                return Task.FromResult<LatencyOptimizationSnapshot?>(null);
+            }
         }
     }
 

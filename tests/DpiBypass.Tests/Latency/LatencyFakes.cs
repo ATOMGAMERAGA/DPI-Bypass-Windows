@@ -235,7 +235,7 @@ internal sealed class FakeController : ILatencyAdapterController
 
     public TimeSpan ApplyDelay { get; init; }
 
-    public LatencyRestoreOutcome RestoreOutcome { get; init; } = LatencyRestoreOutcome.Restored;
+    public LatencyRestoreOutcome RestoreOutcome { get; set; } = LatencyRestoreOutcome.Restored;
 
     /// <summary>Null makes the adapter disappear, as a driver update or unplug would.</summary>
     public Func<NetworkFingerprint, AdapterLatencyCapability?>? Detect { get; init; }

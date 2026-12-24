@@ -505,7 +505,7 @@ public sealed class LatencyTargetTests
         var resolution = await resolver.ResolveAsync(spec);
 
         Assert.False(resolution.Succeeded);
-        Assert.Contains("çözümlenemedi", resolution.Failure, StringComparison.Ordinal);
+        Assert.Contains("bulunamadı", resolution.Failure, StringComparison.Ordinal);
     }
 
     /// <summary>

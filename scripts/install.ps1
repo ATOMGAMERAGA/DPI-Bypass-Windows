@@ -603,10 +603,10 @@ try {
 
     Write-Host ''
     Write-Note 'Uygulama Başlat menüsünde "DPI Bypass" adıyla yer alıyor ve her'
-    Write-Note 'Windows açılışında kendiliğinden başlar. Pencereyi kapattığınızda'
-    Write-Note 'saatin yanındaki ok (^) altındaki simgeden geri açabilirsiniz.'
+    Write-Note 'Windows açılışında kendiliğinden başlar. Pencereyi kapattığında'
+    Write-Note 'saatin yanındaki ok (^) altındaki simgeden geri açabilirsin.'
     Write-Note 'Durum sekmesindeki "discord.com testi" düğmesiyle çalıştığını'
-    Write-Note 'doğrulayabilirsiniz.'
+    Write-Note 'doğrulayabilirsin.'
 }
 finally {
     $ProgressPreference = $previousProgress

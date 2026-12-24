@@ -649,7 +649,7 @@ public sealed class TrafficGuard
             Status = TrafficGuardStatus.NeedsNewConnection,
             Summary = $"İlke oluşturulduktan sonra {request.BulkApplication.ExecutableName} yeni bir bağlantı "
                 + "açmadı. Windows QoS ilkesi yalnız yeni bağlantılara uygulandığı için aktarımı "
-                + "yeniden başlatmanız gerekiyor; bu turdan sonuç üretilmedi.",
+                + "yeniden başlat; bu turdan sonuç üretilmedi.",
             Mode = request.Mode,
         };
     }

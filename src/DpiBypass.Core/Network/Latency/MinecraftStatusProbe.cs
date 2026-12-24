@@ -24,9 +24,10 @@ namespace DpiBypass.Core.Network;
 /// protocols stay honest route references until someone can do the same for them.
 /// </para>
 /// <para>
-/// One connection carries the whole series: the handshake is paid once and each sample is
-/// a single Ping/Pong pair, so a server sees one status connection rather than a stream of
-/// them. That is also what keeps this from looking like abuse.
+/// The game's own servers, and the proxies in front of them, hang up after a single
+/// Ping/Pong pair. So a connection is asked again only while its server allows it, and a
+/// server that hung up is asked over a new one each time - never faster than the pacing,
+/// and much slower as soon as it turns a connection away, because proxies count them.
 /// </para>
 /// </remarks>
 public static class MinecraftStatusProbe
@@ -43,9 +44,16 @@ public static class MinecraftStatusProbe
     /// <summary>The round trips a series measured, and how many were attempted.</summary>
     public sealed record Series(IReadOnlyList<double> Samples, int Attempts, string? Failure);
 
-    /// <summary>
-    /// Opens one status connection and times <paramref name="count"/> Ping/Pong pairs.
-    /// </summary>
+    /// <summary>The most connections one series may open, warm-up included.</summary>
+    internal const int MaximumConnections = 26;
+
+    /// <summary>How often a server may turn a series away before it is left alone.</summary>
+    private const int MaximumRefusals = 3;
+
+    /// <summary>A status answer is written by the server's own thread and may be asked of another server first.</summary>
+    private const int MinimumStatusTimeoutMs = 3000;
+
+    /// <summary>Times <paramref name="count"/> Ping/Pong pairs.</summary>
     public static async Task<Series> MeasureAsync(
         IPAddress address,
         int port,
@@ -54,78 +62,160 @@ public static class MinecraftStatusProbe
         int warmup,
         TimeSpan pacing,
         int timeoutMilliseconds,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        TimeSpan? pauseWhenRefused = null)
     {
         ArgumentNullException.ThrowIfNull(address);
 
-        var attempts = Math.Max(1, count);
-        var samples = new List<double>(attempts);
+        var pause = pauseWhenRefused ?? TimeSpan.FromSeconds(1.5);
+        var total = Math.Max(1, count) + Math.Max(0, warmup);
+        var samples = new List<double>(total);
+        var asked = 0;
+        var opened = 0;
+        var refusals = 0;
+        var hangsUp = false;
+        string? failure = null;
+        TcpClient? client = null;
 
         try
         {
-            using var client = new TcpClient(address.AddressFamily) { NoDelay = true };
-            using var connectTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            connectTimeout.CancelAfter(TimeSpan.FromMilliseconds(timeoutMilliseconds));
+            while (asked < total)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
 
-            await client.ConnectAsync(address, port, connectTimeout.Token).ConfigureAwait(false);
+                var reused = client is not null;
+                if (client is null)
+                {
+                    if (opened >= MaximumConnections)
+                    {
+                        break;
+                    }
 
-            await using var stream = client.GetStream();
+                    opened++;
+                    (client, var problem) = await OpenAsync(address, port, host, timeoutMilliseconds, cancellationToken)
+                        .ConfigureAwait(false);
 
+                    if (client is null)
+                    {
+                        // Nothing was asked, so nothing was lost: a proxy that thinks we
+                        // are in a hurry says nothing about the line.
+                        failure = problem;
+                        if (++refusals >= MaximumRefusals)
+                        {
+                            break;
+                        }
+
+                        pacing = pacing > pause ? pacing : pause;
+                        await Task.Delay(pause, cancellationToken).ConfigureAwait(false);
+                        continue;
+                    }
+                }
+
+                var elapsed = await PingAsync(client.GetStream(), timeoutMilliseconds, cancellationToken).ConfigureAwait(false);
+
+                if (elapsed is null)
+                {
+                    client.Dispose();
+                    client = null;
+
+                    if (reused && !hangsUp)
+                    {
+                        // It had already hung up. The question was never heard, so it is
+                        // asked again rather than counted as lost.
+                        hangsUp = true;
+                        continue;
+                    }
+                }
+
+                if (++asked > warmup && elapsed is { } value)
+                {
+                    samples.Add(value);
+                }
+
+                if (hangsUp)
+                {
+                    client?.Dispose();
+                    client = null;
+                }
+
+                if (asked < total && pacing > TimeSpan.Zero)
+                {
+                    await Task.Delay(pacing, cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
+        finally
+        {
+            client?.Dispose();
+        }
+
+        // A server that was never reached at all was asked, and did not answer.
+        var attempts = asked > warmup ? asked - warmup : Math.Max(1, count);
+        return new Series(samples, attempts, samples.Count > 0 ? null : failure ?? "Sunucu ölçüm sorusuna yanıt vermedi.");
+    }
+
+    /// <summary>One connection, up to where the server waits for a Ping.</summary>
+    private static async Task<(TcpClient? Client, string? Problem)> OpenAsync(
+        IPAddress address,
+        int port,
+        string host,
+        int timeoutMilliseconds,
+        CancellationToken cancellationToken)
+    {
+        var client = new TcpClient(address.AddressFamily) { NoDelay = true };
+        var keep = false;
+
+        try
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(timeoutMilliseconds);
+            await client.ConnectAsync(address, port, deadline.Token).ConfigureAwait(false);
+
+            var stream = client.GetStream();
             await SendAsync(stream, BuildHandshake(host, port), cancellationToken).ConfigureAwait(false);
             await SendAsync(stream, BuildPacket(0x00, []), cancellationToken).ConfigureAwait(false);
 
             // The status response is read and discarded: its content is the server's MOTD
             // and player list, none of which this measurement is about.
-            if (await ReadPacketAsync(stream, timeoutMilliseconds, cancellationToken).ConfigureAwait(false) is null)
-            {
-                return new Series([], attempts, "Sunucu durum yanıtı göndermedi.");
-            }
-
-            for (var index = 0; index < attempts + Math.Max(0, warmup); index++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-
-                var payload = new byte[8];
-                BinaryPrimitives.WriteInt64BigEndian(payload, DateTime.UtcNow.Ticks + index);
-
-                var started = Stopwatch.GetTimestamp();
-                await SendAsync(stream, BuildPacket(0x01, payload), cancellationToken).ConfigureAwait(false);
-                var pong = await ReadPacketAsync(stream, timeoutMilliseconds, cancellationToken).ConfigureAwait(false);
-                var elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-
-                // A server that answered something other than our own payload has not
-                // completed this round trip, so the sample is dropped rather than kept.
-                if (pong is { Length: >= 9 } && pong[0] == 0x01 && pong.AsSpan(1, 8).SequenceEqual(payload))
-                {
-                    if (index >= warmup)
-                    {
-                        samples.Add(elapsed);
-                    }
-                }
-                else if (pong is null)
-                {
-                    break;
-                }
-
-                if (index + 1 < attempts + warmup && pacing > TimeSpan.Zero)
-                {
-                    await Task.Delay(pacing, cancellationToken).ConfigureAwait(false);
-                }
-            }
-
-            return new Series(samples, attempts, null);
+            keep = await ReadPacketAsync(stream, Math.Max(timeoutMilliseconds, MinimumStatusTimeoutMs), cancellationToken)
+                .ConfigureAwait(false) is not null;
+            return keep ? (client, null) : (null, "Sunucu durum sorusuna yanıt vermedi.");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (ex is OperationCanceledException or SocketException or IOException)
         {
-            return new Series(samples, attempts, "Sunucuya bağlanılamadı (zaman aşımı).");
+            return (null, "Sunucuya bağlanılamadı.");
         }
-        catch (Exception ex) when (ex is SocketException or IOException or InvalidDataException)
+        finally
         {
-            return new Series(samples, attempts, ex.Message);
+            if (!keep)
+            {
+                client.Dispose();
+            }
+        }
+    }
+
+    /// <summary>One round trip in milliseconds, or null when our own payload did not come back.</summary>
+    private static async Task<double?> PingAsync(Stream stream, int timeoutMilliseconds, CancellationToken cancellationToken)
+    {
+        var payload = new byte[8];
+        BinaryPrimitives.WriteInt64BigEndian(payload, Stopwatch.GetTimestamp());
+
+        try
+        {
+            var started = Stopwatch.GetTimestamp();
+            await SendAsync(stream, BuildPacket(0x01, payload), cancellationToken).ConfigureAwait(false);
+            var pong = await ReadPacketAsync(stream, timeoutMilliseconds, cancellationToken).ConfigureAwait(false);
+            var elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+
+            return pong is { Length: >= 9 } && pong[0] == 0x01 && pong.AsSpan(1, 8).SequenceEqual(payload) ? elapsed : null;
+        }
+        catch (IOException)
+        {
+            return null;
         }
     }
 
@@ -211,7 +301,7 @@ public static class MinecraftStatusProbe
         {
             throw;
         }
-        catch (Exception ex) when (ex is OperationCanceledException or EndOfStreamException or IOException)
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or InvalidDataException)
         {
             return null;
         }

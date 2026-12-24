@@ -16,6 +16,28 @@ public sealed class GameLatencySourceTests
     public void ValorantOcrParserAcceptsOnlyPlausibleNumericRtt(string text, double? expected)
         => Assert.Equal(expected, ValorantHudLatencySource.ParseRtt(text));
 
+    /// <summary>The reader itself, with the files that ship beside the app.</summary>
+    [Theory]
+    [InlineData("42")]
+    [InlineData("7")]
+    [InlineData("138")]
+    public void TheNumberInAPictureOfTheGameIsRead(string shown)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        using var picture = new System.Drawing.Bitmap(60, 24);
+        using (var graphics = System.Drawing.Graphics.FromImage(picture))
+        using (var font = new System.Drawing.Font("Segoe UI", 11, System.Drawing.FontStyle.Bold))
+        {
+            graphics.Clear(System.Drawing.Color.FromArgb(24, 28, 34));
+            graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+            graphics.DrawString(shown, font, System.Drawing.Brushes.White, 6, 1);
+        }
+
+        using var source = new ValorantHudLatencySource();
+        Assert.Equal(double.Parse(shown, System.Globalization.CultureInfo.InvariantCulture), source.ReadPicture(picture));
+    }
+
     [Fact]
     public async Task GameDisplayNeedsAtLeastEightyPercentValidFramesAndNeverInventsLoss()
     {

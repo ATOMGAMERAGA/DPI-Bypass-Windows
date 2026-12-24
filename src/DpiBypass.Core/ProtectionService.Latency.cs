@@ -75,7 +75,7 @@ public sealed partial class ProtectionService
             // wants their original settings back, and abandoning that half way through
             // leaves the adapter holding values nobody chose.
             var stopped = await _latencyOptimizer.StopAndRestoreAsync(cancellationToken).ConfigureAwait(false);
-            await _loadedLatency.ClearOwnedPoliciesAsync(cancellationToken).ConfigureAwait(false);
+            stopped = await SweepPoliciesAsync(stopped, cancellationToken).ConfigureAwait(false);
             await StopFlowObserverAsync().ConfigureAwait(false);
             return PublishLatency(stopped, run.Generation);
         }
@@ -475,8 +475,23 @@ public sealed partial class ProtectionService
     public async Task<LatencyOptimizationResult> RestoreLatencyAsync(CancellationToken cancellationToken = default)
     {
         var result = await _latencyOptimizer.RestoreAsync(cancellationToken).ConfigureAwait(false);
-        await _loadedLatency.ClearOwnedPoliciesAsync(cancellationToken).ConfigureAwait(false);
-        return PublishLatency(result);
+        return PublishLatency(await SweepPoliciesAsync(result, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>Takes our send limits off, and lets the result say so when one would not go.</summary>
+    private async Task<LatencyOptimizationResult> SweepPoliciesAsync(
+        LatencyOptimizationResult result,
+        CancellationToken cancellationToken)
+    {
+        var sweep = await _loadedLatency.SweepOwnedPoliciesAsync(cancellationToken).ConfigureAwait(false);
+        return sweep.IsClean
+            ? result
+            : result with
+            {
+                Status = LatencyOptimizationStatus.Failed,
+                StatusLine = $"Gönderim hızın hâlâ sınırlı olabilir: {sweep.Failure} \"Ayarları geri al\" ile yeniden dene.",
+                RestoreFailed = true,
+            };
     }
 
     /// <summary>

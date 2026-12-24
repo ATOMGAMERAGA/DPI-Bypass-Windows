@@ -178,7 +178,8 @@ public sealed class LatencyOptimizer : IAsyncDisposable
             _snapshots,
             _controller,
             resourceRestorers ?? [new QosResourceRestorer(new WindowsQosController(_log), _log)],
-            _log);
+            _log,
+            snapshots is null ? new LatencySnapshotStore(AppPaths.LatencyAbsentAdaptersFile) : null);
         _monitorFactory = monitorFactory ?? (() => new NetworkMonitor(log: _log));
         _options = options ?? LatencyOptimizerOptions.Default;
         _now = now ?? (() => DateTimeOffset.UtcNow);

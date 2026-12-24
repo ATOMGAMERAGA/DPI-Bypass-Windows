@@ -570,7 +570,8 @@ public sealed class LatencyTargetResolver : ILatencyTargetResolver
             }
             catch (Exception ex) when (ex is SocketException or ArgumentException)
             {
-                return LatencyTargetResolution.Failed($"'{spec.Host}' çözümlenemedi ({ex.Message}).");
+                _log?.Invoke($"latency.target: '{spec.Host}' çözümlenemedi ({ex.Message}).");
+                return LatencyTargetResolution.Failed($"'{spec.Host}' adında bir sunucu bulunamadı. Yazımını denetle.");
             }
         }
 

@@ -483,16 +483,26 @@ public sealed class WindowsQosController : IQosController
         }
 
         var removed = 0;
+        var left = 0;
         foreach (var name in capability.OwnedPolicies)
         {
             var outcome = await RemoveAsync(name, QosPolicyStores.Active, cancellationToken).ConfigureAwait(false);
+            if (outcome == LatencyRestoreOutcome.Failed)
+            {
+                left++;
+            }
+
             if (outcome is LatencyRestoreOutcome.Restored or LatencyRestoreOutcome.MissingProperty)
             {
                 removed++;
             }
         }
 
-        return removed;
+        // A limit that stays behind keeps slowing somebody's uploads down. Saying "none
+        // were there" about it would leave nobody looking.
+        return left == 0
+            ? removed
+            : throw new InvalidOperationException($"{left} gönderim sınırı kaldırılamadı.");
     }
 
     private static Dictionary<string, string?> Environment() => new()

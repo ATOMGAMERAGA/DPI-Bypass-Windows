@@ -642,6 +642,47 @@ public sealed class QosOwnershipTests
         Assert.Single(snapshots.Value.Resources);
     }
 
+    /// <summary>
+    /// A USB card that was pulled out with a setting still on it used to stop every later
+    /// run, on every other card, for as long as it stayed in the drawer.
+    /// </summary>
+    [Fact]
+    public async Task AnUnpluggedAdapterWaitsWithoutHoldingUpTheOthers()
+    {
+        var snapshots = new FakeSnapshotStore { Value = Fake.Snapshot("dongle", Fake.DefaultKeyword) };
+        var absent = new FakeSnapshotStore();
+        var controller = new FakeController { RestoreOutcome = LatencyRestoreOutcome.MissingAdapter };
+        var restorer = new LatencySnapshotRestorer(snapshots, controller, [], absent: absent);
+
+        Assert.True(await restorer.RestoreAllAsync());
+        Assert.Null(snapshots.Value);
+        Assert.Equal("dongle", Assert.Single(absent.Value!.Settings).AdapterId);
+
+        // Something else is changed meanwhile; the first original stays the one that counts.
+        snapshots.Value = Fake.Snapshot("dongle", Fake.DefaultKeyword);
+        snapshots.Value.Settings[0].OriginalValues[0] = "0";
+        Assert.True(await restorer.RestoreAllAsync());
+        Assert.Equal(["1"], Assert.Single(absent.Value!.Settings).OriginalValues);
+
+        // It is back.
+        controller.RestoreOutcome = LatencyRestoreOutcome.Restored;
+        Assert.True(await restorer.RestoreAllAsync());
+        Assert.Contains(Fake.DefaultKeyword, controller.Restored);
+        Assert.Null(absent.Value);
+    }
+
+    [Fact]
+    public async Task AnUnreadableRecordIsSetAsideInsteadOfEndingEveryRun()
+    {
+        using var directory = new TempDirectory();
+        var path = directory.File("latency-snapshot.json");
+        await File.WriteAllTextAsync(path, "\0\0\0\0");
+
+        Assert.Null(await new LatencySnapshotStore(path).LoadAsync());
+        Assert.False(File.Exists(path));
+        Assert.True(File.Exists(path + ".unreadable"));
+    }
+
     [Fact]
     public async Task AResourceWithNoRestorerIsKeptRatherThanQuietlyForgotten()
     {
