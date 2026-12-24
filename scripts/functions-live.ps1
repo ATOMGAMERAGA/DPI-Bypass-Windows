@@ -1,0 +1,519 @@
+# Uses every switch, list and button of the installed app on this machine, the way a person
+# would, and looks at Windows itself for the answer: the name servers, the hosts file, the
+# tasks, the settings on disk. What the window claims is only half of it.
+param(
+    [Parameter(Mandatory)] [string] $App,
+    [Parameter(Mandatory)] [string] $Out,
+    [string[]] $Only
+)
+
+$ErrorActionPreference = 'Stop'
+New-Item -ItemType Directory -Force $Out | Out-Null
+$Out = (Resolve-Path $Out).Path
+Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes, WindowsBase
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class Win
+{
+    [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string kind, string title);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr window, uint message, IntPtr first, IntPtr second);
+    [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect value);
+}
+'@
+[void][Win]::SetProcessDpiAwarenessContext([IntPtr](-4))
+
+$state = Join-Path $env:ProgramData 'DPI Bypass'
+$file = Join-Path $state 'settings.json'
+$hosts = Join-Path $env:SystemRoot 'System32\drivers\etc\hosts'
+$run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$adapter = (Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric | Select-Object -First 1).ifIndex
+$guid = (Get-NetAdapter -InterfaceIndex $adapter).InterfaceGuid
+$script:failed = [Collections.Generic.List[string]]::new()
+$script:shots = 0
+
+# --- looking -------------------------------------------------------------------------
+
+function Setting([string] $Name) { (Get-Content $file -Raw | ConvertFrom-Json).$Name }
+function Servers { @((Get-DnsClientServerAddress -InterfaceIndex $adapter -AddressFamily IPv4).ServerAddresses) -join ',' }
+function Fixed-Servers { (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$guid").NameServer }
+function Logon-Task { Get-ScheduledTask -TaskName 'DpiBypass-Autostart' -ErrorAction Ignore }
+function Logon-Entry { (Get-ItemProperty $run).'DPI Bypass' }
+function Windows-Of-App { @(Get-Process DpiBypass -ErrorAction Ignore) }
+function Opens([string] $Url) {
+    try { [int](Invoke-WebRequest $Url -TimeoutSec 15 -SkipHttpErrorCheck -MaximumRedirection 3).StatusCode -gt 0 } catch { $false }
+}
+
+function Root { [Windows.Automation.AutomationElement]::FromHandle($script:window) }
+function Find([string] $Name, [string] $Type) {
+    $named = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty), $Name
+    foreach ($found in (Root).FindAll('Descendants', $named)) {
+        if (-not $Type -or $found.Current.ControlType.ProgrammaticName -eq "ControlType.$Type") { return $found }
+    }
+}
+function Texts {
+    $kind = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ControlTypeProperty), ([Windows.Automation.ControlType]::Text)
+    @((Root).FindAll('Descendants', $kind) | ForEach-Object { $_.Current.Name })
+}
+function Says([string] $Pattern) { @(Texts) -match $Pattern }
+function Enabled([string] $Name) { $found = Find $Name 'Button'; $found -and $found.Current.IsEnabled }
+function Is-On([string] $Name) { (Find $Name 'CheckBox').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On' }
+function Chosen([string] $Name) {
+    $found = Find $Name
+    @($found.GetCurrentPattern([Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection() | ForEach-Object { $_.Current.Name }) -join ','
+}
+
+# --- doing ---------------------------------------------------------------------------
+
+function Page([string] $Name) {
+    (Find $Name 'TabItem').GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Start-Sleep -Milliseconds 900
+}
+function Press([string] $Name) {
+    $found = Find $Name 'Button'
+    if (-not $found) { throw "no button '$Name'" }
+    $found.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+function Flip([string] $Name) { (Find $Name 'CheckBox').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle() }
+function Write-In([string] $Name, [string] $Text) { (Find $Name 'Edit').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($Text) }
+function Open-All {
+    $kind = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::IsExpandCollapsePatternAvailableProperty), $true
+    foreach ($found in (Root).FindAll('Descendants', $kind)) {
+        if ($found.Current.ClassName -ne 'Expander') { continue }
+        $pattern = $found.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
+        if ($pattern.Current.ExpandCollapseState -eq 'Collapsed') { $pattern.Expand() }
+    }
+    Start-Sleep -Milliseconds 700
+}
+function Items([string] $List) {
+    $found = Find $List
+    $pattern = $null
+    if ($found.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref] $pattern)) { $pattern.Expand(); Start-Sleep -Milliseconds 400 }
+    $kind = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ControlTypeProperty), ([Windows.Automation.ControlType]::ListItem)
+    @($found.FindAll('Descendants', $kind))
+}
+function Choose([string] $List, [string] $Like) {
+    $item = Items $List | Where-Object { $_.Current.Name -match $Like } | Select-Object -First 1
+    if (-not $item) { throw "'$List' has nothing like '$Like': $((Items $List | ForEach-Object { $_.Current.Name }) -join ' | ')" }
+    $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    $pattern = $null
+    if ((Find $List).TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref] $pattern)) { try { $pattern.Collapse() } catch { } }
+    Start-Sleep -Milliseconds 300
+}
+
+function Shot([string] $Name) {
+    $rect = New-Object Win+Rect
+    if (-not [Win]::GetWindowRect($script:window, [ref] $rect) -or $rect.Right -le $rect.Left) { return }
+    $bitmap = New-Object Drawing.Bitmap ($rect.Right - $rect.Left), ($rect.Bottom - $rect.Top)
+    $canvas = [Drawing.Graphics]::FromImage($bitmap)
+    $canvas.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size)
+    $canvas.Dispose()
+    $script:shots++
+    $bitmap.Save((Join-Path $Out ('{0:000}-{1}.jpg' -f $script:shots, ($Name -replace '[^\w]+', '-'))), [Drawing.Imaging.ImageFormat]::Jpeg)
+    $bitmap.Dispose()
+}
+
+# True within $Within seconds, and then still true for $Stays more: a switch that turns
+# itself back, and a message that is gone before it can be read, both start out right.
+function Check([string] $What, [scriptblock] $Is, [int] $Within = 8, [int] $Stays = 0, [scriptblock] $Tell) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $why = ''
+    $good = $false
+    do {
+        try { $good = [bool](& $Is); $why = '' } catch { $good = $false; $why = $_.Exception.Message }
+        if ($good) { break }
+        Start-Sleep -Milliseconds 300
+    } while ($clock.Elapsed.TotalSeconds -lt $Within)
+    $took = $clock.Elapsed.TotalSeconds
+    if ($good -and $Stays) {
+        $clock.Restart()
+        while ($good -and $clock.Elapsed.TotalSeconds -lt $Stays) {
+            Start-Sleep -Milliseconds 250
+            try { $good = [bool](& $Is) } catch { $good = $false; $why = $_.Exception.Message }
+        }
+        if (-not $good) { $why = "true at first, no longer after $([int]$clock.Elapsed.TotalSeconds) s. $why" }
+    }
+    if (-not $good -and $Tell) { try { $why += " [$(& $Tell)]" } catch { $why += " [$($_.Exception.Message)]" } }
+    Write-Host ('{0} {1} ({2:0.0} s) {3}' -f ($good ? 'ok  ' : 'FAIL'), $What, $took, $why)
+    if (-not $good) { $script:failed.Add($What); try { Shot $What } catch { } }
+}
+
+function Part([string] $Name, [scriptblock] $Body) {
+    if ($Only -and $Only -notcontains $Name) { return }
+    Write-Host "== $Name"
+    try { & $Body } catch {
+        Write-Host "FAIL $Name stopped: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
+        $script:failed.Add("$Name stopped")
+        try { Shot "$Name-stopped" } catch { }
+    }
+}
+
+function Start-App([string] $With = '') {
+    # A build machine is an administrator, and the app shows no window to one.
+    runas.exe /trustlevel:0x20000 "`"$App`" $With" | Out-Null
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($clock.Elapsed.TotalSeconds -lt 40) {
+        $found = [Win]::FindWindowW([NullString]::Value, 'DPI Bypass')
+        if ($found -ne [IntPtr]::Zero -and [Win]::IsWindowVisible($found)) { $script:window = $found; Start-Sleep 3; return }
+        Start-Sleep -Milliseconds 100
+    }
+    throw 'The window never came.'
+}
+function Stop-App {
+    Windows-Of-App | Stop-Process -Force -ErrorAction SilentlyContinue
+    Get-Process DpiBypass.Recovery -ErrorAction Ignore | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep 2
+}
+function Set-Settings([hashtable] $Values) {
+    New-Item -ItemType Directory -Force $state | Out-Null
+    $Values | ConvertTo-Json | Set-Content $file -Encoding utf8
+    icacls $state /grant '*S-1-5-32-545:(OI)(CI)F' /T /Q | Out-Null
+}
+$quiet = @{ StartEngineOnLaunch = $false; StartWithWindows = $true; CheckForUpdates = $false; MicaIntroduced = $true; Appearance = 'Mica'
+    WelcomeCompleted = $true; ShowWelcomeOnStartup = $false; HasShownWindow = $true }
+
+function Connect { Page 'Durum'; Press 'Korumayı aç' }
+function Is-Open { [bool](Find 'Korumayı kapat' 'Button') }
+
+$before = Servers
+$beforeFixed = Fixed-Servers
+Write-Host "adapter $adapter, servers '$before', set by hand: '$beforeFixed'"
+
+try {
+    Part 'installed' {
+        Check 'The logon task is there' { Logon-Task }
+        Check 'The logon entry is there' { Logon-Entry }
+        Check 'The permission task is there' { Get-ScheduledTask -TaskName 'DpiBypass-Engine-*' -ErrorAction Ignore }
+    }
+
+    Part 'switches' {
+        Stop-App; Set-Settings $quiet; Start-App
+        foreach ($name in 'Durum', 'Neler korunsun', 'Siteler', 'Yöntem', 'Ayarlar', 'Günlük') {
+            Page $name; Open-All
+            (Root).FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | ForEach-Object {
+                "$($_.Current.ControlType.ProgrammaticName)`t$($_.Current.Name)`t$($_.Current.IsEnabled)" } | Set-Content (Join-Path $Out "page-$name.txt")
+        }
+        $switches = @(
+            @('Neler korunsun', "QUIC'i engelle (önerilen)", 'BlockQuicHandshakes'),
+            @('Siteler', 'Yeni engelli siteleri kendiliğinden bul (önerilen)', 'AutoDiscoverBlockedSites'),
+            @('Yöntem', 'Ağ değişince yöntemi kendiliğinden yeniden ara', 'AutoTuneOnNetworkChange'),
+            @('Yöntem', 'Her otomatik taramada hızı da ölç', 'MeasureThroughputDuringTuning'),
+            @('Ayarlar', 'Açılışta pencere gösterme', 'StartMinimised'),
+            @('Ayarlar', 'Uygulama açılınca korumayı da aç', 'StartEngineOnLaunch'),
+            @('Ayarlar', 'Pencereyi kapatınca arka planda çalışmaya devam et', 'MinimiseToTrayOnClose'),
+            @('Ayarlar', 'Açılışta karşılamayı göster', 'ShowWelcomeOnStartup'),
+            @('Ayarlar', 'Yeni sürümleri kendiliğinden denetle', 'CheckForUpdates'),
+            @('Ayarlar', 'Kayıtlı ağlarda otomatik kontrol', 'HotspotDiagnostics'),
+            @('Ayarlar', 'Paylaşılan bağdaştırıcıda giden IPv6 trafiğini kapat', 'VodafoneDropIPv6'),
+            @('Ayarlar', 'Uygulama içi hareketi azalt', 'ReduceMotion'))
+        foreach ($one in $switches) {
+            Page $one[0]; Open-All
+            $was = Is-On $one[1]
+            foreach ($turn in 1, 2) {
+                $want = if ($turn -eq 1) { -not $was } else { $was }
+                Flip $one[1]
+                Check "Switch '$($one[1])' to $want stays" { (Is-On $one[1]) -eq $want } -Within 2 -Stays 3
+                Check "Switch '$($one[1])' to $want is saved" { [bool](Setting $one[2]) -eq $want } -Tell { Setting $one[2] }
+            }
+        }
+    }
+
+    Part 'lists' {
+        Stop-App; Set-Settings $quiet; Start-App
+        foreach ($one in @(@('Yöntem', 'Operatör', 'Superonline|Türk', 'ManualIspProfileId', 'Otomatik'),
+                @('Ayarlar', 'DNS modu', 'Genel', 'DnsMode', 'Şifreli'),
+                @('Ayarlar', 'Yeniden denetleme sıklığı', 'Saatte', 'RecheckIntervalSeconds', '30'))) {
+            Page $one[0]; Open-All
+            $was = Setting $one[3]
+            Choose $one[1] $one[2]
+            Check "List '$($one[1])' is saved" { (Setting $one[3]) -ne $was } -Tell { Setting $one[3] }
+            Check "List '$($one[1])' stays" { (Chosen $one[1]) -match $one[2] } -Within 2 -Stays 3 -Tell { Chosen $one[1] }
+            Choose $one[1] $one[4]
+            Check "List '$($one[1])' goes back" { (Setting $one[3]) -eq $was } -Tell { Setting $one[3] }
+        }
+        Page 'Neler korunsun'
+        foreach ($scope in 'Tüm sistem', 'Yalnızca Discord', 'Discord ve engelli') {
+            $was = Setting 'Scope'
+            Choose 'Koruma kapsamı' $scope
+            Check "Scope '$scope' is saved" { (Setting 'Scope') -ne $was } -Tell { Setting 'Scope' }
+            Check "Scope '$scope' stays" { (Chosen 'Koruma kapsamı') -match $scope } -Within 2 -Stays 3 -Tell { Chosen 'Koruma kapsamı' }
+        }
+        Page 'Ayarlar'
+        foreach ($look in 'Düz', 'Acrylic', 'Mica') {
+            Choose 'Pencere görünümü' $look
+            Check "Look '$look' is saved" { (Setting 'Appearance') -match (@{ 'Düz' = 'Plain' }[$look] ?? $look) } -Tell { Setting 'Appearance' }
+        }
+    }
+
+    Part 'logon' {
+        Stop-App; Set-Settings $quiet; Start-App
+        Page 'Ayarlar'
+        $name = 'Windows açılışında başlat'
+        Check 'Starting with Windows shows as on' { Is-On $name } -Stays 3
+        Flip $name
+        Check 'Turned off, the entry is gone' { -not (Logon-Entry) }
+        Check 'Turned off, the task is gone' { -not (Logon-Task) } -Tell { (Logon-Task).Triggers | Out-String }
+        Check 'Turned off, it stays off' { -not (Is-On $name) } -Stays 3
+        Stop-App; Start-App; Page 'Ayarlar'
+        Check 'Still off after a restart' { -not (Is-On $name) } -Stays 8
+        Stop-App
+        runas.exe /trustlevel:0x20000 "`"$App`" --autostart" | Out-Null
+        Start-Sleep 12
+        Check 'Off, a start by Windows does not open the app' { -not (Windows-Of-App) } -Within 1
+        Stop-App; Start-App; Page 'Ayarlar'
+        Flip $name
+        Check 'Turned on, the task is back' { Logon-Task } 20
+        Check 'Turned on, the entry is back' { Logon-Entry } 20
+        Check 'Turned on, it stays on' { Is-On $name } -Stays 3
+    }
+
+    Part 'sites' {
+        Stop-App; Set-Settings $quiet; Start-App
+        Page 'Siteler'
+        foreach ($one in @(@('https://www.ornek-bir.com/yol?a=1', 'ornek-bir.com'), @('  ORNEK-IKI.com. ', 'ornek-iki.com'), @('*.ornek-uc.com:8443', 'ornek-uc.com'))) {
+            Write-In 'Eklenecek alan adı' $one[0]; Press 'Ekle'
+            Check "'$($one[0])' is kept as $($one[1])" { @(Setting 'ExtraDomains') -contains $one[1] } -Tell { @(Setting 'ExtraDomains') -join ',' }
+        }
+        foreach ($wrong in 'abc', 'iki kelime.com', 'http://') {
+            $count = @(Setting 'ExtraDomains').Count
+            Write-In 'Eklenecek alan adı' $wrong; Press 'Ekle'
+            Start-Sleep 2
+            Check "'$wrong' is not taken" { @(Setting 'ExtraDomains').Count -eq $count } -Within 1 -Tell { @(Setting 'ExtraDomains') -join ',' }
+        }
+        Write-In 'Eklenecek alan adı' ''
+        Write-In 'Alan adı ara' 'ornek-bir'
+        Check 'The filter finds the added site' { @(Items 'Korunan alan adları').Count -eq 1 } -Tell { @(Items 'Korunan alan adları').Count }
+        Choose 'Korunan alan adları' 'ornek-bir'
+        Check 'A chosen site can be removed' { Enabled 'Seçileni çıkar' } -Stays 3
+        Press 'Seçileni çıkar'
+        Check 'The removed site is gone' { @(Setting 'ExtraDomains') -notcontains 'ornek-bir.com' }
+        Write-In 'Alan adı ara' 'discord.com'
+        Choose 'Korunan alan adları' '\bdiscord\.com'
+        Press 'Seçileni çıkar'
+        Check 'A shipped site can be left out' { @(Setting 'ExcludedDomains') -contains 'discord.com' }
+        Write-In 'Eklenecek alan adı' 'discord.com'; Press 'Ekle'
+        Check 'And taken back in' { @(Setting 'ExcludedDomains') -notcontains 'discord.com' }
+        Write-In 'Alan adı ara' ''
+    }
+
+    Part 'connect' {
+        Stop-App; Set-Settings $quiet; Start-App
+        Page 'Yöntem'
+        Check 'No scan while it is off' { -not (Enabled 'Yeniden tara') } -Within 1
+        Connect
+        Check 'It opens' { Is-Open } 60 -Tell { Texts | Select-Object -First 25 }
+        Check 'Windows asks our own resolver' { (Servers) -match '127\.0\.0\.1' } 20 -Tell { Servers }
+        Check 'Names resolve' { Resolve-DnsName 'example.com' -Type A -DnsOnly -ErrorAction Stop }
+        Check 'discord.com opens' { Opens 'https://discord.com' } 30
+        Check 'Another site opens' { Opens 'https://example.com' } 30
+        Check 'It stays open' { Is-Open } -Stays 15
+        Shot 'open'
+        Page 'Yöntem'
+        Check 'It can be scanned again' { Enabled 'Yeniden tara' } 40
+        Check 'It can be scanned with the speed' { Enabled 'Hızı da ölçerek yeniden tara' } 40
+        Press 'Yeniden tara'
+        Check 'The scan shows' { (Says 'ölçülüyor|^\d+/\d+ · ') } 15
+        Check 'No second scan meanwhile' { -not (Enabled 'Hızı da ölçerek yeniden tara') } 3
+        Check 'The scan ends' { Enabled 'Yeniden tara' } 240
+        Check 'And says how it went' { -not (Says '^\d+/\d+ · |ölçülüyor…') } -Within 5 -Stays 4 -Tell { Says '^\d+/\d+ · |ölçülüyor…' }
+        Shot 'scanned'
+        Choose 'Aşma yöntemi seçimi' 'arçala|ölme|SNI'
+        Check 'A method chosen by hand is saved' { Setting 'ManualStrategyId' }
+        Check 'And stays chosen' { (Chosen 'Aşma yöntemi seçimi') -match 'arçala|ölme|SNI' } -Within 2 -Stays 4 -Tell { Chosen 'Aşma yöntemi seçimi' }
+        Check 'discord.com still opens' { Opens 'https://discord.com' } 30
+        Choose 'Aşma yöntemi seçimi' 'Otomatik'
+        Check 'Back to automatic' { -not (Setting 'ManualStrategyId') }
+        Check 'That scan ends too' { Enabled 'Yeniden tara' } 240
+        Page 'Durum'; Open-All
+        Press 'discord.com testi'
+        Check 'The test answers' { Says '^discord\.com: ' } 30 -Stays 3
+        Press 'Tüm Discord adresleri'
+        Check 'The long test answers' { Says 'gateway\.discord\.gg: ' } 60
+        Page 'Siteler'
+        Check 'Visited sites are shown' { Page 'Yöntem'; Items 'Son korunan adresler' } 5
+        Page 'Durum'; Press 'Korumayı kapat'
+        Check 'It closes' { Find 'Korumayı aç' 'Button' } 30
+        Check 'The name servers are back' { (Servers) -eq $before -and (Fixed-Servers) -eq $beforeFixed } 20 -Tell { "$(Servers) / $(Fixed-Servers)" }
+        Check 'discord.com opens without it' { Opens 'https://discord.com' } 30
+    }
+
+    Part 'servers' {
+        Stop-App; Set-Settings $quiet; Start-App
+        Connect
+        Check 'It opens' { Is-Open } 60
+        Page 'Ayarlar'
+        Choose 'DNS modu' 'Genel'
+        Check 'Public servers are used at once' { (Servers) -match '1\.1\.1\.1' } 40 -Tell { Servers }
+        Check 'And protection is on again' { Page 'Durum'; Is-Open } 40
+        Page 'Ayarlar'
+        Choose 'DNS modu' 'Sistem'
+        Check 'The own servers are used at once' { (Servers) -eq $before } 40 -Tell { Servers }
+        Check 'And protection is on again after that' { Page 'Durum'; Is-Open } 40
+        Page 'Ayarlar'
+        Choose 'DNS modu' 'Şifreli'
+        Check 'Encrypted again' { (Servers) -match '127\.0\.0\.1' } 40 -Tell { Servers }
+        Check 'discord.com opens' { Opens 'https://discord.com' } 40
+    }
+
+    Part 'crash' {
+        if (-not (Is-Open)) { Connect; Check 'It opens' { Is-Open } 60 }
+        $ours = Windows-Of-App | Where-Object MainWindowHandle -ne 0
+        $ours | Stop-Process -Force
+        Check 'The window dies, the engine leaves' { -not (Windows-Of-App | Where-Object Id -ne $ours.Id) } 40 -Tell { Windows-Of-App | ForEach-Object Id }
+        Check 'And the name servers are back' { (Servers) -eq $before } 60 -Tell { Servers }
+        Start-App; Connect
+        Check 'It opens again' { Is-Open } 90
+        Windows-Of-App | Where-Object MainWindowHandle -eq 0 | Stop-Process -Force
+        Check 'The engine dies, the name servers are back' { (Servers) -eq $before } 90 -Tell { Servers }
+        Check 'The window says so' { Find 'Korumayı aç' 'Button' } 20 -Tell { Texts | Select-Object -First 25 }
+        Shot 'engine-died'
+        Press 'Korumayı aç'
+        Check 'And it can be opened again from there' { Is-Open } 90 -Tell { Texts | Select-Object -First 25 }
+        Check 'discord.com opens' { Opens 'https://discord.com' } 40
+        Stop-App
+        Check 'Everything killed, the name servers are back' { (Servers) -eq $before } 90 -Tell { Servers }
+    }
+
+    Part 'ads' {
+        $was = Get-FileHash $hosts
+        Stop-App; Set-Settings $quiet; Start-App
+        Page 'Ayarlar'
+        $name = 'Lunar Client reklam engelini etkinleştir'
+        Flip $name
+        Check 'The hosts file has them' { (Get-FileHash $hosts).Hash -ne $was.Hash } 20
+        Check 'The switch stays on' { Is-On $name } 20 -Stays 3
+        Flip $name
+        Check 'The hosts file is as it was' { (Get-FileHash $hosts).Hash -eq $was.Hash } 20 -Tell { Get-Content $hosts -Tail 5 }
+        Check 'The switch stays off' { -not (Is-On $name) } 20 -Stays 3
+    }
+
+    Part 'vodafone' {
+        Stop-App; Set-Settings $quiet; Start-App
+        Page 'Ayarlar'; Open-All
+        $name = "Vodafone Sınırsız Modu'nu etkinleştir"
+        Flip $name
+        Check 'It is on' { Setting 'VodafoneModeEnabled' } 40
+        Check 'The switch stays on' { Is-On $name } 40 -Stays 4
+        Check 'This network is remembered' { @(Setting 'VodafoneModeNetworks').Count -eq 1 }
+        Check 'The rewrite is running' { Says 'TTL.*(çalışıyor|etkin|açık|uygulan)' } 30 -Tell { Says 'TTL' }
+        Check 'Sites still open' { Opens 'https://example.com' } 30
+        Press 'Bağlantıyı kontrol et'
+        Check 'The check ends' { Enabled 'Bağlantıyı kontrol et' } 90
+        Check 'And shows its answer' { Says 'Son kontrol: ' } 10 -Tell { Says 'kontrol' }
+        Shot 'vodafone'
+        Choose 'Kayıtlı ağlar' '.'
+        Check 'The chosen network stays chosen' { Enabled 'Seçili ağı unut' } -Stays 4
+        Press 'Seçili ağı unut'
+        Check 'It is forgotten' { @(Setting 'VodafoneModeNetworks').Count -eq 0 } -Tell { Setting 'VodafoneModeNetworks' | ConvertTo-Json }
+        if (Is-On $name) { Flip $name }
+        Check 'It is off' { -not (Setting 'VodafoneModeEnabled') }
+        Check 'The switch stays off' { -not (Is-On $name) } -Stays 4
+    }
+
+    Part 'ping' {
+        Stop-App; Set-Settings $quiet; Start-App
+        Page 'Ayarlar'; Open-All
+        Press 'Hızlı ölçüm'
+        Check 'The quick test runs' { -not (Enabled 'Hızlı ölçüm') } 5
+        Check 'The quick test ends' { Enabled 'Hızlı ölçüm' } 120
+        Check 'And leaves a number' { Says '^\d+ ms$' } 10
+        Press 'Kayıtlı sonuçları sil'
+        Check 'What it says can be read' { Says 'Kayıtlı gecikme sonuçları silindi|Silinecek kayıtlı' } 5 -Stays 5
+        $name = 'Ping optimizasyonu'
+        Flip $name
+        Check 'It is on' { Setting 'LowLatencyMode' } 30
+        Check 'The switch stays on' { Is-On $name } 5 -Stays 6
+        Check 'It settles' { Enabled 'Hızlı ölçüm' } 420
+        Shot 'ping'
+        Check 'Sites still open' { Opens 'https://example.com' } 30
+        Choose 'Ölçüm hedefi' 'Özel'
+        Write-In 'Sunucu adresi' 'udp://1.1.1.1:7777'
+        Check 'A server of your own is saved' { (Setting 'Latency').TargetHost -eq '1.1.1.1' } -Tell { Setting 'Latency' | ConvertTo-Json -Compress }
+        Choose 'Ölçüm hedefi' 'Çalışan'
+        Press 'Yenile'
+        Start-Sleep 3
+        $items = @(Items 'Ölçülecek uygulama')
+        Write-Host "programs offered: $($items.Count)"
+        if ($items.Count) {
+            $first = $items[0].Current.Name
+            Choose 'Ölçülecek uygulama' ([regex]::Escape($first))
+            Press 'Yenile'
+            Check 'The chosen program stays chosen' { (Chosen 'Ölçülecek uygulama') -eq $first } 5 -Stays 5 -Tell { Chosen 'Ölçülecek uygulama' }
+        }
+        Choose 'Ölçüm hedefi' 'Genel'
+        Flip $name
+        Check 'It is off' { -not (Setting 'LowLatencyMode') } 60
+        Check 'The switch stays off' { -not (Is-On $name) } 60 -Stays 4
+    }
+
+    Part 'tray' {
+        Stop-App; Set-Settings $quiet; Start-App
+        [void][Win]::PostMessageW($script:window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+        Check 'Closing hides the window' { -not [Win]::IsWindowVisible($script:window) }
+        Check 'The app goes on' { Windows-Of-App } -Stays 3
+        $was = (Windows-Of-App).Id
+        Start-App
+        Check 'Starting it again brings the window back' { [Win]::IsWindowVisible($script:window) }
+        Check 'And no second copy' { -not (Compare-Object $was (Windows-Of-App).Id) } 10 -Tell { "$was -> $((Windows-Of-App).Id)" }
+        Page 'Ayarlar'; Flip 'Pencereyi kapatınca arka planda çalışmaya devam et'
+        Check 'Saved' { -not (Setting 'MinimiseToTrayOnClose') }
+        [void][Win]::PostMessageW($script:window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+        Check 'Now closing ends it' { -not (Windows-Of-App) } 30 -Tell { Windows-Of-App | ForEach-Object Id }
+        Set-Settings ($quiet + @{ StartMinimised = $true })
+        runas.exe /trustlevel:0x20000 "`"$App`" --autostart" | Out-Null
+        Start-Sleep 12
+        $found = [Win]::FindWindowW([NullString]::Value, 'DPI Bypass')
+        Check 'Started by Windows it stays out of sight' { (Windows-Of-App) -and -not ($found -ne [IntPtr]::Zero -and [Win]::IsWindowVisible($found)) } -Within 1
+    }
+
+    Part 'commands' {
+        Stop-App; Set-Settings $quiet; Start-App
+        foreach ($line in 'status', 'domains', 'domains add komut-ornek.com', 'domains remove komut-ornek.com', 'strategies', 'isps', 'version', 'help',
+            'enable', 'status', 'test', 'latency status', 'vodafone status', 'hotspot', 'disable', 'bilinmeyen') {
+            $said = Join-Path $Out ('command-' + ($line -replace '\W+', '-') + '.txt')
+            $process = Start-Process $App $line -PassThru -RedirectStandardOutput $said -WindowStyle Hidden
+            $ended = $process.WaitForExit(90000)
+            if (-not $ended) { $process | Stop-Process -Force }
+            Write-Host "$($ended ? 'ok  ' : 'FAIL') command '$line' -> $($process.ExitCode): $((Get-Content $said -TotalCount 6 -ErrorAction Ignore) -join ' / ')"
+            if (-not $ended) { $script:failed.Add("command $line") }
+        }
+        Check 'The name servers are back' { (Servers) -eq $before } 30 -Tell { Servers }
+    }
+
+    Part 'log' {
+        Stop-App; Set-Settings $quiet; Start-App
+        Page 'Günlük'
+        Check 'It has lines' { (Items 'Günlük satırları').Count -gt 3 }
+        Write-In 'Günlükte ara' 'Sürüm'
+        Check 'The search narrows it' { $found = @(Items 'Günlük satırları'); $found.Count -ge 1 -and -not ($found | Where-Object { $_.Current.Name -notmatch 'sürüm' }) } 5 -Tell { (Items 'Günlük satırları').Count }
+        Write-In 'Günlükte ara' ''
+        Press 'Görünümü temizle'
+        Check 'It can be cleared' { @(Items 'Günlük satırları').Count -lt 4 }
+    }
+
+    Part 'removed' {
+        Stop-App; Set-Settings $quiet; Start-App
+        Connect
+        Check 'It opens' { Is-Open } 60
+        $remover = Get-ChildItem (Split-Path $App) -Filter 'unins*.exe' | Select-Object -First 1
+        $process = Start-Process $remover.FullName '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+        Check 'The uninstaller ends' { $process.HasExited } 240
+        Check 'The app is gone' { -not (Test-Path $App) } 30
+        Check 'Nothing is left running' { -not (Get-Process DpiBypass* -ErrorAction Ignore) } 30
+        Check 'The name servers are back' { (Servers) -eq $before -and (Fixed-Servers) -eq $beforeFixed } 60 -Tell { "$(Servers) / $(Fixed-Servers)" }
+        Check 'No task is left' { -not (Get-ScheduledTask -TaskName 'DpiBypass-*' -ErrorAction Ignore) } 10 -Tell { (Get-ScheduledTask 'DpiBypass-*').TaskName }
+        Check 'No logon entry is left' { -not (Logon-Entry) }
+        Check 'No driver is left' { -not (Get-Service WinDivert -ErrorAction Ignore) } 10
+        Check 'Sites still open' { Opens 'https://example.com' } 30
+    }
+}
+finally {
+    Stop-App
+    Get-ChildItem (Join-Path $state 'logs') -File -ErrorAction SilentlyContinue | Copy-Item -Destination $Out
+    Write-Host "== $($script:failed.Count) failed"
+    $script:failed | ForEach-Object { Write-Host "   $_" }
+}
+exit [Math]::Min(1, $script:failed.Count)
