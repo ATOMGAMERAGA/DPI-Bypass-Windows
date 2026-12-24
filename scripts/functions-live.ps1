@@ -34,6 +34,8 @@ $adapter = (Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetri
 $guid = (Get-NetAdapter -InterfaceIndex $adapter).InterfaceGuid
 $script:failed = [Collections.Generic.List[string]]::new()
 $script:shots = 0
+$policy = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+$script:asked = $policy.EnableLUA -eq 1
 
 # --- looking -------------------------------------------------------------------------
 
@@ -160,9 +162,20 @@ function Part([string] $Name, [scriptblock] $Body) {
     }
 }
 
+# A build machine is an administrator, and the app shows no window to one. A task gives it
+# the same reduced rights a click in the Start menu does, from which Windows can still be
+# asked for more; runas takes them away for good.
+function Open-App([string] $With = '') {
+    if (-not $script:asked) { runas.exe /trustlevel:0x20000 "`"$App`" $With" | Out-Null; return }
+    $what = @{ Execute = $App; WorkingDirectory = (Split-Path $App) }
+    if ($With) { $what.Argument = $With }
+    Register-ScheduledTask -TaskName 'FunctionsLive' -Force -Action (New-ScheduledTaskAction @what) `
+        -Settings (New-ScheduledTaskSettingsSet -Priority 4 -MultipleInstances Parallel) `
+        -Principal (New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited) | Out-Null
+    Start-ScheduledTask -TaskName 'FunctionsLive'
+}
 function Start-App([string] $With = '') {
-    # A build machine is an administrator, and the app shows no window to one.
-    runas.exe /trustlevel:0x20000 "`"$App`" $With" | Out-Null
+    Open-App $With
     $clock = [Diagnostics.Stopwatch]::StartNew()
     while ($clock.Elapsed.TotalSeconds -lt 40) {
         $found = [Win]::FindWindowW([NullString]::Value, 'DPI Bypass')
@@ -189,7 +202,7 @@ function Is-Open { [bool](Find 'Korumayı kapat' 'Button') }
 
 $before = Servers
 $beforeFixed = Fixed-Servers
-Write-Host "adapter $adapter, servers '$before', set by hand: '$beforeFixed'"
+Write-Host "adapter $adapter, servers '$before', set by hand: '$beforeFixed', permission asked: $($policy.EnableLUA)/$($policy.ConsentPromptBehaviorAdmin)"
 
 try {
     Part 'installed' {
@@ -279,7 +292,7 @@ try {
         Stop-App; Start-App; Page 'Ayarlar'
         Check 'Still off after a restart' { -not (Is-On $name) } -Stays 8
         Stop-App
-        runas.exe /trustlevel:0x20000 "`"$App`" --autostart" | Out-Null
+        Open-App '--autostart'
         Start-Sleep 12
         Check 'Off, a start by Windows does not open the app' { -not (Windows-Of-App) } -Within 1
         Stop-App; Start-App; Page 'Ayarlar'
@@ -513,7 +526,7 @@ try {
         [void][Win]::PostMessageW($script:window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
         Check 'Now closing ends it' { -not (Windows-Of-App) } 30 -Tell { Windows-Of-App | ForEach-Object Id }
         Set-Settings ($quiet + @{ StartMinimised = $true })
-        runas.exe /trustlevel:0x20000 "`"$App`" --autostart" | Out-Null
+        Open-App '--autostart'
         Start-Sleep 12
         $found = [Win]::FindWindowW([NullString]::Value, 'DPI Bypass')
         Check 'Started by Windows it stays out of sight' { (Windows-Of-App) -and -not ($found -ne [IntPtr]::Zero -and [Win]::IsWindowVisible($found)) } -Within 1
@@ -637,7 +650,10 @@ try {
         $was = (Get-Item $App).VersionInfo.FileVersion
         Press 'İndir ve kur'
         Check 'It downloads' { Find 'İndirmeyi iptal et' 'Button' } 10
-        Check 'The new version is in place' { (Get-Item $App).VersionInfo.FileVersion -ne $was } 240 -Tell { (Get-Item $App).VersionInfo.FileVersion }
+        Check 'The new version is in place' { (Get-Item $App).VersionInfo.FileVersion -ne $was } 240 -Tell {
+            (Get-Item $App).VersionInfo.FileVersion
+            Get-ChildItem $env:TEMP, "$env:LOCALAPPDATA\Temp" -Filter 'Setup Log*.txt' -ErrorAction Ignore | Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content -Tail 25
+        }
         Check 'And the app is back' { $script:window = Window-Called 'DPI Bypass'; $script:window -and (Find 'Durum' 'TabItem') } 120
         Shot 'updated'
         Check 'Its settings are still there' { (Setting 'WelcomeCompleted') -and -not (Setting 'StartEngineOnLaunch') }
