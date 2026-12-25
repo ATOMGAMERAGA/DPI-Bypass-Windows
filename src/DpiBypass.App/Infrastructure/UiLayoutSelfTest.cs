@@ -875,6 +875,32 @@ internal static class UiLayoutSelfTest
         Pump(300, () => { });
         Require(pressed.IsSelected, "A press on a page's name did not open it.");
         Require(System.Windows.Input.FocusManager.GetFocusedElement(window) is TabItem, "Opening a page put the keyboard into it.");
+
+        // Tab goes from a page's name through everything on that page, and back to the name.
+        for (var page = 0; page < tabs.Items.Count; page++)
+        {
+            tabs.SelectedIndex = page;
+            Pump(100, () => { });
+            var name = (TabItem)tabs.Items[page];
+            name.Focus();
+            var stops = new List<string>();
+            while (stops.Count < 150)
+            {
+                var at = (UIElement)System.Windows.Input.FocusManager.GetFocusedElement(window);
+                at.MoveFocus(new System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.Next));
+                var next = (FrameworkElement)System.Windows.Input.FocusManager.GetFocusedElement(window);
+                if (ReferenceEquals(next, name)) break;
+                var peer = System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(next);
+                var said = peer?.GetName();
+                Require(next is not TabItem, $"Tab on page {page} went on to the page '{said}'.");
+                Require(!string.IsNullOrWhiteSpace(said), $"Tab on page {page} stops at a {next.GetType().Name} without a name, after '{stops.LastOrDefault()}'.");
+                stops.Add(said!);
+            }
+
+            Require(stops.Count is > 1 and < 150, $"Tab on page {page} stops at {stops.Count} things.");
+            Require(tabs.SelectedIndex == page, $"Tab on page {page} opened page {tabs.SelectedIndex}.");
+        }
+
         tabs.SelectedIndex = 4;
         Pump(300, () => { });
 

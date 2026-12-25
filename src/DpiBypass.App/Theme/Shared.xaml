@@ -451,7 +451,10 @@
                               clipped. Nothing here needs TabPanel's multi-row wrapping,
                               which only ever applies to Top/Bottom placement anyway.
                             -->
+                            <!-- One stop for Tab: from a page's name it goes into the page. The
+                                 arrows go from page to page. -->
                             <StackPanel IsItemsHost="True"
+                                        KeyboardNavigation.TabNavigation="Once"
                                         Orientation="Vertical"
                                         Margin="12,6,10,12"
                                         UseLayoutRounding="True"

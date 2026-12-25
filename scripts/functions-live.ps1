@@ -510,7 +510,7 @@ try {
             $mine = (Root).Current.ProcessId
             (Find $page 'TabItem').SetFocus()
             $names = @(); $hidden = @()
-            foreach ($i in 1..70) {
+            foreach ($i in 1..150) {
                 Beat "keys $page"
                 [Windows.Forms.SendKeys]::SendWait('{TAB}'); Start-Sleep -Milliseconds 60
                 $now = [Windows.Automation.AutomationElement]::FocusedElement
@@ -521,7 +521,7 @@ try {
                 if ($now.Current.IsOffscreen) { $hidden += $name }
             }
             Write-Host "     $page, $($names.Count) stops: $($names -join ' | ')"
-            Check "The keyboard goes round $page" { $names.Count -ge 3 -and $names.Count -lt 70 -and $names -notcontains '(another program)' } 1
+            Check "The keyboard goes round $page" { $names.Count -ge 3 -and $names.Count -lt 150 -and $names -notcontains '(another program)' -and -not ($names -match '^TabItem ') } 1
             Check "And shows where it is on $page" { $hidden.Count -eq 0 } 1 -Tell { $hidden -join ' | ' }
             Check "And everything it stops at on $page has a name" { -not ($names -match '^\w+ $') } 1
         }
