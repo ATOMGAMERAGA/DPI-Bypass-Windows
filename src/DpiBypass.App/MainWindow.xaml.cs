@@ -41,6 +41,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         StartupTrace.Mark("MainWindow ctor · InitializeComponent bitti");
         DataContext = viewModel;
+        FitScreen();
 
 #pragma warning disable WPF0001 // Fluent theming is still marked experimental.
         ThemeMode = ThemeMode.System;
@@ -70,6 +71,24 @@ public partial class MainWindow : Window
         AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler((_, _) => UsedOnBackdrop |= _backdropActive), handledEventsToo: true);
         Readiness = WindowReadiness.Created;
         StartupTrace.Mark("MainWindow ctor bitti");
+    }
+
+    /// <summary>
+    /// No larger than the screen. A laptop at 150 % has 670 units of height to give, and a
+    /// centred window that wants more loses its title bar above the top edge.
+    /// </summary>
+    private void FitScreen()
+    {
+        var area = SystemParameters.WorkArea;
+        if (area.Width < 320 || area.Height < 240)
+        {
+            return;
+        }
+
+        MinWidth = Math.Min(MinWidth, area.Width);
+        MinHeight = Math.Min(MinHeight, area.Height);
+        Width = Math.Min(Width, area.Width);
+        Height = Math.Min(Height, area.Height);
     }
 
     public event Action? CloseToTrayRequested;

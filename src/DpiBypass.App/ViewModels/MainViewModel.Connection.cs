@@ -205,6 +205,13 @@ public sealed partial class MainViewModel
             return;
         }
 
+        // Cancelled, and not yet back to how it was.
+        if (_opening && _connectionSnapshot.Phase is Core.Connection.ConnectionPhase.Cancelling
+            && _service.State is not ProtectionState.Stopped)
+        {
+            return;
+        }
+
         var generation = _connectionSnapshot.Generation;
 
         switch (_service.State)
@@ -277,6 +284,7 @@ public sealed partial class MainViewModel
             $"{index}/{total} · {name}");
 
     private bool _retrying;
+    private bool _opening;
 
     /// <summary>
     /// The ring. After a failure it says "Yeniden dene", and what there is to try again
@@ -341,10 +349,14 @@ public sealed partial class MainViewModel
         var previous = Interlocked.Exchange(ref _connectionCancellation, cancellation);
         previous?.Dispose();
 
+        _opening = true;
         IsBusy = true;
         try
         {
             await _service.StartAsync(cancellation.Token).ConfigureAwait(true);
+
+            // It may just have managed to open before it heard.
+            cancellation.Token.ThrowIfCancellationRequested();
 
             // What the engine settled on decides the ending, not the fact that StartAsync
             // returned: it returns just as happily on a network where nothing got through.
@@ -352,7 +364,19 @@ public sealed partial class MainViewModel
         }
         catch (OperationCanceledException)
         {
-            _connection.Settle(_connection.Current.Generation, "İptal edildi.");
+            // The call ends the moment it is cancelled; the engine is still putting things
+            // back, and says "opening" while it does. The screen waits for it.
+            var cancelling = _connection.Current.Generation;
+            try
+            {
+                await _service.StopAsync().ConfigureAwait(true);
+                _connection.Settle(cancelling, "İptal edildi.");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("İptal edilen açılış geri alınamadı", ex);
+                _connection.Report(cancelling, Core.Connection.ConnectionPhase.Failed, "Tam olarak durdurulamadı", UserMessages.For(ex));
+            }
         }
         catch (Exception ex)
         {
@@ -363,6 +387,7 @@ public sealed partial class MainViewModel
         }
         finally
         {
+            _opening = false;
             IsBusy = false;
 
             if (ReferenceEquals(Volatile.Read(ref _connectionCancellation), cancellation))

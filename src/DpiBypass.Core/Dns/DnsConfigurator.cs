@@ -659,6 +659,35 @@ public sealed class DnsConfigurator
         }
     }
 
+    /// <summary>
+    /// The name servers this machine would be using without us: the ones somebody chose,
+    /// otherwise the ones the network hands out.
+    /// </summary>
+    public IReadOnlyList<IPEndPoint> NetworkServers()
+    {
+        var kept = LoadSnapshot() ?? [];
+        var found = new List<IPEndPoint>();
+
+        foreach (var (id, _) in Present())
+        {
+            var row = kept.FirstOrDefault(snapshot => string.Equals(snapshot.Id, id, StringComparison.OrdinalIgnoreCase));
+            foreach (var v6 in new[] { false, true })
+            {
+                var configured = Configured(id, v6);
+                var chosen = FilterOurOwn(v6 ? row?.OriginalV6 : row?.OriginalV4);
+                if (chosen.Length == 0) chosen = FilterOurOwn(configured?.HandedOut);
+                if (chosen.Length == 0 && row is null) chosen = FilterOurOwn(configured?.Chosen);
+
+                foreach (var server in chosen)
+                {
+                    if (IPAddress.TryParse(server, out var address)) found.Add(new IPEndPoint(address, 53));
+                }
+            }
+        }
+
+        return [.. found.Distinct().OrderBy(server => server.AddressFamily == AddressFamily.InterNetworkV6)];
+    }
+
     /// <summary>Windows separates these with commas in one place and spaces in another.</summary>
     internal static string[] SplitServers(object? value)
         => (value as string)?.Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];

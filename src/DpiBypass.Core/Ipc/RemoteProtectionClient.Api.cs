@@ -112,7 +112,9 @@ public sealed partial class RemoteProtectionClient : IProtectionController
     public LunarAdBlockState SyncLunarAdBlock() => CallAsync<LunarAdBlockState>(nameof(SyncLunarAdBlock), [], default).GetAwaiter().GetResult();
     public LunarAdBlockState DescribeLunarAdBlock() => _snapshot.LunarAdBlock;
     public void SaveSettings() => SaveSettingsWithoutBlockingWindow();
-    public Task StopAsync(CancellationToken cancellationToken = default) => CallAsync(nameof(StopAsync), [], cancellationToken);
+    /// <remarks>Without a helper nothing is running, and asking for one would ask for permission too.</remarks>
+    public Task StopAsync(CancellationToken cancellationToken = default)
+        => _rpc is null && !_connectionLost && !_isolatedUiTest ? Task.CompletedTask : CallAsync(nameof(StopAsync), [], cancellationToken);
     public bool RetrySave() => SendAndSaveAsync().GetAwaiter().GetResult();
     public DiagnosticSnapshot CaptureDiagnostics() => CallAsync<DiagnosticSnapshot>(nameof(CaptureDiagnostics), [], default).GetAwaiter().GetResult();
     public bool AddDomain(string domain) => CallAsync<bool>(nameof(AddDomain), [domain], default).GetAwaiter().GetResult();

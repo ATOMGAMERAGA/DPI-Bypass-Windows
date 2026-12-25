@@ -78,6 +78,10 @@ public sealed class DnsApplyRecoveryTests
 
         Assert.True(await Configurator([]).ApplyAsync(DnsMode.EncryptedLoopback, false));
 
+        // Ours is in place by now, and what was there before is still known.
+        var known = Configurator(new() { ["wifi"] = (17, 0), ["cable"] = (3, 3) });
+        Assert.DoesNotContain(known.NetworkServers(), server => System.Net.IPAddress.IsLoopback(server.Address));
+
         // The number the Wi-Fi had now belongs to something that was never touched.
         var later = Configurator(new() { ["wifi"] = (5, 0), ["other"] = (17, 17) });
         await later.RestoreAsync();

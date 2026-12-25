@@ -3457,6 +3457,8 @@ public sealed partial class MainViewModel : ObservableObject
 
         DnsSummary = _service.ActiveDnsMode switch
         {
+            DnsMode.EncryptedLoopback when _service.DnsProviderInUse == DohResolver.NetworkProvider =>
+                "Şifreli DNS sunucularına ulaşılamıyor; internet kesilmesin diye ağın kendi DNS sunucusu kullanılıyor.",
             DnsMode.EncryptedLoopback =>
                 $"Şifreli DNS etkin · sağlayıcı: {_service.DnsProviderInUse ?? "Cloudflare"} · "
                     + $"sorgu: {_service.DnsQueriesServed:N0} · önbellek: {_service.DnsCacheHits:N0}",

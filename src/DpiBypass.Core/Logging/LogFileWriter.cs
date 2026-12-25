@@ -325,7 +325,20 @@ public sealed class LogFileWriter : IDisposable
         {
             lock (_fileGate)
             {
-                File.AppendAllText(ResolveFile(stamp, Encoding.UTF8.GetByteCount(text)), text, Encoding.UTF8);
+                var file = ResolveFile(stamp, Encoding.UTF8.GetByteCount(text));
+                for (var attempt = 0; ; attempt++)
+                {
+                    try
+                    {
+                        File.AppendAllText(file, text, Encoding.UTF8);
+                        break;
+                    }
+                    catch (IOException ex) when (attempt < 5 && (ex.HResult & 0xFFFF) is 0x20 or 0x21)
+                    {
+                        // The window and the engine can share this file, and both may be writing.
+                        Thread.Sleep(20);
+                    }
+                }
             }
         }
         catch (IOException)

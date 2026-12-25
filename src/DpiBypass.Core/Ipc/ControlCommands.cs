@@ -232,6 +232,8 @@ public sealed class ControlCommands
 
     private string DescribeDns() => _service.ActiveDnsMode switch
     {
+        Dns.DnsMode.EncryptedLoopback when _service.DnsProviderInUse == Dns.DohResolver.NetworkProvider =>
+            "şifreli sunuculara ulaşılamıyor · ağın kendi sunucusu kullanılıyor",
         Dns.DnsMode.EncryptedLoopback =>
             $"şifreli (DoH) · {_service.DnsProviderInUse ?? "Cloudflare"} · sorgu {_service.DnsQueriesServed:N0}",
         Dns.DnsMode.PublicResolvers => "genel çözümleyiciler",

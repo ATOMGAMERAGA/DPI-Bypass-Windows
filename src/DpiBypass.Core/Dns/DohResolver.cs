@@ -92,6 +92,26 @@ public sealed class DohResolver : IDisposable
     /// <summary>How many endpoints may be racing at once.</summary>
     private const int MaxParallelAttempts = 2;
 
+    /// <summary>What <see cref="ActiveProvider"/> says while <see cref="LastResort"/> is answering.</summary>
+    public const string NetworkProvider = "ağın kendi sunucusu";
+
+    /// <summary>How long the encrypted providers get before the network's own servers are asked too.</summary>
+    internal TimeSpan LastResortDelay { get; init; } = TimeSpan.FromSeconds(4);
+
+    /// <summary>
+    /// Asks somebody else when no encrypted provider answers, or null for never.
+    /// </summary>
+    /// <remarks>
+    /// Every caller goes through here, the probe included: what is measured has to be what
+    /// the browser gets.
+    /// </remarks>
+    public Func<byte[], CancellationToken, Task<byte[]?>>? LastResort { get; init; }
+
+    /// <summary>True from the moment the last resort had to answer until a provider does again.</summary>
+    public bool IsUnreachable => Volatile.Read(ref _unreachable);
+
+    private bool _unreachable;
+
     private static readonly MediaTypeHeaderValue DnsMediaType = new("application/dns-message");
 
     private readonly Lock _clientGate = new();
@@ -261,6 +281,7 @@ public sealed class DohResolver : IDisposable
             _verifiedUrl = null;
         }
 
+        Volatile.Write(ref _unreachable, false);
         RecycleConnections();
     }
 
@@ -340,7 +361,7 @@ public sealed class DohResolver : IDisposable
         if (!DnsMessage.TryBuildCacheKey(query, out var key))
         {
             // Nothing to key on, so nothing to share. It still gets asked.
-            return await SendThroughChainAsync(query, cancellationToken).ConfigureAwait(false);
+            return await SendAsync(query, cancellationToken).ConfigureAwait(false);
         }
 
         UpstreamJob job;
@@ -375,7 +396,7 @@ public sealed class DohResolver : IDisposable
             var shared = query.ToArray();
             DnsMessage.SetId(shared, 0);
             Interlocked.Increment(ref _upstreamQueries);
-            job.Start(SendThroughChainAsync(shared, job.Cancellation.Token));
+            job.Start(SendAsync(shared, job.Cancellation.Token));
         }
 
         try
@@ -422,6 +443,55 @@ public sealed class DohResolver : IDisposable
         if (abandoned)
         {
             job.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// The encrypted providers, and the network's own servers when none of them answers.
+    /// </summary>
+    private async Task<byte[]?> SendAsync(byte[] query, CancellationToken cancellationToken)
+    {
+        if (LastResort is not { } ask)
+        {
+            return await SendThroughChainAsync(query, cancellationToken).ConfigureAwait(false);
+        }
+
+        // Once nobody has answered, the next lookup does not wait as long to find that out
+        // again. The providers are still asked first every time, so their return is noticed.
+        using var racing = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var encrypted = SendThroughChainAsync(query, racing.Token);
+        await Task.WhenAny(encrypted, DelayQuietly(IsUnreachable ? HedgeDelay : LastResortDelay, racing.Token))
+            .ConfigureAwait(false);
+
+        if (encrypted.IsCompletedSuccessfully && encrypted.Result is { } answer)
+        {
+            await racing.CancelAsync().ConfigureAwait(false);
+            return answer;
+        }
+
+        var plain = ask(query, racing.Token);
+        var first = await Task.WhenAny(encrypted, plain).ConfigureAwait(false);
+        var result = await Quietly(first).ConfigureAwait(false)
+            ?? await Quietly(ReferenceEquals(first, plain) ? encrypted : plain).ConfigureAwait(false);
+
+        if (result is not null && plain.IsCompletedSuccessfully && ReferenceEquals(result, plain.Result))
+        {
+            Volatile.Write(ref _unreachable, true);
+            ActiveProvider = NetworkProvider;
+
+            // Good for this moment and not for the next hour: where names are tampered
+            // with, this one may have been.
+            result = DnsMessage.AgeResponseTtls(result, TimeSpan.FromDays(365));
+        }
+
+        await racing.CancelAsync().ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        return result;
+
+        static async Task<byte[]?> Quietly(Task<byte[]?> work)
+        {
+            try { return await work.ConfigureAwait(false); }
+            catch (Exception) { return null; }
         }
     }
 
@@ -713,6 +783,7 @@ public sealed class DohResolver : IDisposable
         }
 
         ActiveProvider = endpoint.Provider;
+        Volatile.Write(ref _unreachable, false);
     }
 
     private void RecordFailure(DohEndpoint endpoint, string reason)

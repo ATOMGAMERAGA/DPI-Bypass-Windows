@@ -867,13 +867,26 @@ public sealed class ConfigStore
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllText(temporary, JsonSerializer.Serialize(value, Options));
 
-            if (File.Exists(path))
+            // A virus scanner or a backup looking at the file holds it for a moment.
+            for (var attempt = 0; ; attempt++)
             {
-                File.Replace(temporary, path, destinationBackupFileName: null);
-            }
-            else
-            {
-                File.Move(temporary, path);
+                try
+                {
+                    if (File.Exists(path))
+                    {
+                        File.Replace(temporary, path, destinationBackupFileName: null);
+                    }
+                    else
+                    {
+                        File.Move(temporary, path);
+                    }
+
+                    break;
+                }
+                catch (IOException ex) when (attempt < 5 && (ex.HResult & 0xFFFF) is 0x20 or 0x21 && File.Exists(temporary))
+                {
+                    Thread.Sleep(40);
+                }
             }
 
             return ConfigSaveResult.Ok;

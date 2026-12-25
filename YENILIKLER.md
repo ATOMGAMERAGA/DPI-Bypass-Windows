@@ -12,9 +12,9 @@ satır en çok 200 karakter. "Neler yapar" listesi yalnızca GitHub sayfasında 
 - Koruma açıkken elektrik giderse internet, uygulamayı açmasan da geri geliyor. Koruma beklenmedik şekilde kapanırsa aynı düğmeden yeniden açabiliyorsun.
 - Güncelleme artık ping düşürmeyi kapatmıyor, kapattığın "Windows açılışında başlat"ı da açmıyor. "Açılışta pencere gösterme" ayarı uygulanıyor.
 - Ping ölçümü kendi Minecraft sunucunu da ölçüyor, VALORANT'ın ekrandaki ping'ini daha doğru okuyor. Bir programa koyduğun gönderme sınırı artık çalışıyor.
-- Adres çubuğundan kopyaladığın bağlantı da listeye doğru ekleniyor; önceden eklenmiş hatalı adresler onarılıyor.
-- Listelerde seçtiğin satır ve uygulamanın verdiği yanıtlar bir saniye sonra kaybolmuyor.
-- Sosyal Erişim Deneyleri penceresi sadeleşti, neyin eksik olduğunu söylüyor ve kapatma düğmesine ilk basışta kapanıyor.
+- Adres çubuğundan kopyaladığın bağlantı da listeye doğru ekleniyor. Listelerde seçtiğin satır bir saniye sonra kaybolmuyor.
+- Pencere küçük ekranlı dizüstülerde de ekrana sığıyor. Yönetici sorusu (UAC) kapalı bilgisayarlarda da uygulama açılıyor.
+- Şifreli DNS sunucularını kapatan okul ve iş yeri ağlarında internet kesilmiyor; Sosyal Erişim Deneyleri penceresi sadeleşti.
 
 ## Neler yapar
 

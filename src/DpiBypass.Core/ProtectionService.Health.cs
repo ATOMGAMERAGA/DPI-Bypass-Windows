@@ -41,42 +41,68 @@ public sealed partial class ProtectionService
                 continue;
             }
 
-            try
-            {
-                var probe = await VerifyAsync(cancellationToken).ConfigureAwait(false);
-                if (probe.Success)
-                {
-                    continue;
-                }
+            await RecheckAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
 
-                if (Internet != InternetState.Online)
-                {
-                    // Not this network's filter: there is no network. The health loop is
-                    // already waiting for one.
-                    continue;
-                }
+    /// <summary>Looks whether the site still opens, and for another method when it does not. Never throws.</summary>
+    private async Task RecheckAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var probe = await VerifyAsync(cancellationToken).ConfigureAwait(false);
 
-                AppLog.Warning($"Düzenli denetim başarısız ({DescribeOutcome(probe.Outcome)}); yöntem yeniden aranıyor.");
-                await TuneAsync(StrategyWorkKind.Automatic, "düzenli denetim başarısız", cancellationToken)
-                    .ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            // Offline is not this network's filter: there is no network. The health loop is
+            // already waiting for one.
+            if (probe.Success || Internet != InternetState.Online)
             {
                 return;
             }
-            catch (OperationCanceledException)
-            {
-                // Superseded, not shut down: the user pressed re-tune, or the machine moved
-                // networks, while this pass was waiting its turn. Returning here would end
-                // the periodic check for the rest of the session over somebody else doing
-                // the very work it was about to do.
-                AppLog.Info("Düzenli denetim, daha yeni bir ayarlama işi tarafından devralındı.");
-            }
-            catch (Exception ex)
-            {
-                AppLog.Error("Düzenli denetim hatası", ex);
-            }
+
+            AppLog.Warning($"Düzenli denetim başarısız ({DescribeOutcome(probe.Outcome)}); yöntem yeniden aranıyor.");
+            await TuneAsync(StrategyWorkKind.Automatic, "düzenli denetim başarısız", cancellationToken)
+                .ConfigureAwait(false);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Shutting down.
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded, not shut down: the user pressed re-tune, or the machine moved
+            // networks, while this pass was waiting its turn.
+            AppLog.Info("Düzenli denetim, daha yeni bir ayarlama işi tarafından devralındı.");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Düzenli denetim hatası", ex);
+        }
+    }
+
+    private bool _encryptedDnsWasUnreachable;
+
+    /// <summary>
+    /// Says so when the encrypted name servers stop or start answering, and looks again
+    /// whether sites open: the names now come from somewhere else.
+    /// </summary>
+    private void NoteEncryptedDns(CancellationToken cancellationToken)
+    {
+        if (_resolver is not { } resolver || resolver.IsUnreachable == _encryptedDnsWasUnreachable)
+        {
+            return;
+        }
+
+        _encryptedDnsWasUnreachable = resolver.IsUnreachable;
+        if (_encryptedDnsWasUnreachable)
+        {
+            AppLog.Warning("Şifreli DNS sunucularının hiçbirine ulaşılamıyor; internet kesilmesin diye ağın kendi DNS sunucusu kullanılıyor.");
+        }
+        else
+        {
+            AppLog.Info("Şifreli DNS sunucularına yeniden ulaşılıyor.");
+        }
+
+        _ = _background.Track(Task.Run(() => RecheckAsync(cancellationToken), CancellationToken.None));
     }
 
     /// <summary>How often the watchdog looks at the parts that can stop on their own.</summary>
@@ -239,6 +265,7 @@ public sealed partial class ProtectionService
 
         RestartSocketWatcherIfNeeded(now);
         ReapplyVodafoneModeIfNeeded(now);
+        NoteEncryptedDns(cancellationToken);
         await RestartDnsProxyIfNeededAsync(now, cancellationToken).ConfigureAwait(false);
         await RestartEngineIfNeededAsync(now, cancellationToken).ConfigureAwait(false);
         await ResumeWhenOnlineAsync(cancellationToken).ConfigureAwait(false);

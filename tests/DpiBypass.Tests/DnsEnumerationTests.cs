@@ -45,6 +45,15 @@ public sealed class DnsEnumerationTests
         };
         var dns = new DnsConfigurator("unused") { Configured = (id, v6) => settings.GetValueOrDefault((id, v6)) };
 
+        var asked = new DnsConfigurator("unused")
+        {
+            Configured = (id, v6) => settings.GetValueOrDefault((id, v6)),
+            Present = () => new() { ["Chosen-id"] = (2, 2), ["Pinned-id"] = (3, 3), ["Unreadable-id"] = (4, 4) },
+        };
+        Assert.Contains(asked.NetworkServers(), server => server.ToString() == "192.168.1.1:53");
+        Assert.Contains(asked.NetworkServers(), server => server.ToString() == "[2620:fe::fe]:53");
+        Assert.True(asked.NetworkServers()[^1].AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6);
+
         var found = await dns.EnumerateAsync(
             [new Adapter("Automatic", 1, 1, ["192.168.1.1", "fe80::1%1"]),
              new Adapter("Chosen", 2, 2, ["9.9.9.9", "1.1.1.1", "2620:fe::fe"]),

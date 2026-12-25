@@ -842,8 +842,12 @@ public sealed partial class ProtectionService : IProtectionController
             // straight back to it, so without a hop the window never gets to paint.
             await Task.Run(async () =>
             {
-                _resolver = new DohResolver();
-                _dnsConfigurator = new DnsConfigurator(AppPaths.StateDirectory, AppLog.InfoSink);
+                var configurator = new DnsConfigurator(AppPaths.StateDirectory, AppLog.InfoSink);
+                _dnsConfigurator = configurator;
+                _resolver = new DohResolver
+                {
+                    LastResort = (query, token) => NetworkDnsClient.AskAsync(configurator.NetworkServers(), query, token),
+                };
                 _tester = new ConnectivityTester(_resolver);
 
                 // Each of these steps is seconds of work, and until the state said what

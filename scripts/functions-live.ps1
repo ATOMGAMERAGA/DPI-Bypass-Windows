@@ -12,7 +12,7 @@ param(
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
-Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes, WindowsBase
+Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes, WindowsBase, PresentationFramework
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
@@ -222,6 +222,12 @@ try {
 
     Part 'switches' {
         Stop-App; Set-Settings $quiet; Start-App
+        Check 'The whole window is on the screen' {
+            $rect = New-Object Win+Rect; [void][Win]::GetWindowRect($script:window, [ref] $rect)
+            $area = [Windows.SystemParameters]::WorkArea
+            # Windows counts an unseen border of a few pixels.
+            $rect.Left -ge $area.Left - 12 -and $rect.Top -ge $area.Top - 1 -and $rect.Right -le $area.Right + 12 -and $rect.Bottom -le $area.Bottom + 12
+        } 3 -Tell { "$($rect.Left),$($rect.Top) $($rect.Right),$($rect.Bottom) on $([Windows.SystemParameters]::WorkArea)" }
         foreach ($name in 'Durum', 'Neler korunsun', 'Siteler', 'Yöntem', 'Ayarlar', 'Günlük') {
             Page $name; Open-All
             (Root).FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | ForEach-Object {
@@ -450,6 +456,7 @@ try {
         # As fast as a finger, and wherever the opening happens to be.
         foreach ($pause in 0, 150, 400, 900, 1500, 2500) {
             Press 'Korumayı aç'
+            Check 'The press is answered' { -not (Enabled 'Korumayı aç') } 5
             Start-Sleep -Milliseconds $pause
             $stop = (Find 'İptal et' 'Button') ?? (Find 'Korumayı kapat' 'Button')
             if ($stop) { try { $stop.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { Write-Host "     $($_.Exception.Message)" } }
@@ -465,21 +472,33 @@ try {
         # A provider nobody can reach, then none of them.
         New-NetFirewallRule -DisplayName 'dpb-live-dns' -Direction Outbound -Action Block -RemoteAddress 1.1.1.1, 1.0.0.1 | Out-Null
         try {
-            Check 'Without Cloudflare names still resolve' { Resolve-DnsName "$([guid]::NewGuid().ToString('N')).example.com" -Type A -DnsOnly -ErrorAction SilentlyContinue; Clear-DnsClientCache; Resolve-DnsName 'www.wikipedia.org' -Type A -DnsOnly -ErrorAction Stop } 30
+            Check 'Without Cloudflare names still resolve' { Resolve-DnsName 'www.wikipedia.org' -Type A -DnsOnly -ErrorAction Stop } 30
             Set-NetFirewallRule -DisplayName 'dpb-live-dns' -RemoteAddress 1.1.1.1, 1.0.0.1, 8.8.8.8, 8.8.4.4, 9.9.9.9, 149.112.112.112
-            Start-Sleep 45
-            Write-Host "     with every provider blocked it says: $((Texts | Select-Object -First 8) -join ' / ')"
+            Start-Sleep 2
+            Check 'With every provider blocked names still resolve' { Resolve-DnsName 'www.iana.org' -Type A -DnsOnly -ErrorAction Stop } 40
+            Check 'And the next one does not take long' { $took = [Diagnostics.Stopwatch]::StartNew(); [void](Resolve-DnsName 'www.debian.org' -Type A -DnsOnly -ErrorAction Stop); $took.Elapsed.TotalSeconds -lt 3 } 20
+            Check 'Sites open' { Opens 'https://discord.com' } 40
+            Page 'Ayarlar'; Open-All
+            Check 'It says where names come from' { Says 'ağın kendi DNS sunucusu kullanılıyor' } 40 -Tell { Says 'DNS' }
+            Page 'Durum'
+            Check 'And that protection is on' { Is-Open } 60 -Stays 10 -Tell { Texts | Select-Object -First 8 }
             Shot 'no-dns'
+            Remove-NetFirewallRule -DisplayName 'dpb-live-dns'
+            Check 'It goes back to the encrypted ones' {
+                [void](Resolve-DnsName "$([guid]::NewGuid().ToString('N')).example.com" -Type A -DnsOnly -ErrorAction SilentlyContinue)
+                Select-String -Path (Join-Path $state 'logs/*.log') -SimpleMatch 'Şifreli DNS sunucularına yeniden ulaşılıyor'
+            } 60
             if (Is-Open) { Press 'Korumayı kapat' }
             Check 'It can still be closed' { Enabled 'Korumayı aç' } 60
             Check 'And names resolve again' { Clear-DnsClientCache; Resolve-DnsName 'www.wikipedia.org' -Type A -DnsOnly -ErrorAction Stop } 30
-        } finally { Remove-NetFirewallRule -DisplayName 'dpb-live-dns' }
+        } finally { Remove-NetFirewallRule -DisplayName 'dpb-live-dns' -ErrorAction Ignore }
 
         foreach ($broken in '{ "StartEngineOnLaunch": tru', '', '[]', 'null', '{"DnsMode":99,"ExtraDomains":null,"SocialAccess":null,"Appearance":"yok","WindowPlacement":7}') {
             Stop-App
             Set-Content $file $broken -Encoding utf8
             Start-App
-            Check "It opens with the settings '$broken'" { Find 'Durum' 'TabItem' } 10
+            if (Enabled 'Atla') { Press 'Atla'; Start-Sleep 2 }
+            Check "It opens with the settings '$broken'" { On-Screen 'Durum' 'TabItem' } 10
             foreach ($page in 'Neler korunsun', 'Siteler', 'Yöntem', 'Ayarlar', 'Günlük', 'Durum') { Page $page }
             Check 'And every page can be opened' { Shown-Page 'Durum' }
         }
