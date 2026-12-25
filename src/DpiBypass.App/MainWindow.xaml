@@ -806,7 +806,7 @@
                                     <Expander.Header>
                                         <TextBlock Text="Elenen adaylar" Style="{StaticResource CaptionStyle}" FontWeight="SemiBold" />
                                     </Expander.Header>
-                                    <ItemsControl ItemsSource="{Binding SelectionRejections}"
+                                    <ItemsControl Focusable="False" ItemsSource="{Binding SelectionRejections}"
                                                   AutomationProperties.Name="Elenen adaylar">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
@@ -1120,7 +1120,7 @@
                                 <!-- The findings as cards. "Desteklenmiyor",
                                      "kullanılmıyor" and "ölçülemedi" each get their own
                                      wording and colour; only a real fault is red. -->
-                                <ItemsControl ItemsSource="{Binding HotspotCards}"
+                                <ItemsControl Focusable="False" ItemsSource="{Binding HotspotCards}"
                                               Margin="0,14,0,0"
                                               Visibility="{Binding HasHotspotResult, Converter={StaticResource BoolToVisibilityConverter}}">
                                     <ItemsControl.ItemsPanel>
@@ -1260,7 +1260,7 @@
                                                    TextWrapping="Wrap"
                                                    Text="Mod yalnızca kaydettiğin ağda çalışır: bilgisayarından giden paketlerin TTL değerini değiştirir, böylece telefondan çıkmış gibi görünürler. Kalıcı bir ayar değişmez; modu kapatınca biter. “Bağlantıyı kontrol et” yalnızca bakar, hiçbir şeyi değiştirmez. Tarifen buradan görülemediği için o satırda “Bilinmiyor” yazar." />
 
-                                        <ItemsControl ItemsSource="{Binding HotspotDetails}" Margin="0,12,0,0">
+                                        <ItemsControl Focusable="False" ItemsSource="{Binding HotspotDetails}" Margin="0,12,0,0">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
                                                     <Grid Margin="0,0,0,6">
@@ -1601,7 +1601,7 @@
                                                    Foreground="{DynamicResource AppDangerBrush}" />
                                 <!-- 4. The numbers. A card with nothing behind it says so
                                              and dims; it never prints a zero nobody measured. -->
-                                        <ItemsControl x:Name="LatencyResultCards" ItemsSource="{Binding LatencyCards}" Margin="0,16,0,0">
+                                        <ItemsControl Focusable="False" x:Name="LatencyResultCards" ItemsSource="{Binding LatencyCards}" Margin="0,16,0,0">
                                             <ItemsControl.ItemsPanel>
                                                 <ItemsPanelTemplate>
                                                     <UniformGrid Columns="2" />
@@ -1662,7 +1662,7 @@
 
                                         <!-- What ran and what did not: the answer to "did it even
                                              try?", which used to be unanswerable from the card. -->
-                                        <ItemsControl ItemsSource="{Binding LatencyLanes}" Margin="0,4,0,0">
+                                        <ItemsControl Focusable="False" ItemsSource="{Binding LatencyLanes}" Margin="0,4,0,0">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
                                                     <Grid Margin="0,0,0,4">
@@ -1717,7 +1717,7 @@
                                                 <TextBlock Text="Ölçüm adımları"
                                                            Style="{StaticResource FieldLabelStyle}"
                                                            Margin="0,0,0,6" />
-                                                <ItemsControl ItemsSource="{Binding LatencyFlow}"
+                                                <ItemsControl Focusable="False" ItemsSource="{Binding LatencyFlow}"
                                                               AutomationProperties.Name="Ölçüm adımları">
                                                     <ItemsControl.ItemTemplate>
                                                         <DataTemplate>
@@ -1768,7 +1768,7 @@
                                             <TextBlock Text="Bulunan uç noktalar (ölçülecek olanı seç)"
                                                        Style="{StaticResource FieldLabelStyle}"
                                                        Margin="0,0,0,4" />
-                                            <ComboBox infra:NestedScrolling.IgnoreWheel="True"
+                                            <ComboBox AutomationProperties.Name="Ölçülecek uç nokta" infra:NestedScrolling.IgnoreWheel="True"
                                                       MinHeight="34"
                                                       MaxWidth="420"
                                                       HorizontalAlignment="Left"
@@ -1789,7 +1789,7 @@
                                         <TextBlock Text="Uygulanan değişiklikler"
                                                    Style="{StaticResource FieldLabelStyle}"
                                                    Margin="0,14,0,4" />
-                                        <ItemsControl ItemsSource="{Binding LatencyAppliedChanges}">
+                                        <ItemsControl Focusable="False" ItemsSource="{Binding LatencyAppliedChanges}">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
                                                     <TextBlock Text="{Binding}"
@@ -1803,7 +1803,7 @@
                                         <TextBlock Text="Tutulmayan değişiklikler"
                                                    Style="{StaticResource FieldLabelStyle}"
                                                    Margin="0,10,0,4" />
-                                        <ItemsControl ItemsSource="{Binding LatencyRejectedChanges}">
+                                        <ItemsControl Focusable="False" ItemsSource="{Binding LatencyRejectedChanges}">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
                                                     <TextBlock Style="{StaticResource CaptionStyle}"
@@ -1888,7 +1888,7 @@
                                         <TextBlock Text="Tercih"
                                                    Style="{StaticResource FieldLabelStyle}"
                                                    Margin="0,12,0,4" />
-                                        <ComboBox infra:NestedScrolling.IgnoreWheel="True"
+                                        <ComboBox AutomationProperties.Name="Gönderme sınırı tercihi" infra:NestedScrolling.IgnoreWheel="True"
                                                   MinHeight="34"
                                                   MaxWidth="320"
                                                   HorizontalAlignment="Left"
@@ -1903,7 +1903,7 @@
                                         <TextBlock Text="Hangi program sınırlansın? Oyununu değil, dosya gönderen programı seç."
                                                    Style="{StaticResource FieldLabelStyle}"
                                                    Margin="0,12,0,4" />
-                                        <ComboBox infra:NestedScrolling.IgnoreWheel="True"
+                                        <ComboBox AutomationProperties.Name="Sınırlanacak program" infra:NestedScrolling.IgnoreWheel="True"
                                                   MinHeight="34"
                                                   MaxWidth="420"
                                                   HorizontalAlignment="Left"
@@ -1925,7 +1925,7 @@
                                                 <TextBlock Text="Gönderme hızın (Mbit/s)"
                                                            Style="{StaticResource FieldLabelStyle}"
                                                            Margin="0,0,0,4" />
-                                                <TextBox MinHeight="34"
+                                                <TextBox AutomationProperties.Name="Gönderme hızın, Mbit/s" MinHeight="34"
                                                          Width="120"
                                                          HorizontalAlignment="Left"
                                                          VerticalContentAlignment="Center"
@@ -1935,7 +1935,7 @@
                                                 <TextBlock Text="İndirme hızın (Mbit/s)"
                                                            Style="{StaticResource FieldLabelStyle}"
                                                            Margin="0,0,0,4" />
-                                                <TextBox MinHeight="34"
+                                                <TextBox AutomationProperties.Name="İndirme hızın, Mbit/s" MinHeight="34"
                                                          Width="120"
                                                          HorizontalAlignment="Left"
                                                          VerticalContentAlignment="Center"

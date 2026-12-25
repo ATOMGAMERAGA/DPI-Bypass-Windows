@@ -31,7 +31,11 @@ public sealed record StrategyOption(string? Id, string Display, string Descripti
     public override string ToString() => Display;
 }
 
-public sealed record ScopeOption(ProtectionScope Scope, string Title, string Description, bool IsRecommended = false);
+public sealed record ScopeOption(ProtectionScope Scope, string Title, string Description, bool IsRecommended = false)
+{
+    // What a screen reader says for the row; of a record it would read out every field.
+    public override string ToString() => $"{Title}. {Description}";
+}
 
 /// <summary>Where a protected domain came from, so the UI can say so.</summary>
 public enum DomainOrigin
@@ -51,6 +55,8 @@ public sealed record DomainEntry(string Domain, DomainOrigin Origin)
     };
 
     public bool CanRemove => true;
+
+    public override string ToString() => $"{Domain}, {OriginLabel}";
 }
 
 /// <summary>One remembered network, and whether it is the one we are on now.</summary>
@@ -58,6 +64,8 @@ public sealed record VodafoneNetworkEntry(string Key, string Display, bool IsCur
 {
     /// <summary>Marks the current network in the list, in words rather than by colour.</summary>
     public string Marker => IsCurrent ? "Şu anki ağ" : string.Empty;
+
+    public override string ToString() => IsCurrent ? $"{Display}, {Marker}" : Display;
 }
 
 /// <summary>One choice in the latency target picker.</summary>
@@ -71,6 +79,8 @@ public sealed record LatencyRejectionEntry(string Change, string Reason, bool Wa
 {
     /// <summary>"Ölçüldü" or "Denenmedi": the two are different facts and read as such.</summary>
     public string Kind => WasMeasured ? "Ölçüldü" : "Denenmedi";
+
+    public override string ToString() => $"{Change}, {Kind}: {Reason}";
 }
 
 /// <summary>
@@ -85,10 +95,15 @@ public sealed record LatencyCard(string Title, string Value, bool Measured, stri
 {
     public static LatencyCard NotMeasured(string title, string note = "Ölçülmedi")
         => new(title, LatencyHeadline.NotMeasured, false, note);
+
+    public override string ToString() => $"{Title}: {Value}";
 }
 
 /// <summary>One lane of the engine, and how far it got on this run.</summary>
-public sealed record LatencyLaneEntry(string Title, string Detail, string State);
+public sealed record LatencyLaneEntry(string Title, string Detail, string State)
+{
+    public override string ToString() => $"{Title}, {State}: {Detail}";
+}
 
 /// <summary>One endpoint discovery found for the chosen application.</summary>
 public sealed record LatencyEndpointEntry(string Key, string Display, string Why)

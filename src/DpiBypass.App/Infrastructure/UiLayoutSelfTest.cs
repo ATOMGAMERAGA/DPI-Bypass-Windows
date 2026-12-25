@@ -882,6 +882,16 @@ internal static class UiLayoutSelfTest
             tabs.SelectedIndex = page;
             Pump(100, () => { });
             var name = (TabItem)tabs.Items[page];
+            foreach (var expander in Descendants<Expander>(name.Content as DependencyObject ?? tabs)) expander.IsExpanded = true;
+            window.UpdateLayout();
+            foreach (var list in Descendants<ItemsControl>(name.Content as DependencyObject ?? tabs))
+            {
+                foreach (var row in list.Items)
+                {
+                    Require(row?.ToString()?.Contains(" { ", StringComparison.Ordinal) != true, $"A screen reader would say '{row}'.");
+                }
+            }
+
             name.Focus();
             var stops = new List<string>();
             while (stops.Count < 150)

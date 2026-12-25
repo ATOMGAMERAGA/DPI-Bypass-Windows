@@ -46,6 +46,8 @@ public sealed record HotspotCheckCard
 
     /// <summary>One sentence of context, when there is one worth giving.</summary>
     public string? Detail { get; init; }
+
+    public override string ToString() => $"{Title}: {Value}";
 }
 
 /// <summary>Whether a check has been run on the network we are looking at.</summary>
