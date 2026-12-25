@@ -46,7 +46,9 @@ public sealed class ControlCommands
 
             case ControlProtocol.Commands.Enable:
                 await _service.StartAsync(cancellationToken).ConfigureAwait(false);
-                return ControlResponse.Success("Koruma açıldı.");
+                return _service.State is ProtectionState.Stopped
+                    ? ControlResponse.Failure($"Koruma açılamadı. {_service.StatusDetail}".TrimEnd())
+                    : ControlResponse.Success("Koruma açıldı.");
 
             case ControlProtocol.Commands.Disable:
                 await _service.StopAsync(cancellationToken).ConfigureAwait(false);
@@ -230,6 +232,8 @@ public sealed class ControlCommands
 
     private string DescribeDns() => _service.ActiveDnsMode switch
     {
+        Dns.DnsMode.EncryptedLoopback when _service.DnsProviderInUse == Dns.DohResolver.NetworkProvider =>
+            "şifreli sunuculara ulaşılamıyor · ağın kendi sunucusu kullanılıyor",
         Dns.DnsMode.EncryptedLoopback =>
             $"şifreli (DoH) · {_service.DnsProviderInUse ?? "Cloudflare"} · sorgu {_service.DnsQueriesServed:N0}",
         Dns.DnsMode.PublicResolvers => "genel çözümleyiciler",

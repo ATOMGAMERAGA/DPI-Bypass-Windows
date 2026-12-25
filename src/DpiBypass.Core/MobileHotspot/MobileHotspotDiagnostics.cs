@@ -395,7 +395,7 @@ public sealed class MobileHotspotDiagnostics : IMobileHotspotDiagnostics
             {
                 return "Bağdaştırıcıdaki IPv6 DNS sunucularını kaldır ya da IPv6'yı yeniden aç. "
                     + "Şifreli DNS'i açıp bağlantıyı yeniden kontrol et. Sorun sürerse "
-                    + "DNS ayarlarının uygulanamadığına ilişkin günlük kaydını inceleyin.";
+                    + "Günlük sayfasındaki DNS satırlarına bak.";
             }
 
             return "DNS ayarlarını sistem varsayılanına al veya şifreli DNS'i kapatıp yeniden dene.";
@@ -404,7 +404,7 @@ public sealed class MobileHotspotDiagnostics : IMobileHotspotDiagnostics
         if (result.MtuLooksReduced == true)
         {
             return "Yalnızca yarım yüklenen sayfa veya takılan büyük aktarım belirtisi varsa, "
-                + "bağdaştırıcı MTU'sunu ölçülen sınıra yakın bir değerle deneyip yeniden doğrulayın; "
+                + "bağdaştırıcı MTU'sunu ölçülen sınıra yakın bir değerle deneyip yeniden doğrula; "
                 + "bu tarama tek başına kalıcı ayar değişikliği gerektirmez.";
         }
 

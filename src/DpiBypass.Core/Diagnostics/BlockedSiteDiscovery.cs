@@ -79,7 +79,7 @@ public sealed class BlockedSiteDiscovery : IDisposable
         }
 
         // Already covered, or explicitly opted out of - nothing to learn either way.
-        if (_matcher.IsBlockedSite(hostName) || _matcher.ExcludedDomains.Contains(hostName))
+        if (_matcher.IsBlockedSite(hostName) || _matcher.IsExcluded(hostName))
         {
             return false;
         }

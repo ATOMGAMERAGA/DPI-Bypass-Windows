@@ -1,0 +1,69 @@
+name: functions-live
+# Started by hand: installs the app on a real Windows desktop, uses every switch, list and
+# button of it, and looks at Windows itself for what each one did.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  use:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest]
+        rights: [user, administrator]
+        parts:
+          - installed, switches, lists, logon, sites
+          - connect, servers
+          - crash
+          - rough
+          - offline
+          - long
+          - ads, vodafone, ping
+          - shortcuts, tray, commands
+          - social
+          - log, removed
+          - update
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Install the released app and put this branch in its place
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo $env:GITHUB_REPOSITORY --pattern 'DpiBypass-Setup-*.exe' --dir $env:RUNNER_TEMP
+          Start-Process (Get-ChildItem $env:RUNNER_TEMP -Filter 'DpiBypass-Setup-*.exe').FullName '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          Start-Sleep 5
+          Get-Process DpiBypass* | Stop-Process -Force
+          Start-Sleep 3
+          rustup target add x86_64-pc-windows-msvc
+          cargo build --locked --release --target x86_64-pc-windows-msvc --manifest-path native/Cargo.toml
+          if ($LASTEXITCODE) { exit 1 }
+          dotnet publish src/DpiBypass.App/DpiBypass.App.csproj -c Release -p:Version=1.0.0.1 -p:FileVersion=1.0.0.1 -p:AssemblyVersion=1.0.0.1 -o "$env:RUNNER_TEMP/branch" -v q
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item "$env:RUNNER_TEMP/branch/*" "$env:ProgramFiles/DPI Bypass" -Recurse -Force
+          # What Setup has the app do once its files are there.
+          foreach ($job in '--install-autostart', '--remember-permission') { Start-Process "$env:ProgramFiles/DPI Bypass/DpiBypass.exe" $job -Wait }
+      - name: Set Windows up the way the people who use the app have it
+        shell: powershell
+        run: |
+          # A dotless i, a comma in a number and another day than the one in Greenwich.
+          Set-Culture tr-TR
+          Set-TimeZone 'Turkey Standard Time'
+      - name: Use it
+        timeout-minutes: 30
+        shell: pwsh
+        run: ./scripts/functions-live.ps1 -App "$env:ProgramFiles/DPI Bypass/DpiBypass.exe" -Out shots -Only ('${{ matrix.parts }}' -split ', ') -AsAdministrator:('${{ matrix.rights }}' -eq 'administrator')
+      - name: Print the pictures
+        if: always()
+        shell: pwsh
+        run: |
+          if (-not (Get-ChildItem shots -ErrorAction Ignore)) { return }
+          Compress-Archive shots/* shots.zip
+          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD/shots.zip"))
+          for ($i = 0; $i -lt $text.Length; $i += 30000) { [Console]::Out.WriteLine('@@' + $text.Substring($i, [Math]::Min(30000, $text.Length - $i))) }

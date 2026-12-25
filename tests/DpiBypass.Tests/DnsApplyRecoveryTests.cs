@@ -51,6 +51,46 @@ public sealed class DnsApplyRecoveryTests
         Assert.Equal(["fe80::1%17"], saved[0].OriginalV6);
     }
 
+    /// <summary>
+    /// After a power cut Windows starts with other interface numbers. The saved servers
+    /// belong to the adapter, not to whichever one has its old number now.
+    /// </summary>
+    [Fact]
+    public async Task ServersGoBackToTheAdapterTheyCameFromWhateverItsNumberIsNow()
+    {
+        using var directory = new TempDirectory();
+        var written = new List<DnsConfigurator.DnsWrite>();
+        DnsConfigurator Configurator(Dictionary<string, (int, int)> present) => new(directory.File("state"),
+            _ => Task.FromResult<IReadOnlyList<AdapterDnsSnapshot>>(
+            [
+                new AdapterDnsSnapshot("wifi", "Wi-Fi", 17, 17, ["195.175.39.39"], []),
+                new AdapterDnsSnapshot("dongle", "USB", 21, 21, [], []),
+            ]),
+            (writes, _, _) =>
+            {
+                written = [.. writes];
+                return Task.FromResult(writes.Select(_ => true).ToArray());
+            })
+        {
+            Configured = (_, _) => null,
+            Present = () => present,
+        };
+
+        Assert.True(await Configurator([]).ApplyAsync(DnsMode.EncryptedLoopback, false));
+
+        // Ours is in place by now, and what was there before is still known.
+        var known = Configurator(new() { ["wifi"] = (17, 0), ["cable"] = (3, 3) });
+        Assert.DoesNotContain(known.NetworkServers(), server => System.Net.IPAddress.IsLoopback(server.Address));
+
+        // The number the Wi-Fi had now belongs to something that was never touched.
+        var later = Configurator(new() { ["wifi"] = (5, 0), ["other"] = (17, 17) });
+        await later.RestoreAsync();
+
+        Assert.All(written, write => Assert.Equal(5, write.InterfaceIndex));
+        Assert.Contains(written, write => write.Servers is ["195.175.39.39"]);
+        Assert.True(later.HasPendingRestore); // the dongle's row waits for the dongle
+    }
+
     [Fact]
     public async Task AnAdapterWithoutIpv6DoesNotRequireAnIpv6Write()
     {

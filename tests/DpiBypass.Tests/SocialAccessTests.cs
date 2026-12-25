@@ -62,6 +62,43 @@ public sealed class SocialAccessTests
     public void TargetsHaveStrictHostAndShapeValidation(string url, bool valid)
         => Assert.Equal(valid, SocialTarget.TryCreate("youtube", url, out _));
 
+    /// <summary>What "Paylaş" in the two apps really gives.</summary>
+    [Theory]
+    [InlineData("youtube", " https://youtu.be/abcdefghijk?si=x1 ", "https://www.youtube.com/watch?v=abcdefghijk")]
+    [InlineData("youtube", "youtube.com/watch?v=abcdefghijk&t=10s#a", "https://youtube.com/watch?v=abcdefghijk")]
+    [InlineData("youtube", "https://youtube.com/shorts/abcdefghijk?feature=share", "https://youtube.com/shorts/abcdefghijk")]
+    [InlineData("instagram", "https://www.instagram.com/reel/Abc_1/?igsh=x", "https://www.instagram.com/reel/Abc_1/")]
+    [InlineData("youtube", "https://youtu.be/", null)]
+    [InlineData("youtube", "https://youtu.be/abcdefghijk/../../x", null)]
+    [InlineData("youtube", "https://www.instagram.com/p/Abc_1/", null)]
+    [InlineData("instagram", "", null)]
+    [InlineData("youtube", "deneme", null)]
+    public void ASharedLinkIsUnderstood(string platform, string pasted, string? url)
+        => Assert.Equal(url, SocialTarget.FromInput(platform, pasted)?.Url.AbsoluteUri);
+
+    [Fact]
+    public void EveryStateIsSaidInPlainWords()
+    {
+        foreach (var phase in Enum.GetValues<ExperimentPhase>())
+        foreach (var finish in Enum.GetValues<FinishReason>().Cast<FinishReason?>().Append(null))
+        foreach (var pause in new[] { null, "USER_ACTION_REQUIRED", "BUDGET_LIMIT", "COOLDOWN", "USER_UNABLE_TO_TEST", "USER_INACTIVE", "CONTEXT_CHANGED" })
+        {
+            var said = SocialMessages.Describe(new ExperimentState(phase, finish, pause, Message: "Bölünmüş el sıkışma"), []);
+            Assert.False(string.IsNullOrWhiteSpace(said));
+            Assert.DoesNotContain("Alpha", said);
+            Assert.DoesNotContain('_', said);
+        }
+    }
+
+    [Theory]
+    [InlineData("ENGINE_NOT_RUNNING", "korumayı aç")]
+    [InlineData("TARGET_OUTSIDE_CURRENT_ENGINE_SCOPE", "Neler korunsun")]
+    [InlineData("EXISTING_ENGINE_SCOPE_NOT_ACCEPTED", "Denenecek bir şey seçilmedi")]
+    public void HavingNothingToTrySaysWhatToDoAboutIt(string reason, string hint)
+        => Assert.Contains(hint, SocialMessages.Describe(
+            new ExperimentState(ExperimentPhase.FINISHED, FinishReason.NO_APPLICABLE_METHODS),
+            [("official-web", "UNSUPPORTED_CLIENT", "WEB_SURFACE_NOT_ALLOWED"), ("network-x", "x", reason)]));
+
     [Fact]
     public void BrowserLauncherRejectsUnvalidatedTargetsBeforeAnyNativeOperation()
         => Assert.Throws<ArgumentException>(() => DesktopUrlLauncher.Open(new("youtube", new Uri("http://127.0.0.1/"), "invalid", "fixture")));

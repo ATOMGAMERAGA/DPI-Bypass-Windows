@@ -44,6 +44,17 @@ public class StartupPlanTests
     }
 
     /// <summary>
+    /// The task Setup registered says "--autostart" and nothing about the window, and the
+    /// app may not rewrite it. The setting is what counts, in both directions.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void ALaunchByWindowsGoesByTheSetting(bool hide, bool shows)
+        => Assert.Equal(shows, StartupPlan.Decide(
+            ["--autostart"], startMinimisedSetting: hide, hasShownWindowBefore: true, trayIconAvailable: true).ShowsWindow);
+
+    /// <summary>
     /// The failure the whole setting exists to avoid: a machine where the app has
     /// been installed, starts itself at every logon, and has never once been seen.
     /// </summary>

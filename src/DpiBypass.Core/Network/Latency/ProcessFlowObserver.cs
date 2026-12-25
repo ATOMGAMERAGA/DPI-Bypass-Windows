@@ -129,13 +129,13 @@ public sealed class WinDivertFlowObserver : IProcessFlowObserver
         }
         catch (WinDivertException ex)
         {
-            Unavailable = $"Akış gözlemi başlatılamadı: {ex.Message}";
-            _log?.Invoke($"latency.flow: {Unavailable}");
+            Unavailable = UserMessages.For(ex);
+            _log?.Invoke($"latency.flow: akış gözlemi başlatılamadı: {ex.Message}");
             return Task.FromResult(false);
         }
         catch (DllNotFoundException)
         {
-            Unavailable = "WinDivert sürücüsü bulunamadı; UDP uç noktası keşfi kullanılamıyor.";
+            Unavailable = UserMessages.ForDriver(2);
             return Task.FromResult(false);
         }
 

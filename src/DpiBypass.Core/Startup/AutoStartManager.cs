@@ -258,6 +258,7 @@ public sealed class AutoStartManager
 
             if (create.Success)
             {
+                LetOwnerManage(_log);
                 await RemoveLegacyAutoStartAsync(cancellationToken).ConfigureAwait(false);
 
                 if (WriteTaskRunKey())
@@ -268,6 +269,16 @@ public sealed class AutoStartManager
 
                 _log?.Invoke("Startup Apps entry could not be written; falling back to a direct Run key.");
                 return WriteDirectRunKey(startMinimised);
+            }
+
+            // A task Setup registered belongs to the administrator, and this process may
+            // not be allowed to replace it. If it does what it should, it needs no replacing:
+            // a second registration beside it would open the app twice at every logon.
+            var existing = await InspectAsync(cancellationToken).ConfigureAwait(false);
+            if (existing.TaskStartsByItself)
+            {
+                _log?.Invoke("The registered task could not be replaced and is intact; keeping it.");
+                return WriteTaskRunKey();
             }
 
             _log?.Invoke($"Scheduled task registration failed ({create.ExitCode}); falling back to the Run key.");
@@ -284,13 +295,69 @@ public sealed class AutoStartManager
         }
     }
 
+    /// <summary>
+    /// Lets this account change and remove its own logon task without administrator rights.
+    /// </summary>
+    /// <remarks>
+    /// Setup registers the task as an administrator, and a task belongs to whoever made it:
+    /// the switch inside the app, which runs without those rights, could then neither change
+    /// nor remove it. The task runs as this user with this user's own rights, so letting them
+    /// manage it gives nothing away. Called wherever there are rights to do it with, because
+    /// the tasks of earlier versions need it too.
+    /// </remarks>
+    public static void LetOwnerManage(Action<string>? log = null)
+    {
+        var sid = Elevation.CurrentUserSid;
+        if (!Elevation.IsElevated || string.IsNullOrEmpty(sid))
+        {
+            return;
+        }
+
+        try
+        {
+            EngineTask.WithRootFolder(folder =>
+            {
+                const int dacl = 4;
+                dynamic task = folder.GetTask(TaskName);
+                try
+                {
+                    if (!((string)task.GetSecurityDescriptor(dacl)).Contains($"(A;;FA;;;{sid})", StringComparison.OrdinalIgnoreCase))
+                    {
+                        task.SetSecurityDescriptor(BuildSecurity(sid), 0);
+                    }
+                }
+                finally { EngineTask.Release(task); }
+                return true;
+            });
+        }
+        catch (FileNotFoundException)
+        {
+            // Autostart is off.
+        }
+        catch (Exception ex)
+        {
+            log?.Invoke($"The logon task could not be handed to its owner: {ex.Message}");
+        }
+    }
+
+    internal static string BuildSecurity(string sid) => $"D:(A;;FA;;;BA)(A;;FA;;;SY)(A;;FA;;;{sid})";
+
+    /// <remarks>
+    /// A task registered by an earlier Setup may refuse to be deleted without administrator
+    /// rights. It then goes on firing, and the launch it makes sees the setting and ends
+    /// before anything is on screen - see <c>App.Start</c>.
+    /// </remarks>
     public async Task DisableAsync(CancellationToken cancellationToken = default)
     {
         try
         {
-            await ProcessRunner
+            var removal = await ProcessRunner
                 .RunAsync("schtasks.exe", ["/Delete", "/TN", TaskName, "/F"], TimeSpan.FromSeconds(20), cancellationToken)
                 .ConfigureAwait(false);
+            if (!removal.Success)
+            {
+                _log?.Invoke($"The logon task was not removed ({removal.ExitCode}); its launches will stand down.");
+            }
         }
         catch (Exception ex)
         {
@@ -356,6 +423,11 @@ public sealed class AutoStartManager
             ? string.Empty
             : $"      <UserId>{identity}</UserId>";
 
+        // See LetOwnerManage, which says the same to a Windows that ignores this line.
+        var permission = string.IsNullOrEmpty(sid)
+            ? string.Empty
+            : $"    <SecurityDescriptor>{Escape(BuildSecurity(sid))}</SecurityDescriptor>";
+
         return $"""
             <?xml version="1.0" encoding="UTF-16"?>
             <Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -363,6 +435,7 @@ public sealed class AutoStartManager
                 <Author>{Escape(AppPaths.Author)}</Author>
                 <Description>{Escape(AppPaths.ProductName)} - DPI engellerini aşan koruma servisini oturum açıldığında başlatır.</Description>
                 <URI>\{TaskName}</URI>
+            {permission}
               </RegistrationInfo>
               <Triggers>
                 <!--
@@ -430,7 +503,7 @@ public sealed class AutoStartManager
 
     private bool WriteDirectRunKey(bool startMinimised)
         => WriteRunValue(
-            $"\"{_executablePath}\"{(startMinimised ? " " + StartupPlan.MinimisedSwitch : string.Empty)}");
+            $"\"{_executablePath}\" {AutoStartSwitch}{(startMinimised ? " " + StartupPlan.MinimisedSwitch : string.Empty)}");
 
     private bool WriteRunValue(string command)
     {

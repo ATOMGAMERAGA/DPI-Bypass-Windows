@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Net.Sockets;
+using DpiBypass.Core.Interop;
 using DpiBypass.Core.Network;
 
 namespace DpiBypass.Core;
@@ -33,6 +34,8 @@ public static class UserMessages
             AggregateException { InnerException: { } inner } => For(inner),
             OperationCanceledException => "İşlem iptal edildi.",
             Win32Exception { NativeErrorCode: 1223 } => PermissionDeclined,
+            WinDivertException driver => ForDriver(driver.NativeErrorCode),
+            DllNotFoundException or EntryPointNotFoundException or BadImageFormatException => ForDriver(2),
             SocketException { SocketErrorCode: SocketError.NetworkUnreachable or SocketError.HostUnreachable
                 or SocketError.NetworkDown } => InternetCheck.NoNetworkTitle + ". " + InternetCheck.NoNetworkDetail,
             TimeoutException => ForCode(exception.Message) ?? EngineSilent,
@@ -49,6 +52,20 @@ public static class UserMessages
         if (string.IsNullOrWhiteSpace(message)) return Unknown;
         return ForCode(message) ?? (LooksLikeCode(message) || !LooksTurkish(message) ? Unknown : message);
     }
+
+    /// <summary>
+    /// Why the packet driver would not open. The usual reasons have a remedy each, and none
+    /// of them is found by trying again.
+    /// </summary>
+    internal static string ForDriver(int error) => error switch
+    {
+        2 or 3 => "Paket sürücüsünün dosyaları eksik. Virüsten koruma programı silmiş olabilir; uygulamayı yeniden kur.",
+        5 => "Windows, paket sürücüsünün açılmasına izin vermedi. Bilgisayarı yeniden başlatıp yeniden dene.",
+        577 => "Windows, paket sürücüsünün imzasını kabul etmedi. Bir güvenlik programı engelliyor olabilir.",
+        1275 => "Paket sürücüsü bu bilgisayarda engelleniyor. Virüsten koruma programında ya da oyunun hile korumasında izin vermen gerekebilir.",
+        1058 or 1060 or 1072 or 1753 => "Windows'un ağ filtreleme hizmeti çalışmıyor. Bilgisayarı yeniden başlatıp yeniden dene.",
+        _ => $"Paket sürücüsü açılamadı (hata {error}). Bilgisayarı yeniden başlatıp yeniden dene.",
+    };
 
     internal static string? ForCode(string code) => code switch
     {

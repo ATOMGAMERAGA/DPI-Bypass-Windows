@@ -63,7 +63,7 @@ public sealed class LatencyPathTests
         Assert.Equal(LatencyBottleneck.LocalQueueing, path.Bottleneck);
         Assert.Equal(116, path.QueueingMs);
         Assert.False(path.LocallyImprovable);
-        Assert.Contains("kuyruklanma", path.Summary, StringComparison.Ordinal);
+        Assert.Contains("büyük aktarımları biraz yavaşlatmak", path.Summary, StringComparison.Ordinal);
     }
 
     [Fact]

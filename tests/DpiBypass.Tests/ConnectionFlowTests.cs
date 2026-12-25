@@ -49,6 +49,36 @@ public sealed class ConnectionFlowTests
         Assert.False(flow.Current.IsWorking);
     }
 
+    /// <summary>"Yeniden dene" with protection on looks for a way; it does not turn it off.</summary>
+    [Fact]
+    public void TryingAgainStartsWithTheMethodsAndIsOneAttempt()
+    {
+        var flow = new ConnectionFlow();
+        flow.Adopt(ConnectionPhase.Failed, "Siteler hâlâ açılmıyor", "x");
+
+        Assert.True(flow.TryBeginRetry(out var retry));
+        Assert.Equal(ConnectionPhase.TryingProfiles, flow.Current.Phase);
+        Assert.True(flow.Current.IsWorking);
+        Assert.False(flow.TryBeginRetry(out _));
+        Assert.True(flow.Report(retry, ConnectionPhase.Connected));
+    }
+
+    /// <summary>The engine is read every second; a screen that says so already is left alone.</summary>
+    [Fact]
+    public void HearingTheSameAgainChangesNothing()
+    {
+        var flow = new ConnectionFlow();
+        flow.Adopt(ConnectionPhase.Failed, "Siteler hâlâ açılmıyor", "x");
+        var before = flow.Current;
+        var changes = 0;
+        flow.Changed += _ => changes++;
+
+        flow.Adopt(ConnectionPhase.Failed, "Siteler hâlâ açılmıyor", "x");
+
+        Assert.Equal(0, changes);
+        Assert.Equal(before, flow.Current);
+    }
+
     /// <summary>A second press must start one attempt, not two.</summary>
     [Fact]
     public void PressingConnectAgainWhileItIsWorkingDoesNothing()

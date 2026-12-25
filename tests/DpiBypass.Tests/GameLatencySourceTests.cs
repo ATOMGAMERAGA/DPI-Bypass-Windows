@@ -16,6 +16,86 @@ public sealed class GameLatencySourceTests
     public void ValorantOcrParserAcceptsOnlyPlausibleNumericRtt(string text, double? expected)
         => Assert.Equal(expected, ValorantHudLatencySource.ParseRtt(text));
 
+    /// <summary>The reader itself, with the files that ship beside the app.</summary>
+    [Theory]
+    [InlineData("42", false)]
+    [InlineData("7", false)]
+    [InlineData("138", false)]
+    [InlineData("24", true)]
+    [InlineData("5", true)]
+    [InlineData("104", true)]
+    public void TheNumberInAPictureOfTheGameIsRead(string shown, bool sceneBehind)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        using var picture = new System.Drawing.Bitmap(60, 24);
+        using (var graphics = System.Drawing.Graphics.FromImage(picture))
+        using (var font = new System.Drawing.Font("Segoe UI", 11, System.Drawing.FontStyle.Bold))
+        {
+            graphics.Clear(System.Drawing.Color.FromArgb(24, 28, 34));
+            if (sceneBehind)
+            {
+                using var scene = new System.Drawing.Drawing2D.LinearGradientBrush(
+                    new System.Drawing.Rectangle(0, 0, 60, 24),
+                    System.Drawing.Color.FromArgb(120, 105, 80),
+                    System.Drawing.Color.FromArgb(30, 50, 60),
+                    35f);
+                graphics.FillRectangle(scene, 0, 0, 60, 24);
+                graphics.FillEllipse(System.Drawing.Brushes.DimGray, 20, -6, 26, 20);
+            }
+
+            graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+            graphics.DrawString(shown, font, System.Drawing.Brushes.White, 6, 1);
+        }
+
+        using var source = new ValorantHudLatencySource();
+        Assert.Equal(double.Parse(shown, System.Globalization.CultureInfo.InvariantCulture), source.ReadPicture(picture));
+    }
+
+    /// <summary>A panel with no number on it is not turned into one.</summary>
+    [Fact]
+    public void APictureWithoutANumberIsNotRead()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        using var picture = new System.Drawing.Bitmap(60, 24);
+        using var source = new ValorantHudLatencySource();
+        Assert.Null(source.ReadPicture(picture));
+
+        using (var graphics = System.Drawing.Graphics.FromImage(picture))
+        using (var font = new System.Drawing.Font("Segoe UI", 11, System.Drawing.FontStyle.Bold))
+        {
+            graphics.Clear(System.Drawing.Color.FromArgb(24, 28, 34));
+            graphics.DrawString("ms", font, System.Drawing.Brushes.White, 6, 1);
+        }
+
+        Assert.Null(source.ReadPicture(picture));
+    }
+
+    /// <summary>What is behind the number goes black, the number stays.</summary>
+    [Fact]
+    public void OnlyTheBrightPartOfAPictureIsKept()
+    {
+        // Two rows of two pixels, each row padded to eight bytes.
+        byte[] pixels =
+        [
+            20, 20, 20, 90, 90, 90, 7, 7,
+            220, 220, 220, 200, 200, 200, 7, 7,
+        ];
+
+        ValorantHudLatencySource.KeepBright(pixels, stride: 8, rowBytes: 6);
+
+        Assert.Equal(0, pixels[0]);
+        Assert.Equal(0, pixels[3]);
+        Assert.Equal(255, pixels[8]);
+        Assert.InRange(pixels[11], 150, 254);
+        Assert.Equal(7, pixels[6]);
+
+        byte[] even = [30, 30, 30, 40, 40, 40];
+        ValorantHudLatencySource.KeepBright(even, stride: 6, rowBytes: 6);
+        Assert.Equal([30, 30, 30, 40, 40, 40], even);
+    }
+
     [Fact]
     public async Task GameDisplayNeedsAtLeastEightyPercentValidFramesAndNeverInventsLoss()
     {

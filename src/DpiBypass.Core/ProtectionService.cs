@@ -842,8 +842,12 @@ public sealed partial class ProtectionService : IProtectionController
             // straight back to it, so without a hop the window never gets to paint.
             await Task.Run(async () =>
             {
-                _resolver = new DohResolver();
-                _dnsConfigurator = new DnsConfigurator(AppPaths.StateDirectory, AppLog.InfoSink);
+                var configurator = new DnsConfigurator(AppPaths.StateDirectory, AppLog.InfoSink);
+                _dnsConfigurator = configurator;
+                _resolver = new DohResolver
+                {
+                    LastResort = (query, token) => NetworkDnsClient.AskAsync(configurator.NetworkServers(), query, token),
+                };
                 _tester = new ConnectivityTester(_resolver);
 
                 // Each of these steps is seconds of work, and until the state said what
@@ -1007,7 +1011,7 @@ public sealed partial class ProtectionService : IProtectionController
                 return;
             }
 
-            throw new InvalidOperationException("DNS ayarları tüm adres ailelerinde uygulanamadı; kurtarma bilgisi korundu.");
+            throw new InvalidOperationException("DNS ayarı değiştirilemedi. Açık bir VPN ya da güvenlik programı engelliyor olabilir; kapatıp yeniden dene.");
         }
         Volatile.Write(ref _dnsWrittenForIpv6Drop, ipv6Blocked ? 1 : 0);
     }
@@ -1178,6 +1182,8 @@ public sealed partial class ProtectionService : IProtectionController
 
         if (!Settings.AutoTuneOnNetworkChange && Settings.Networks.ContainsKey(lease.NetworkKey))
         {
+            // Told not to look for another method, not to pretend this one works.
+            await VerifyAsync(cancellationToken).ConfigureAwait(false);
             return null;
         }
 
@@ -1378,6 +1384,15 @@ public sealed partial class ProtectionService : IProtectionController
         if (result.Winner is not null && lease.TryWrite(result.Winner))
         {
             RecordNetworkResult(lease, result.Winner, success: true, result.NetworkWasAlreadyOpen);
+
+            // "Find the best one" replaces a method picked by hand. Left in place, the old
+            // pick stayed on the screen as the chosen one and came back at the next start.
+            if (Settings.ManualStrategyId is { Length: > 0 } manual && manual != result.Winner.Id)
+            {
+                Settings.ManualStrategyId = null;
+                ReportSave(_store.Save(Settings), "ayarlar");
+            }
+
             SetState(ProtectionState.Running, $"Koruma etkin · {result.Winner.Name}");
         }
         else if (result.Winner is null && lease.IsCurrent
@@ -1417,13 +1432,50 @@ public sealed partial class ProtectionService : IProtectionController
             return;
         }
 
-        if (_engine is not null && StrategyLibrary.Find(strategyId) is { } strategy)
+        UseChosenStrategy("elle seçilen yöntem", strategyId);
+    }
+
+    /// <summary>Puts the user's choice to work now, and finds out whether it does.</summary>
+    /// <param name="strategyId">The method, or null for "choose for me".</param>
+    private void UseChosenStrategy(string reason, string? strategyId)
+    {
+        if (_engine is null || _lifetime is not { } lifetime)
+        {
+            return;
+        }
+
+        if (StrategyLibrary.Find(strategyId) is { } strategy)
         {
             // Through the coordinator like every other write, and as a supersede: the
             // user picking a recipe by hand outranks a sweep that is still measuring
             // candidates, whose restore on the way out would otherwise undo this.
-            _strategies.ApplyImmediate("elle seçilen yöntem", strategy);
-            SetState(State, $"Koruma etkin · {strategy.Name}");
+            _strategies.ApplyImmediate(reason, strategy);
+
+            // Not "etkin" yet. Nothing has been through it, and a method that does not get
+            // past this operator is exactly what somebody trying them one by one runs into.
+            SetState(State, $"Yöntem değişti, deneniyor: {strategy.Name}");
+            _background.Track(CheckChoiceAsync(token => VerifyAsync(token), lifetime.Token));
+        }
+        else
+        {
+            _background.Track(CheckChoiceAsync(
+                token => TuneAsync(StrategyWorkKind.Automatic, "otomatik seçime dönüldü", token), lifetime.Token));
+        }
+    }
+
+    private static async Task CheckChoiceAsync(Func<CancellationToken, Task> check, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Run(() => check(cancellationToken), cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Turned off, or another choice was made meanwhile.
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Seçilen yöntem denenemedi", ex);
         }
     }
 
@@ -1562,7 +1614,8 @@ public sealed partial class ProtectionService : IProtectionController
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (State == ProtectionState.Stopped)
+            // Stopped with the name servers still ours is not finished: this is the retry.
+            if (State == ProtectionState.Stopped && DnsRestorePending is null)
             {
                 return;
             }
@@ -1883,24 +1936,33 @@ public sealed partial class ProtectionService : IProtectionController
         return result.Succeeded;
     }
 
-    /// <summary>Adds a domain the user typed in. Returns false when it was already covered.</summary>
+    /// <summary>
+    /// Adds a site the user typed or pasted. Returns false when it was already covered, or
+    /// when there is no site in what was typed.
+    /// </summary>
     public bool AddDomain(string domain)
     {
+        if (DomainName.FromInput(domain) is not { } normalised)
+        {
+            return false;
+        }
+
+        // Taking back a site that was left out is a change of its own: the shipped list
+        // covers it again, and nothing has to be added.
+        var restored = Settings.ExcludedDomains.RemoveAll(d => string.Equals(d, normalised, StringComparison.OrdinalIgnoreCase)) > 0;
+        var covered = Settings.ExtraDomains.Contains(normalised, StringComparer.OrdinalIgnoreCase)
+            || BlockedSiteCatalog.All.Contains(normalised, StringComparer.OrdinalIgnoreCase);
+        if (covered && !restored)
+        {
+            return false;
+        }
+
         _ = InvalidateSocialSettingsContext();
-        var normalised = domain?.Trim().Trim('.').ToLowerInvariant();
-        if (string.IsNullOrEmpty(normalised) || !normalised.Contains('.'))
+        if (!covered)
         {
-            return false;
+            Settings.ExtraDomains.Add(normalised);
         }
 
-        Settings.ExcludedDomains.RemoveAll(d => string.Equals(d, normalised, StringComparison.OrdinalIgnoreCase));
-
-        if (Settings.ExtraDomains.Any(d => string.Equals(d, normalised, StringComparison.OrdinalIgnoreCase)))
-        {
-            return false;
-        }
-
-        Settings.ExtraDomains.Add(normalised);
         SaveSettings();
         AppLog.Info($"Alan adı listeye eklendi: {normalised}");
         Changed?.Invoke();
@@ -1921,9 +1983,12 @@ public sealed partial class ProtectionService : IProtectionController
         }
 
         var removed = Settings.ExtraDomains.RemoveAll(d => string.Equals(d, normalised, StringComparison.OrdinalIgnoreCase)) > 0;
-        removed |= _learned.Remove(normalised);
+        var learned = _learned.Remove(normalised);
+        removed |= learned;
 
-        if (TargetMatcher.IsKnownBlockedDomain(normalised)
+        // A learned site has to be left out by name as well: it is still blocked on this
+        // network, so discovery would find it again within minutes.
+        if ((learned || TargetMatcher.IsKnownBlockedDomain(normalised))
             && !Settings.ExcludedDomains.Any(d => string.Equals(d, normalised, StringComparison.OrdinalIgnoreCase)))
         {
             Settings.ExcludedDomains.Add(normalised);

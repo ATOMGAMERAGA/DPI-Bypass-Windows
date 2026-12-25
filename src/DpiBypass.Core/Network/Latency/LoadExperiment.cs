@@ -174,7 +174,7 @@ public sealed class ObservedLoadExperiment : ILoadExperiment
     }
 
     public string Instruction(LoadDirection direction) => direction == LoadDirection.Upload
-        ? "Şimdi büyük bir dosya göndermeye başlayın (bulut yedeklemesi, video yükleme, oyun yayını). "
+        ? "Şimdi büyük bir dosya göndermeye başla (bulut yedeklemesi, video yükleme, oyun yayını). "
           + "Uygulama hiçbir veri göndermez; yalnız senin trafiğin sürerken gecikmeyi ölçer."
         : "Şimdi büyük bir indirme başlat (oyun güncellemesi, büyük dosya). "
           + "Uygulama hiçbir veri indirmez; yalnız senin trafiğin sürerken gecikmeyi ölçer.";
@@ -268,9 +268,9 @@ public sealed class ObservedLoadExperiment : ILoadExperiment
                 Capacity = capacity,
                 DataUsedBytes = DataUsed(startCounters, _load.Read(network)),
                 Failure = request.RequireSaturation && capacity.ConfidenceFor(request.Direction) == LinkCapacityConfidence.Weak
-                    ? "Aktarım hızı beklenen sürede plato yapmadı; hattın dolduğu kanıtlanamadığı için "
-                        + "yük altındaki gecikme ölçülmedi."
-                    : "Beklenen süre içinde yeterli trafik görülmedi; yük altındaki gecikme ölçülmedi.",
+                    ? "Aktarım hızı bir türlü oturmadı; hattın dolduğu anlaşılamadığı için "
+                        + "yük altındaki ping ölçülmedi."
+                    : "Bu sürede yeterince büyük bir indirme ya da gönderme görülmedi; yük altındaki ping ölçülmedi.",
             };
         }
 
@@ -312,9 +312,9 @@ public sealed class ObservedLoadExperiment : ILoadExperiment
                 Classification = classification,
                 DataUsedBytes = dataUsed,
                 Failure = classification == LinkLoadClassification.Unknown
-                    ? "Ölçüm penceresinde bağdaştırıcı sayaçları okunamadı; sonuç yük altındaki gecikme sayılmaz."
-                    : $"Aktarım ölçüm penceresi boyunca hattı doldurmadı ({Describe(classification)}); "
-                        + "kuyruklanma bu veriden çıkarılamaz.",
+                    ? "Ağ kartının sayaçları okunamadı; bu yüzden sonuç kullanılmadı."
+                    : $"Aktarım, ölçüm boyunca hattı doldurmadı ({Describe(classification)}); "
+                        + "pingin dolu hatta ne kadar arttığı söylenemez.",
             };
         }
 
@@ -442,9 +442,9 @@ public sealed class ObservedLoadExperiment : ILoadExperiment
     private static string Describe(LinkLoadClassification classification) => classification switch
     {
         LinkLoadClassification.Quiet => "hat boştaydı",
-        LinkLoadClassification.Traffic => "trafik vardı ancak kapasitenin çok altındaydı",
-        LinkLoadClassification.HighUtilisation => "kapasiteye yaklaştı fakat doygunluğa ulaşmadı",
-        LinkLoadClassification.Saturated => "hat doydu",
+        LinkLoadClassification.Traffic => "aktarım vardı ama internet hızının çok altındaydı",
+        LinkLoadClassification.HighUtilisation => "internet hızına yaklaştı ama hattı doldurmadı",
+        LinkLoadClassification.Saturated => "hat doldu",
         _ => "durum belirlenemedi",
     };
 }

@@ -29,6 +29,8 @@ public partial class MainWindow : Window
     private bool _detached;
     private bool _contentRenderedSeen;
     private bool _presenting;
+    private Action? _drawn;
+    private AppearanceMode? _startWith;
 
     public MainWindow(MainViewModel viewModel, ThemeManager? theme)
     {
@@ -39,6 +41,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         StartupTrace.Mark("MainWindow ctor · InitializeComponent bitti");
         DataContext = viewModel;
+        FitScreen();
 
 #pragma warning disable WPF0001 // Fluent theming is still marked experimental.
         ThemeMode = ThemeMode.System;
@@ -52,6 +55,7 @@ public partial class MainWindow : Window
 
         ((INotifyCollectionChanged)_viewModel.VisibleLogLines).CollectionChanged += OnLogLinesChanged;
         _viewModel.WelcomeFinished += OnWelcomeFinished;
+        NavigationTabs.PreviewMouseLeftButtonDown += OnNavigationPressed;
 
         // Away in the notification area or shrunk to a taskbar button, the only thing the
         // counter timer produces is formatted text nobody can see. Protection and the
@@ -63,9 +67,28 @@ public partial class MainWindow : Window
         _viewModel.SetPresentationActive(false);
 
         Loaded += OnWindowLoaded;
+        AddHandler(Expander.ExpandedEvent, new RoutedEventHandler(OnFoldedOut));
         AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler((_, _) => UsedOnBackdrop |= _backdropActive), handledEventsToo: true);
         Readiness = WindowReadiness.Created;
         StartupTrace.Mark("MainWindow ctor bitti");
+    }
+
+    /// <summary>
+    /// No larger than the screen. A laptop at 150 % has 670 units of height to give, and a
+    /// centred window that wants more loses its title bar above the top edge.
+    /// </summary>
+    private void FitScreen()
+    {
+        var area = SystemParameters.WorkArea;
+        if (area.Width < 320 || area.Height < 240)
+        {
+            return;
+        }
+
+        MinWidth = Math.Min(MinWidth, area.Width);
+        MinHeight = Math.Min(MinHeight, area.Height);
+        Width = Math.Min(Width, area.Width);
+        Height = Math.Min(Height, area.Height);
     }
 
     public event Action? CloseToTrayRequested;
@@ -140,9 +163,28 @@ public partial class MainWindow : Window
         StartupTrace.Mark($"SourceInitialized · HWND=0x{new WindowInteropHelper(this).Handle:X}");
 
         // Only the title bar's light/dark rendering here. The material itself is a
-        // separate, later decision: see EnableBackdrop.
+        // separate, later decision: see ApplyAppearance. Unless this is not the first time.
         WindowBackdrop.UpdateTitleBarTheme(this, _theme?.IsDark ?? false);
+        if (_startWith is { } appearance && !_backdropSuppressed)
+        {
+            // Once: a handle rebuilt later gets what the user has picked by then.
+            _startWith = null;
+            Dress(appearance);
+        }
+
+        _drawn = WindowBackdrop.PaintUntilDrawn(this, _backdropActive);
     }
+
+    /// <summary>
+    /// Has the material there from the first frame, for a machine this window has been seen on
+    /// before.
+    /// </summary>
+    /// <remarks>
+    /// The first launch shows a plain frame and asks for the material afterwards, for the
+    /// reasons given at <see cref="ApplyAppearance"/>. Every launch after that went through
+    /// the same change of colour for nothing: blue, a paler blue, then the material.
+    /// </remarks>
+    public void StartWith(AppearanceMode appearance) => _startWith = appearance;
 
     protected override void OnActivated(EventArgs e)
     {
@@ -171,6 +213,8 @@ public partial class MainWindow : Window
             StartupTrace.Mark("ContentRendered");
         }
 
+        _drawn?.Invoke();
+        _drawn = null;
         MarkRendered("ContentRendered");
     }
 
@@ -281,6 +325,13 @@ public partial class MainWindow : Window
             GoFlat("bu oturumda kapatıldı");
             return WindowBackdrop.Last;
         }
+
+        return Dress(appearance);
+    }
+
+    private BackdropOutcome Dress(AppearanceMode appearance)
+    {
+        _appearance = appearance;
 
         try
         {
@@ -500,6 +551,30 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
+    /// Opens the pressed page and leaves the keyboard on its name.
+    /// </summary>
+    /// <remarks>
+    /// Left to itself WPF moves it on to the first control of the page that opens: a caret
+    /// starts blinking in a box nobody asked for, and on the status page the next press of
+    /// the space bar turns protection off.
+    /// </remarks>
+    private static void OnNavigationPressed(object sender, MouseButtonEventArgs e)
+    {
+        // The underlined letter of a name is a piece of text and not a visual.
+        for (var at = e.OriginalSource as DependencyObject; at is not null && !ReferenceEquals(at, sender);
+            at = at is Visual ? VisualTreeHelper.GetParent(at) : LogicalTreeHelper.GetParent(at))
+        {
+            if (at is TabItem { IsEnabled: true } item)
+            {
+                item.SetCurrentValue(TabItem.IsSelectedProperty, true);
+                item.Focus();
+                e.Handled = true;
+                return;
+            }
+        }
+    }
+
+    /// <summary>
     /// Moves the keyboard into the app once the greeting hands the window over.
     /// </summary>
     /// <remarks>
@@ -618,6 +693,28 @@ public partial class MainWindow : Window
         if (sender is FrameworkElement { Tag: FrameworkElement target }) JumpTo(target);
     }
 
+    /// <summary>
+    /// Details that unfold below the bottom edge are scrolled into view. Without it a press
+    /// on "Ayrıntılar" at the end of the page seemed to do nothing.
+    /// </summary>
+    private void OnFoldedOut(object sender, RoutedEventArgs e)
+    {
+        // Only what somebody just pressed: sections opened from elsewhere have their own way.
+        if (e.OriginalSource is not Expander { IsKeyboardFocusWithin: true } details) return;
+
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+        {
+            if (PageOf(details) is { } page) Motion.Show(page, details);
+        }));
+    }
+
+    private static ScrollViewer? PageOf(DependencyObject element)
+    {
+        DependencyObject? parent = element;
+        while (parent is not null and not ScrollViewer) parent = VisualTreeHelper.GetParent(parent);
+        return parent as ScrollViewer;
+    }
+
     private void JumpTo(FrameworkElement target)
     {
         for (var ancestor = VisualTreeHelper.GetParent(target); ancestor is not null; ancestor = VisualTreeHelper.GetParent(ancestor))
@@ -632,9 +729,7 @@ public partial class MainWindow : Window
         {
             // To the top, not merely into view: a section whose first line shows at the
             // bottom edge does not look like the thing that was asked for.
-            DependencyObject? parent = target;
-            while (parent is not null and not ScrollViewer) parent = VisualTreeHelper.GetParent(parent);
-            if (parent is ScrollViewer page)
+            if (PageOf(target) is { } page)
             {
                 Motion.GoTo(page, target);
             }

@@ -39,8 +39,8 @@ internal static class CommandLineTasks
     /// </summary>
     private static readonly HashSet<string> HeadlessVerbs = new(StringComparer.OrdinalIgnoreCase)
     {
-        "install-autostart", "uninstall-autostart", "remember-permission", "forget-permission",
-        "restore-dns", "restore-hosts",
+        "install-autostart", "uninstall-autostart", "remember-permission", "forget-permission", "keep-ping",
+        "restore-dns", "restore-orphaned-dns", "restore-hosts",
         "dns-watchdog", "health-check",
         "strategies", "isps", "version", "v", "help", "h", "?",
         "status", "test", "search", "domains", "enable", "disable", "hotspot", "vodafone", "latency",
@@ -59,8 +59,8 @@ internal static class CommandLineTasks
     /// </remarks>
     private static readonly HashSet<string> UnattendedVerbs = new(StringComparer.OrdinalIgnoreCase)
     {
-        "install-autostart", "uninstall-autostart", "remember-permission", "forget-permission",
-        "restore-dns", "restore-hosts",
+        "install-autostart", "uninstall-autostart", "remember-permission", "forget-permission", "keep-ping",
+        "restore-dns", "restore-orphaned-dns", "restore-hosts",
     };
 
     /// <summary>
@@ -204,9 +204,9 @@ internal static class CommandLineTasks
 
         // Installer runs already elevated. Direct CLI housekeeping elevates only
         // this headless action; status/catalogue and the normal GUI stay user-level.
-        var privileged = verb is "restore-dns" or "restore-hosts" or "dns-watchdog"
+        var privileged = verb is "restore-dns" or "restore-orphaned-dns" or "restore-hosts" or "dns-watchdog"
             or "install-autostart" or "uninstall-autostart"
-            or "remember-permission" or "forget-permission"
+            or "remember-permission" or "forget-permission" or "keep-ping"
             || verb == "latency" && string.Equals(argument, "restore", StringComparison.OrdinalIgnoreCase);
         if (privileged && !DpiBypass.Core.Interop.Elevation.IsElevated)
         {
@@ -228,16 +228,33 @@ internal static class CommandLineTasks
             // Setup already holds the consent the engine needs; keeping it here is what
             // makes the prompt during installation the only one.
             case "remember-permission":
-                Environment.ExitCode = new EngineTask(Environment.ProcessPath ?? string.Empty, AppLog.InfoSink)
-                    .TryRegister() ? 0 : 1;
+                var application = Environment.ProcessPath ?? string.Empty;
+                DnsRecoveryTask.TryRegister(application, AppLog.InfoSink);
+                AutoStartManager.LetOwnerManage(AppLog.InfoSink);
+                Environment.ExitCode = new EngineTask(application, AppLog.InfoSink).TryRegister() ? 0 : 1;
                 return true;
 
             case "forget-permission":
                 EngineTask.RemoveAll(AppLog.InfoSink);
                 return true;
 
+            // Replacing the app puts the network card back first, which also turns ping
+            // lowering off. It was on, so Setup has it turned on again.
+            case "keep-ping":
+                var kept = new ConfigStore();
+                var choices = kept.Load();
+                choices.LowLatencyMode = true;
+                kept.Save(choices);
+                return true;
+
             case "restore-dns":
                 await RestoreDnsAsync().ConfigureAwait(false);
+                return true;
+
+            // What the task Windows runs at startup asks for. The Rust build of the
+            // recovery process answers it itself; this is the stand-in's half.
+            case "restore-orphaned-dns":
+                await RestoreOrphanedDnsAsync().ConfigureAwait(false);
                 return true;
 
             case "restore-hosts":
@@ -564,7 +581,7 @@ internal static class CommandLineTasks
             .ConfigureAwait(false);
 
         WriteConsole(removed > 0
-            ? $"{result.StatusLine}{Environment.NewLine}{removed} QoS ilkesi kaldırıldı."
+            ? $"{result.StatusLine}{Environment.NewLine}{removed} hız sınırı kaldırıldı."
             : result.StatusLine, allowDialog: false);
 
         return true;
@@ -626,12 +643,12 @@ internal static class CommandLineTasks
                                             ölçüm hedefini kalıcı olarak ayarla (boş: genel referans)
           DpiBypass.exe latency optimize --quick | --deep
                                             hızlı ölçüm ya da yük altında derin test
-          DpiBypass.exe latency loaded-test yük altında derin test (siz indirme/gönderim başlatın)
+          DpiBypass.exe latency loaded-test yük altında derin test (indirme ya da göndermeyi sen başlatırsın)
           DpiBypass.exe latency retest      kayıtlı sonucu yok sayıp baştan ölç
           DpiBypass.exe latency report      son tam raporu yazdır
           DpiBypass.exe latency profiles clear
                                             kayıtlı per-ağ sonuçlarını sil
-          DpiBypass.exe latency restore     özgün NIC ayarlarını kurtar
+          DpiBypass.exe latency restore     özgün ağ kartı ayarlarını kurtar
           DpiBypass.exe restore-dns         DNS ayarlarını geri yükle
           DpiBypass.exe version             sürüm
 
@@ -762,6 +779,26 @@ internal static class CommandLineTasks
         }
 
         await configurator.RestoreAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>The same, unless an engine is running and the redirection is its own.</summary>
+    private static async Task RestoreOrphanedDnsAsync()
+    {
+        if (!new DnsConfigurator(AppPaths.StateDirectory).HasPendingRestore)
+        {
+            return;
+        }
+
+        try
+        {
+            // Kept until it is done, so an engine that starts meanwhile waits its turn.
+            using var alone = new FileStream(DnsRecoveryTask.EngineLock, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            await RestoreDnsAsync().ConfigureAwait(false);
+        }
+        catch (IOException)
+        {
+            // The engine has it.
+        }
     }
 
     /// <summary>

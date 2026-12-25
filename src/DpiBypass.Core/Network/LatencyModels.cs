@@ -482,8 +482,8 @@ public sealed record LatencyPathAnalysis
                 DownloadQueueingMs = downloadQueueing,
                 LocallyImprovable = false,
                 TrafficGuardApplicable = uploadQueueing >= QueueingThresholdMs,
-                Summary = $"Kendi trafiğin aktifken gecikme {queue:F0} ms artıyor (kuyruklanma). "
-                    + "Bu, yükleme/gönderim hızını sınırlamakla düzelir; NIC ayarıyla düzelmez.",
+                Summary = $"İnternetin yoğunken ping {queue:F0} ms artıyor. "
+                    + "Bunu ağ kartı ayarı değil, büyük aktarımları biraz yavaşlatmak düzeltir.",
             };
         }
 
@@ -547,7 +547,7 @@ public sealed record LatencyPathAnalysis
             LocallyImprovable = false,
             TrafficGuardApplicable = uploadQueueing >= QueueingThresholdMs,
             Summary = "Ağ geçidi ICMP yanıtlamıyor; yerel ve uzak gecikme ayrıştırılamadı. "
-                + "Bu bilinmeyen bir kaynak sınıflandırmasıdır; yerel NIC sorunu olduğu varsayılmaz.",
+                + "Bu bilinmeyen bir kaynak sınıflandırmasıdır; ağ kartı sorunu olduğu varsayılmaz.",
         };
     }
 
@@ -889,7 +889,7 @@ public sealed record LatencyLaneReport
         LatencyLane.TargetMeasurement => "Bağlantı ölçümü",
         LatencyLane.AdapterSettings => "Ağ kartı ayarları",
         LatencyLane.LoadedLatency => "Yük altında ölçüm",
-        LatencyLane.TrafficGuard => "Gönderim sınırı",
+        LatencyLane.TrafficGuard => "Gönderme sınırı",
         _ => "Bilinmeyen",
     };
 }

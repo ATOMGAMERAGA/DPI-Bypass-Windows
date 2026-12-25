@@ -75,7 +75,7 @@ birlikte ele alır.
 
 | Katman | Yapılan iş |
 | --- | --- |
-| **DNS** | Sorgular **DNS-over-HTTPS** ile taşınır: Cloudflare birincil, Google ve Quad9 yedek. Çözümleyicilere IP adresiyle bağlanıldığı için TLS içinde alan adı hiç gönderilmez; DNS trafiği alan adına göre süzülemez. Yanıtlar yerel olarak önbelleğe alınır. |
+| **DNS** | Sorgular **DNS-over-HTTPS** ile taşınır: Cloudflare birincil, Google ve Quad9 yedek. Çözümleyicilere IP adresiyle bağlanıldığı için TLS içinde alan adı hiç gönderilmez; DNS trafiği alan adına göre süzülemez. Yanıtlar yerel olarak önbelleğe alınır. Bu sunucuların hiçbirine ulaşılamayan ağlarda internet kesilmesin diye ağın kendi sunucusuna sorulur; ulaşılınca şifreliye dönülür. |
 | **DPI** | Bağlantının yalnızca **ilk mesajı** (TLS ClientHello ya da düz metin HTTP istek başlığı) çekirdek süzgeciyle yakalanır ve denetleyicinin akışı birleştirememesi için yeniden şekillendirilir. |
 | **QUIC** | İsteğe bağlı olarak korunan programların yeni QUIC el sıkışmaları reddedilir; tarayıcı saniyeler içinde atlatma uygulanabilen TCP'ye döner. Kurulmuş QUIC oturumlarına dokunulmaz. |
 | **Diğer trafik** | Hiç işlenmez. ICMP (ping), UDP, Discord ses trafiği ve indirme akışı çekirdek süzgecine girmez bile. (Ping düşürme açıkken ve hattınız doluyken büyük aktarım paketleri [akıllı kuyruktan](#akıllı-kuyruk) geçer; oyun ve ses paketleri yine geçmez.) |

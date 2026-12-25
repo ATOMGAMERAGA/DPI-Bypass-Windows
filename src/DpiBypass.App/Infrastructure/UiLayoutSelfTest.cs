@@ -698,6 +698,8 @@ internal static class UiLayoutSelfTest
         }
 
         SavePingStates(window, tabs, viewModel, theme);
+        SaveSocialAccess(viewModel, theme);
+        VerifySmallestWindow(window, tabs, theme);
         VerifyShortcuts(window, tabs);
 
         tabs.SelectedIndex = 0;
@@ -724,6 +726,59 @@ internal static class UiLayoutSelfTest
         }
 
         viewModel.PreviewConnection(ConnectionPhase.Ready);
+        window.UpdateLayout();
+    }
+
+    private static void SaveSocialAccess(MainViewModel viewModel, string theme)
+    {
+        viewModel.SocialAccessCommand.Execute(null);
+        var form = Application.Current.Windows.OfType<SocialAccessWindow>().Single();
+        form.ThemeMode = theme == "Light" ? ThemeMode.Light : ThemeMode.Dark;
+        form.UpdateLayout();
+        SaveWhole((FrameworkElement)((ScrollViewer)form.Content).Content, $"social-{theme}");
+
+        // Off, it offers nothing to press but the switch.
+        Require(!Descendants<Button>(form).Any(button => button.IsVisible && button.Content is "Başlat"),
+            "The experiments can be started while they are switched off.");
+        form.Preview(on: true);
+        form.UpdateLayout();
+        foreach (var box in Descendants<System.Windows.Controls.Control>(form)
+            .Where(control => control is System.Windows.Controls.ComboBox or System.Windows.Controls.TextBox))
+            Require(AutomationProperties.GetName(box).Length > 0 || box.TemplatedParent is not null, "A field of the experiments has no name.");
+        SaveWhole((FrameworkElement)((ScrollViewer)form.Content).Content, $"social-{theme}-open");
+        form.Close();
+        Pump(400, () => { });
+        Require(!Application.Current.Windows.OfType<SocialAccessWindow>().Any(), "The experiments' window does not close when it is asked to.");
+    }
+
+    /// <summary>Every page in the smallest window: all of it there, and its title readable.</summary>
+    private static void VerifySmallestWindow(MainWindow window, TabControl tabs, string theme)
+    {
+        window.Width = window.MinWidth;
+        window.Height = window.MinHeight;
+        for (var i = 0; i < tabs.Items.Count; i++)
+        {
+            tabs.SelectedIndex = i;
+            window.UpdateLayout();
+            var item = (TabItem)tabs.Items[i];
+            var page = (FrameworkElement)item.Content;
+            Require(page is { IsVisible: true, ActualHeight: > 200 }, $"Page {i} is empty in the smallest window.");
+            // A page inherits from the navigation item it belongs to: what makes the open
+            // page's name stand out must not reach the text on the page.
+            Require(System.Windows.Documents.TextElement.GetFontWeight(page) == FontWeights.Normal, $"All of page {i} is written in the navigation's weight.");
+            Require(Descendants<AccessText>(tabs).Where(name => name.FontWeight != FontWeights.Normal && name.IsVisible)
+                .Select(name => name.Text).SequenceEqual([Descendants<AccessText>(item).First().Text]), $"Not only the name of page {i} stands out while it is open.");
+            var title = window.FindResource("PageTitleStyle");
+            foreach (var heading in Descendants<TextBlock>(page).Where(text => ReferenceEquals(text.Style, title)))
+            {
+                Require(heading.ActualHeight < heading.FontSize * 2, $"The title \"{heading.Text}\" is squeezed in the smallest window.");
+            }
+
+            SaveVisual(window, new Size(window.ActualWidth, window.ActualHeight), $"small{i}-{theme}");
+        }
+
+        window.Width = 1080;
+        window.Height = 780;
         window.UpdateLayout();
     }
 
@@ -785,7 +840,79 @@ internal static class UiLayoutSelfTest
         Pump(400, () => places.Add(Place()));
         Require(places.Count > 3, "The switch jumped instead of sliding.");
         Require(Math.Abs(Place() - start) < 0.01, "The switch did not arrive.");
-        thumb.ClearValue(Motion.XProperty);
+
+        // And it stays there: what an animation brought somewhere must not fall back when it is over.
+        Motion.SetX(thumb, 20);
+        Motion.SetExtent(thumb, 9);
+        Motion.SetFade(thumb, 0);
+        Pump(400, () => { });
+        Require(Math.Abs(Place() - start - 20) < 0.01, "The switch slid back after it had arrived.");
+        Require(thumb.Width == 9 && thumb.Opacity == 0, "A size or a fade came undone when its animation ended.");
+        Motion.SetFade(thumb, 1);
+        Pump(400, () => { });
+        Require(thumb.Opacity == 1, "What faded out does not come back.");
+        foreach (var moved in new[] { Motion.XProperty, Motion.ExtentProperty, Motion.FadeProperty }) thumb.ClearValue(moved);
+        foreach (var left in new[] { FrameworkElement.WidthProperty, UIElement.OpacityProperty }) thumb.ClearValue(left);
+
+        // The mark beside a page's name is on the page that is open, and on no other.
+        foreach (var page in new[] { 0, 2, 5, 4 })
+        {
+            tabs.SelectedIndex = page;
+            Pump(400, () => { });
+            var lit = Descendants<TabItem>(tabs)
+                .Where(item => item.Template.FindName("Pill", item) is UIElement { Opacity: > 0.01 })
+                .Select(tabs.Items.IndexOf);
+            Require(lit.SequenceEqual([page]), $"The navigation marks pages {string.Join(", ", lit)} while page {page} is open.");
+        }
+
+        // A press on a page's name opens the page and does not wander into its first control.
+        var pressed = (TabItem)tabs.Items[2];
+        Descendants<TextBlock>(pressed).First().RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(
+            System.Windows.Input.InputManager.Current.PrimaryMouseDevice, Environment.TickCount, System.Windows.Input.MouseButton.Left)
+        {
+            RoutedEvent = System.Windows.Input.Mouse.PreviewMouseDownEvent,
+        });
+        Pump(300, () => { });
+        Require(pressed.IsSelected, "A press on a page's name did not open it.");
+        Require(System.Windows.Input.FocusManager.GetFocusedElement(window) is TabItem, "Opening a page put the keyboard into it.");
+
+        // Tab goes from a page's name through everything on that page, and back to the name.
+        for (var page = 0; page < tabs.Items.Count; page++)
+        {
+            tabs.SelectedIndex = page;
+            Pump(100, () => { });
+            var name = (TabItem)tabs.Items[page];
+            foreach (var expander in Descendants<Expander>(name.Content as DependencyObject ?? tabs)) expander.IsExpanded = true;
+            window.UpdateLayout();
+            foreach (var list in Descendants<ItemsControl>(name.Content as DependencyObject ?? tabs))
+            {
+                foreach (var row in list.Items)
+                {
+                    Require(row?.ToString()?.Contains(" { ", StringComparison.Ordinal) != true, $"A screen reader would say '{row}'.");
+                }
+            }
+
+            name.Focus();
+            var stops = new List<string>();
+            while (stops.Count < 150)
+            {
+                var at = (UIElement)System.Windows.Input.FocusManager.GetFocusedElement(window);
+                at.MoveFocus(new System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.Next));
+                var next = (FrameworkElement)System.Windows.Input.FocusManager.GetFocusedElement(window);
+                if (ReferenceEquals(next, name)) break;
+                var peer = System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(next);
+                var said = peer?.GetName();
+                Require(next is not TabItem, $"Tab on page {page} went on to the page '{said}'.");
+                Require(!string.IsNullOrWhiteSpace(said), $"Tab on page {page} stops at a {next.GetType().Name} without a name, after '{stops.LastOrDefault()}'.");
+                stops.Add(said!);
+            }
+
+            Require(stops.Count is > 1 and < 150, $"Tab on page {page} stops at {stops.Count} things.");
+            Require(tabs.SelectedIndex == page, $"Tab on page {page} opened page {tabs.SelectedIndex}.");
+        }
+
+        tabs.SelectedIndex = 4;
+        Pump(300, () => { });
 
         // A page arrives, all of it, and nothing is left moving or half visible.
         tabs.SelectedIndex = 1;

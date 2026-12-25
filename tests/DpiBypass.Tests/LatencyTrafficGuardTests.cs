@@ -119,7 +119,7 @@ public sealed class TrafficGuardTests
         Assert.Equal(TrafficGuardStatus.RolledBack, outcome.State.Status);
         Assert.Empty(qos.Policies);
         Assert.Null(outcome.Resource);
-        Assert.Contains("anlamlı bir azalma değil", outcome.State.Summary, StringComparison.Ordinal);
+        Assert.Contains("bu yeterli değil", outcome.State.Summary, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -151,7 +151,7 @@ public sealed class TrafficGuardTests
         var outcome = await Guard(qos, load).RunAsync(Request());
 
         Assert.Equal(TrafficGuardStatus.RolledBack, outcome.State.Status);
-        Assert.Contains("fazla düştü", outcome.State.Summary, StringComparison.Ordinal);
+        Assert.Contains("bu çok fazla", outcome.State.Summary, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -222,7 +222,7 @@ public sealed class TrafficGuardTests
         });
 
         Assert.Equal(TrafficGuardStatus.RolledBack, outcome.State.Status);
-        Assert.Contains("sınırlamadı", outcome.State.Summary, StringComparison.Ordinal);
+        Assert.Contains("hızını değiştirmedi", outcome.State.Summary, StringComparison.Ordinal);
         Assert.Empty(qos.Policies);
     }
 
@@ -256,8 +256,8 @@ public sealed class TrafficGuardTests
         var outcome = await Guard(qos, load).RunAsync(Request());
 
         Assert.Equal(TrafficGuardStatus.NotMeasured, outcome.State.Status);
-        Assert.Contains("doygunluğa ulaşmadı", outcome.State.Summary, StringComparison.Ordinal);
-        Assert.Contains("kuyruklanma yok demek değildir", outcome.State.Summary, StringComparison.Ordinal);
+        Assert.Contains("hattı doldurmadı", outcome.State.Summary, StringComparison.Ordinal);
+        Assert.Contains("ölçülemedi", outcome.State.Summary, StringComparison.Ordinal);
         Assert.Empty(qos.Policies);
     }
 
@@ -358,7 +358,7 @@ public sealed class TrafficGuardTests
 
         Assert.Equal(TrafficGuardStatus.Active, outcome.State.Status);
         Assert.Contains("steam.exe", outcome.State.ThrottledApplication, StringComparison.Ordinal);
-        Assert.Contains("oyun değil toplu aktarım", outcome.State.Summary, StringComparison.Ordinal);
+        Assert.Contains("Oyunun sınırlanmadı", outcome.State.Summary, StringComparison.Ordinal);
         Assert.Equal(@"C:\Program Files\Steam\steam.exe", qos.Policies.Values.Single().AppPathName);
     }
 
@@ -375,6 +375,30 @@ public sealed class TrafficGuardTests
 
         Assert.Equal(TrafficGuardStatus.ApplicationNotRunning, outcome.State.Status);
         Assert.Empty(qos.Policies);
+    }
+
+    /// <summary>Closing the program and opening it again is a fresh transfer too.</summary>
+    [Fact]
+    public async Task AProgramThatWasRestartedForTheTestIsStillTheProgram()
+    {
+        const uint restarted = 9876;
+        var qos = new FakeQosController();
+        var load = new FakeLoadExperiment(
+            FakeLoadExperiment.Upload(idleMedian: 24, loadedMedian: 140, loadedP95: 190),
+            FakeLoadExperiment.Upload(idleMedian: 24, loadedMedian: 34, loadedP95: 42, uplinkKbps: 16_000),
+            FakeLoadExperiment.Upload(idleMedian: 24, loadedMedian: 34, loadedP95: 42, uplinkKbps: 16_000));
+        var observer = new FakeFlowObserver
+        {
+            OnQuery = _ => Fake.Flow(at: DateTimeOffset.UtcNow.AddSeconds(1)) with { ProcessId = restarted },
+        };
+
+        var outcome = await Guard(qos, load, observer).RunAsync(Request() with
+        {
+            MaximumTrials = 1,
+            CurrentProcessIds = () => [restarted],
+        });
+
+        Assert.Equal(TrafficGuardStatus.Active, outcome.State.Status);
     }
 
     private static TrafficGuard Guard(
@@ -417,7 +441,7 @@ public sealed class TrafficGuardCapPlannerTests
 
         Assert.NotNull(choice);
         Assert.Equal(gentle.BitsPerSecond, choice!.BitsPerSecond);
-        Assert.Contains("throughput", choice.Why, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("en yüksek hız", choice.Why, StringComparison.Ordinal);
     }
 
     /// <summary>Lowest-latency mode takes the tail and shows what it cost.</summary>
@@ -444,7 +468,7 @@ public sealed class TrafficGuardCapPlannerTests
 
         Assert.Null(TrafficGuardCapPlanner.Choose([ignored], baseline, TrafficGuardMode.Balanced));
         Assert.Contains(
-            "sınırlamadı",
+            "hızını değiştirmedi",
             TrafficGuardCapPlanner.ExplainRejection([ignored], baseline, TrafficGuardMode.Balanced),
             StringComparison.Ordinal);
     }
@@ -490,7 +514,7 @@ public sealed class QosOwnershipTests
     {
         Assert.True(WindowsQosController.IsOwnedName("DPIBypass.Latency.bulk.abc"));
         Assert.False(WindowsQosController.IsOwnedName("Corp-Backup-Throttle"));
-        Assert.False(WindowsQosController.IsOwnedName("dpibypass.latency.bulk"));
+        Assert.False(WindowsQosController.IsOwnedName("dpibypass.speed.bulk"));
         Assert.False(WindowsQosController.IsOwnedName(null));
     }
 
@@ -642,6 +666,47 @@ public sealed class QosOwnershipTests
         Assert.Single(snapshots.Value.Resources);
     }
 
+    /// <summary>
+    /// A USB card that was pulled out with a setting still on it used to stop every later
+    /// run, on every other card, for as long as it stayed in the drawer.
+    /// </summary>
+    [Fact]
+    public async Task AnUnpluggedAdapterWaitsWithoutHoldingUpTheOthers()
+    {
+        var snapshots = new FakeSnapshotStore { Value = Fake.Snapshot("dongle", Fake.DefaultKeyword) };
+        var absent = new FakeSnapshotStore();
+        var controller = new FakeController { RestoreOutcome = LatencyRestoreOutcome.MissingAdapter };
+        var restorer = new LatencySnapshotRestorer(snapshots, controller, [], absent: absent);
+
+        Assert.True(await restorer.RestoreAllAsync());
+        Assert.Null(snapshots.Value);
+        Assert.Equal("dongle", Assert.Single(absent.Value!.Settings).AdapterId);
+
+        // Something else is changed meanwhile; the first original stays the one that counts.
+        snapshots.Value = Fake.Snapshot("dongle", Fake.DefaultKeyword);
+        snapshots.Value.Settings[0].OriginalValues[0] = "0";
+        Assert.True(await restorer.RestoreAllAsync());
+        Assert.Equal(["1"], Assert.Single(absent.Value!.Settings).OriginalValues);
+
+        // It is back.
+        controller.RestoreOutcome = LatencyRestoreOutcome.Restored;
+        Assert.True(await restorer.RestoreAllAsync());
+        Assert.Contains(Fake.DefaultKeyword, controller.Restored);
+        Assert.Null(absent.Value);
+    }
+
+    [Fact]
+    public async Task AnUnreadableRecordIsSetAsideInsteadOfEndingEveryRun()
+    {
+        using var directory = new TempDirectory();
+        var path = directory.File("latency-snapshot.json");
+        await File.WriteAllTextAsync(path, "\0\0\0\0");
+
+        Assert.Null(await new LatencySnapshotStore(path).LoadAsync());
+        Assert.False(File.Exists(path));
+        Assert.True(File.Exists(path + ".unreadable"));
+    }
+
     [Fact]
     public async Task AResourceWithNoRestorerIsKeptRatherThanQuietlyForgotten()
     {
@@ -725,7 +790,7 @@ public sealed class ObservedLoadExperimentTests
 
         Assert.False(result.Succeeded);
         Assert.Null(result.Loaded);
-        Assert.Contains("yeterli trafik görülmedi", result.Failure, StringComparison.Ordinal);
+        Assert.Contains("gönderme görülmedi", result.Failure, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -741,8 +806,8 @@ public sealed class ObservedLoadExperimentTests
         var result = await experiment.RunAsync(Fake.Network("stopped"), Request());
 
         Assert.False(result.Succeeded);
-        Assert.Contains("hattı doldurmadı", result.Failure, StringComparison.Ordinal);
-        Assert.Contains("kuyruklanma bu veriden çıkarılamaz", result.Failure, StringComparison.Ordinal);
+        Assert.Contains("ölçüm boyunca hattı doldurmadı", result.Failure, StringComparison.Ordinal);
+        Assert.Contains("ne kadar arttığı söylenemez", result.Failure, StringComparison.Ordinal);
     }
 
     [Fact]

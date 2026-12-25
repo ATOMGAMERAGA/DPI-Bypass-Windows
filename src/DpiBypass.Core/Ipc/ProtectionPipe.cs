@@ -172,6 +172,7 @@ public sealed class ProtectionPipeServer : IAsyncDisposable
     private readonly Action<Exception>? _diagnostic;
     private readonly CancellationTokenSource _stopping = new();
     private Task[] _listeners = [];
+    private int _disposed;
     public ProtectionPipeServer(string pipeName, ProtectionPeer owner, Func<ProtectionRequest, CancellationToken, Task<ProtectionResponse>> handler)
         : this(pipeName, owner, handler, null) { }
     internal ProtectionPipeServer(string pipeName, ProtectionPeer owner,
@@ -214,6 +215,7 @@ public sealed class ProtectionPipeServer : IAsyncDisposable
     }
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         await _stopping.CancelAsync().ConfigureAwait(false);
         try { await Task.WhenAll(_listeners).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); } catch (Exception) { }
         _stopping.Dispose();

@@ -61,7 +61,7 @@ public sealed record TrafficGuardCapChoice
 
     public string Describe() => string.Create(
         CultureInfo.CurrentCulture,
-        $"{BitsPerSecond / 1_000_000d:F1} Mbit/s · throughput'un %{RetainedThroughputShare * 100:F0}'i korunuyor");
+        $"{BitsPerSecond / 1_000_000d:F1} Mbit/s · hızın %{RetainedThroughputShare * 100:F0} kadarı korunuyor");
 }
 
 /// <summary>
@@ -186,7 +186,7 @@ public static class TrafficGuardCapPlanner
             .ToArray();
 
         var winner = ranked[0];
-        var why = "yük altında en düşük p95";
+        var why = "hat doluyken en düşük ping";
 
         if (mode == TrafficGuardMode.Balanced)
         {
@@ -202,11 +202,11 @@ public static class TrafficGuardCapPlanner
             if (close.Length > 0 && !ReferenceEquals(close[0], winner))
             {
                 winner = close[0];
-                why = "p95 en iyiye yakın kalırken en yüksek throughput";
+                why = "ping en iyiye yakın kalırken en yüksek hız";
             }
             else
             {
-                why = "hem en düşük p95 hem en yüksek korunan throughput";
+                why = "hem en düşük ping hem en yüksek hız";
             }
         }
 
@@ -229,17 +229,17 @@ public static class TrafficGuardCapPlanner
 
         if (trials.Count == 0)
         {
-            return "hiçbir sınır ölçülemedi";
+            return "hiçbir sınır ölçülemedi.";
         }
 
         if (trials.All(trial => !trial.RateHonoured))
         {
-            return "oluşturulan ilke ölçülen bayt hızını sınırlamadı; QoS bu trafiğe uygulanmıyor";
+            return "sınır bu programın gönderme hızını değiştirmedi.";
         }
 
         if (trials.All(trial => !Comparable(trial)))
         {
-            return "sınır altındaki turlarda karşılaştırılabilir etkin gönderim penceresi oluşmadı";
+            return "sınır varken yeterince büyük bir gönderme görülmedi.";
         }
 
         var queueingBefore = baseline.QueueingMs ?? 0;
@@ -250,7 +250,7 @@ public static class TrafficGuardCapPlanner
 
         if (best is null)
         {
-            return "hiçbir sınır ölçülebilir bir tur üretmedi";
+            return "hiçbir sınır ölçülemedi.";
         }
 
         var removed = Removed(queueingBefore, best);
@@ -258,17 +258,17 @@ public static class TrafficGuardCapPlanner
         {
             return string.Create(
                 CultureInfo.CurrentCulture,
-                $"en iyi sınırda bile kuyruklanma {queueingBefore:F0} ms → {best.QueueingMs ?? 0:F0} ms, anlamlı bir azalma değil");
+                $"en iyi sınırda bile ping artışı {queueingBefore:F0} ms'den {best.QueueingMs ?? 0:F0} ms'ye indi; bu yeterli değil.");
         }
 
         if (best.ThroughputKbps < baseline.ThroughputKbps * ThroughputFloor(mode))
         {
             return string.Create(
                 CultureInfo.CurrentCulture,
-                $"kuyruklanma azaldı fakat gönderim hızı {baseline.ThroughputKbps / 1000:F1} → {best.ThroughputKbps / 1000:F1} Mbit/s ile fazla düştü");
+                $"ping düştü ama gönderme hızı {baseline.ThroughputKbps / 1000:F1}'den {best.ThroughputKbps / 1000:F1} Mbit/s'ye indi; bu çok fazla.");
         }
 
-        return "sınır kabul ölçütlerini geçemedi";
+        return "sınır pingi yeterince düşürmedi.";
     }
 
     private static bool Comparable(TrafficGuardCapTrial trial)

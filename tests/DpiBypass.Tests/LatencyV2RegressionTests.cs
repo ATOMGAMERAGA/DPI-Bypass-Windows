@@ -330,6 +330,38 @@ public sealed class QosReadBackTests
     public void APolicyMatchingTheRequestInEveryFieldIsAccepted()
         => Assert.Null(WindowsQosController.DescribeMismatch(Request(), Stored()));
 
+    /// <summary>What a real machine answered for a limit that marks nothing.</summary>
+    [Fact]
+    public void APolicyThatMarksNothingReadsBackAsOne()
+    {
+        var stored = WindowsQosController.ToInfo(new WindowsQosController.PolicyDto
+        {
+            Name = "dpibypass.latency.bulk.net1",
+            PolicyStore = QosPolicyStores.Active,
+            AppPathName = Request().AppPathName!.ToLowerInvariant(),
+            ThrottleRateBitsPerSecond = 16_000_000,
+            DscpValue = -1,
+            Precedence = 127,
+        });
+
+        Assert.Null(stored.Dscp);
+        Assert.Null(WindowsQosController.DescribeMismatch(Request(), stored));
+    }
+
+    /// <summary>
+    /// Windows gives names in the active store back in lower case. Compared exactly, no
+    /// limit was ever accepted on a real machine and none that was left behind was found.
+    /// </summary>
+    [Fact]
+    public void ANameWindowsWroteInLowerCaseIsStillOurs()
+    {
+        var stored = Stored() with { Name = Stored().Name.ToLowerInvariant() };
+
+        Assert.Null(WindowsQosController.DescribeMismatch(Request(), stored));
+        Assert.True(WindowsQosController.IsOwnedName(stored.Name));
+        Assert.False(WindowsQosController.IsOwnedName("dpibypass.other.bulk"));
+    }
+
     /// <summary>
     /// The regression: an earlier build accepted a policy because a policy of that name
     /// existed, which proves nothing about what it does.
@@ -587,7 +619,7 @@ public sealed class LatencyCardMarkupTests
     {
         var markup = File.ReadAllText(RepoFiles.MainWindowXaml);
 
-        Assert.Contains("oyun değil", markup, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Oyununu değil", markup, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("oyunun sınırlanmaz", markup, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -606,9 +638,8 @@ public sealed class LatencyCardMarkupTests
         var lane = File.ReadAllText(Path.Combine(
             RepoFiles.CoreProjectDirectory, "Network", "Latency", "LoadedLatencyLane.cs"));
 
-        Assert.Contains("operatörün ekipmanında", markup, StringComparison.Ordinal);
-        Assert.Contains("operatörün", lane, StringComparison.Ordinal);
-        Assert.Contains("SQM/CAKE", lane, StringComparison.Ordinal);
+        Assert.Contains("İndirirken artan pinge bu sınırın etkisi olmaz", markup, StringComparison.Ordinal);
+        Assert.Contains("Gönderme sınırı bunu düşürmez", lane, StringComparison.Ordinal);
     }
 
     /// <summary>

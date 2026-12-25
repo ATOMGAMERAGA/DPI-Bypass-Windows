@@ -100,7 +100,8 @@ public sealed class ControlServer : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            response = ControlResponse.Failure(ex.Message);
+            _log?.Invoke($"Control request failed: {ex.Message}");
+            response = ControlResponse.Failure(UserMessages.For(ex));
         }
 
         var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(response, ControlProtocol.Json) + "\n");

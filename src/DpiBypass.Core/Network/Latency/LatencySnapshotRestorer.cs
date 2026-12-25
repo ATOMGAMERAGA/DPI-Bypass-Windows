@@ -22,14 +22,21 @@ public sealed class LatencySnapshotRestorer
     private readonly ILatencySnapshotStore _snapshots;
     private readonly ILatencyAdapterController _controller;
     private readonly IReadOnlyList<ILatencyResourceRestorer> _restorers;
+
+    // The originals of adapters that were not there when it was their turn. An unplugged
+    // USB card is not in anybody's way: its rows wait here for its return, and the card
+    // that is in use can be worked on meanwhile.
+    private readonly ILatencySnapshotStore? _absent;
     private readonly Action<string>? _log;
 
     public LatencySnapshotRestorer(
         ILatencySnapshotStore snapshots,
         ILatencyAdapterController controller,
         IReadOnlyList<ILatencyResourceRestorer>? restorers = null,
-        Action<string>? log = null)
+        Action<string>? log = null,
+        ILatencySnapshotStore? absent = null)
     {
+        _absent = absent;
         _snapshots = snapshots ?? throw new ArgumentNullException(nameof(snapshots));
         _controller = controller ?? throw new ArgumentNullException(nameof(controller));
         _restorers = restorers ?? [];
@@ -39,14 +46,21 @@ public sealed class LatencySnapshotRestorer
     /// <summary>True when nothing is left changed; false leaves the snapshot for next time.</summary>
     public async Task<bool> RestoreAllAsync(CancellationToken cancellationToken = default)
     {
-        var snapshot = await _snapshots.LoadAsync(cancellationToken).ConfigureAwait(false);
-        if (snapshot is null)
+        var current = await _snapshots.LoadAsync(cancellationToken).ConfigureAwait(false);
+        var waiting = _absent is null ? null : await _absent.LoadAsync(cancellationToken).ConfigureAwait(false);
+        if ((current ?? waiting) is not { } snapshot)
         {
             return true;
         }
 
+        // Older rows first, so that walking backwards ends on the value that was there
+        // before this application ever touched the adapter.
+        List<LatencySettingSnapshot> settings = [.. waiting?.Settings ?? [], .. current?.Settings ?? []];
+        var stillAway = new List<LatencySettingSnapshot>();
+        var away = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         var unresolvedResources = new List<LatencyResourceSnapshot>();
-        foreach (var resource in snapshot.Resources.AsEnumerable().Reverse())
+        foreach (var resource in (current?.Resources ?? []).AsEnumerable().Reverse())
         {
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -57,9 +71,15 @@ public sealed class LatencySnapshotRestorer
         }
 
         var unresolvedSettings = new List<LatencySettingSnapshot>();
-        foreach (var setting in snapshot.Settings.AsEnumerable().Reverse())
+        foreach (var setting in settings.AsEnumerable().Reverse())
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            if (away.Contains(setting.AdapterId))
+            {
+                stillAway.Insert(0, setting);
+                continue;
+            }
 
             LatencyRestoreOutcome outcome;
             try
@@ -76,11 +96,34 @@ public sealed class LatencySnapshotRestorer
                 outcome = LatencyRestoreOutcome.Failed;
             }
 
-            if (!IsTerminal(outcome))
+            if (outcome == LatencyRestoreOutcome.MissingAdapter && _absent is not null)
+            {
+                _log?.Invoke($"latency.rollback: '{setting.AdapterName}' takılı değil; özgün ayarları takılınca geri yüklenecek.");
+                away.Add(setting.AdapterId);
+                stillAway.Insert(0, setting);
+            }
+            else if (!IsTerminal(outcome))
             {
                 // Added at the front to preserve original apply order in the retained file.
                 unresolvedSettings.Insert(0, setting);
             }
+        }
+
+        // Kept before the main record is touched: a crash between the two repeats a
+        // restore, and never loses a value.
+        if (_absent is not null && stillAway.Count > 0)
+        {
+            await _absent.SaveAsync(
+                snapshot with
+                {
+                    Settings = [.. stillAway.DistinctBy(entry => (entry.AdapterId.ToUpperInvariant(), entry.PropertyName.ToUpperInvariant()))],
+                    Resources = [],
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+        else if (waiting is not null)
+        {
+            await _absent!.ClearAsync(cancellationToken).ConfigureAwait(false);
         }
 
         if (unresolvedSettings.Count == 0 && unresolvedResources.Count == 0)

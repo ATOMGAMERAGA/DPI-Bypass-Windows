@@ -83,7 +83,7 @@ public sealed partial class RemoteProtectionClient : IProtectionController
     }
     public Task<LatencyOptimizationResult> RestoreLatencyAsync(CancellationToken cancellationToken = default) => CallAsync<LatencyOptimizationResult>(nameof(RestoreLatencyAsync), [], cancellationToken);
     public bool ClearLatencyProfiles() => CallAsync<bool>(nameof(ClearLatencyProfiles), [], default).GetAwaiter().GetResult();
-    public Task StartAsync(CancellationToken cancellationToken = default) => CallAsync(nameof(StartAsync), [], cancellationToken);
+    public Task StartAsync(CancellationToken cancellationToken = default) => StartReviving(cancellationToken);
     public void OnSystemResumed(string reason) => Post(nameof(OnSystemResumed), [reason]);
     public Task<HotspotDiagnosticResult> RunHotspotDiagnosticsAsync(CancellationToken cancellationToken = default) => CallAsync<HotspotDiagnosticResult>(nameof(RunHotspotDiagnosticsAsync), [], cancellationToken);
     public void SetHotspotDiagnostics(bool enabled) => Post(nameof(SetHotspotDiagnostics), [enabled], s => s.HotspotDiagnostics = enabled, nameof(AppSettings.HotspotDiagnostics));
@@ -112,8 +112,10 @@ public sealed partial class RemoteProtectionClient : IProtectionController
     public LunarAdBlockState SyncLunarAdBlock() => CallAsync<LunarAdBlockState>(nameof(SyncLunarAdBlock), [], default).GetAwaiter().GetResult();
     public LunarAdBlockState DescribeLunarAdBlock() => _snapshot.LunarAdBlock;
     public void SaveSettings() => SaveSettingsWithoutBlockingWindow();
-    public Task StopAsync(CancellationToken cancellationToken = default) => CallAsync(nameof(StopAsync), [], cancellationToken);
-    public bool RetrySave() => CallAsync<bool>(nameof(RetrySave), [], default).GetAwaiter().GetResult();
+    /// <remarks>Without a helper nothing is running, and asking for one would ask for permission too.</remarks>
+    public Task StopAsync(CancellationToken cancellationToken = default)
+        => _rpc is null && !_connectionLost && !_isolatedUiTest ? Task.CompletedTask : CallAsync(nameof(StopAsync), [], cancellationToken);
+    public bool RetrySave() => SendAndSaveAsync().GetAwaiter().GetResult();
     public DiagnosticSnapshot CaptureDiagnostics() => CallAsync<DiagnosticSnapshot>(nameof(CaptureDiagnostics), [], default).GetAwaiter().GetResult();
     public bool AddDomain(string domain) => CallAsync<bool>(nameof(AddDomain), [domain], default).GetAwaiter().GetResult();
     public bool RemoveDomain(string domain) => CallAsync<bool>(nameof(RemoveDomain), [domain], default).GetAwaiter().GetResult();

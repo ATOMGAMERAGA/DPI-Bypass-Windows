@@ -1,0 +1,47 @@
+name: ui-live
+# Started by hand: opens the released app and this branch's on a real Windows desktop, goes
+# through every page the same way in both, and prints what the screen showed.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+        what: [released, branch]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - if: matrix.what == 'branch'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Install the released app
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo $env:GITHUB_REPOSITORY --pattern 'DpiBypass-Setup-*.exe' --dir $env:RUNNER_TEMP
+          Start-Process (Get-ChildItem $env:RUNNER_TEMP -Filter 'DpiBypass-Setup-*.exe').FullName '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          Get-Process DpiBypass* | Stop-Process -Force
+      - name: Put this branch in its place
+        if: matrix.what == 'branch'
+        shell: pwsh
+        run: |
+          dotnet publish src/DpiBypass.App/DpiBypass.App.csproj -c Release -o "$env:RUNNER_TEMP/branch" -v q
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item "$env:RUNNER_TEMP/branch/*" "$env:ProgramFiles/DPI Bypass" -Recurse -Force
+      - name: Look at it
+        shell: pwsh
+        run: ./scripts/ui-live.ps1 -App "$env:ProgramFiles/DPI Bypass/DpiBypass.exe" -Out shots
+      - name: Print the pictures
+        if: always()
+        shell: pwsh
+        run: |
+          Compress-Archive shots/* shots.zip
+          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD/shots.zip"))
+          for ($i = 0; $i -lt $text.Length; $i += 30000) { [Console]::Out.WriteLine('@@' + $text.Substring($i, [Math]::Min(30000, $text.Length - $i))) }

@@ -99,13 +99,15 @@ public class DnsMessageTests
         var response = BuildResponse(
             "example.test",
             (DnsRecordType.A, 120u, new byte[] { 192, 0, 2, 10 }),
-            (DnsRecordType.A, 30u, new byte[] { 192, 0, 2, 11 }));
+            (DnsRecordType.A, 30u, new byte[] { 192, 0, 2, 11 }),
+            ((ushort)41, 0x8000u, [])); // OPT: flags where the others have a lifetime
 
         var aged = DnsMessage.AgeResponseTtls(response, TimeSpan.FromSeconds(45));
         var answers = DnsMessage.ReadAnswers(aged);
 
         Assert.Equal(75u, answers[0].Ttl);
         Assert.Equal(0u, answers[1].Ttl);
+        Assert.Equal(0x8000u, answers[2].Ttl);
     }
 
     [Fact]

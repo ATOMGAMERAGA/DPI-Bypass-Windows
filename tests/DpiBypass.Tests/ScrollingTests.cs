@@ -149,6 +149,6 @@ public sealed class ScrollingTests
         // here is that the button is still wired to them.
         Assert.Contains("_ when _connectionSnapshot.IsWorking => \"Açılıyor…\"", connection, StringComparison.Ordinal);
         Assert.Contains("() => !_connectionSnapshot.IsWorking", connection, StringComparison.Ordinal);
-        Assert.Contains("ToggleCommand = ConnectCommand;", viewModel, StringComparison.Ordinal);
+        Assert.Contains("ToggleCommand = new AsyncRelayCommand(ToggleAsync, () => !_connectionSnapshot.IsWorking);", viewModel, StringComparison.Ordinal);
     }
 }

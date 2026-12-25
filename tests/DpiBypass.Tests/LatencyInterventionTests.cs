@@ -435,6 +435,10 @@ public sealed class LatencyTargetTests
         Assert.Equal(host, spec.Host);
         Assert.Equal(port, spec.Port);
         Assert.Equal(protocol, spec.Protocol);
+
+        // What the box shows at the next launch has to mean the same thing.
+        Assert.True(LatencyTargetSpec.TryParse(spec.ToInput(), out var again, out _));
+        Assert.Equal(spec, again);
     }
 
     [Theory]
@@ -501,7 +505,7 @@ public sealed class LatencyTargetTests
         var resolution = await resolver.ResolveAsync(spec);
 
         Assert.False(resolution.Succeeded);
-        Assert.Contains("çözümlenemedi", resolution.Failure, StringComparison.Ordinal);
+        Assert.Contains("bulunamadı", resolution.Failure, StringComparison.Ordinal);
     }
 
     /// <summary>

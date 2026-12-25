@@ -41,6 +41,7 @@
       On white, the accent at a fifth of its opacity is enough to read as light rather than as a shape.
     -->
     <Color x:Key="AppAccentGlowColor">#331D66D2</Color>
+    <Color x:Key="AppAccentGlowMidColor">#111D66D2</Color>
     <Color x:Key="AppAccentGlowFadeColor">#001D66D2</Color>
 
     <SolidColorBrush x:Key="AppFocusStrokeBrush" Color="#1D66D2" />

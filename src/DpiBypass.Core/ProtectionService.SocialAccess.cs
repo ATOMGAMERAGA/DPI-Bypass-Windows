@@ -25,11 +25,7 @@ public sealed partial class ProtectionService
     {
         await stopped.ConfigureAwait(false);
         if (_socialRuntime?.Coordinator.HasResources == true || Settings.ManualStrategyId != requestedId) return;
-        if (_engine is not null && StrategyLibrary.Find(requestedId) is { } selected)
-        {
-            _strategies.ApplyImmediate("Alpha sonrasında kullanıcının seçtiği yöntem", selected);
-            SetState(State, $"Koruma etkin · {selected.Name}");
-        }
+        UseChosenStrategy("Alpha sonrasında kullanıcının seçtiği yöntem", requestedId);
     }
     public WindowsSocialRuntime SocialExperiments => _socialRuntime ??= new WindowsSocialRuntime(ExperimentStrategies,
         Settings.SocialAccess, () => _engine is not null,

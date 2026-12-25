@@ -7,14 +7,14 @@ satır en çok 200 karakter. "Neler yapar" listesi yalnızca GitHub sayfasında 
 
 ## Bu sürümde
 
-- Uygulama artık kendini güncelliyor: yeni sürüm çıkınca sorar, istersen indirip kurar ve yeniden açılır.
-- Ping düşürme yeniden yapıldı: bir indirme ya da yükleme hattı doldurunca yükselen ping'i bütün bilgisayarda düşürür.
-- Yöntem taraması yenilendi: bütün yöntemleri dener, en iyilerini gerçek bir indirmeyle ikişer kez karşılaştırır.
-- Windows'un indirmeyi yavaşlatan bir ayarını bulur ve tek düğmeyle düzeltir.
-- Pencere varsayılan olarak Windows 11'in Mica görünümünü kullanır. İstersen Ayarlar'dan değiştir.
-- Koruma, güncel tarayıcıların iki pakete bölünen bağlantılarında da çalışır.
-- Arayüz yenilendi: uygulamayla gelen yeni yazı tipi, daha okunaklı renkler, düzenli ayarlar ve tek tıklamayla açılan yardım.
-- Yeni animasyonlar geldi. "Uygulama içi hareketi azalt" ayarı hepsini kapatır.
+- Açtığın anahtar yerinde kalıyor, menüde yalnızca açık olan sayfa işaretli, sayfalar boş görünmeden değişiyor, küçük pencerede başlıklar ezilmiyor.
+- Koruma kapanınca DNS ayarın eskisi gibi "otomatik"e dönüyor. Önceden o günkü modemin adresi sabit kalabiliyordu ve başka ağda siteler açılmayabiliyordu.
+- Koruma açıkken elektrik giderse internet, uygulamayı açmasan da geri geliyor. Koruma beklenmedik şekilde kapanırsa aynı düğmeden yeniden açabiliyorsun.
+- Güncelleme artık ping düşürmeyi kapatmıyor, kapattığın "Windows açılışında başlat"ı da açmıyor. "Açılışta pencere gösterme" ayarı uygulanıyor.
+- Ping ölçümü kendi Minecraft sunucunu da ölçüyor, VALORANT'ın ekrandaki ping'ini daha doğru okuyor. Bir programa koyduğun gönderme sınırı artık çalışıyor.
+- Adres çubuğundan kopyaladığın bağlantı da listeye doğru ekleniyor. Listelerde seçtiğin satır bir saniye sonra kaybolmuyor.
+- Pencere küçük ekranlı dizüstülerde de ekrana sığıyor. Yönetici sorusu (UAC) kapalı bilgisayarlarda da uygulama açılıyor.
+- Şifreli DNS sunucularını kapatan okul ve iş yeri ağlarında internet kesilmiyor; Sosyal Erişim Deneyleri penceresi sadeleşti.
 
 ## Neler yapar
 

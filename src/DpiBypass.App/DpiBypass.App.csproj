@@ -45,6 +45,13 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- How much may be allocated before anything is cleaned up follows the size of the
+         processor's cache: a few megabytes on most machines and hundreds on some, where the
+         app grew by 60 MB in ten minutes without holding on to anything. -->
+    <RuntimeHostConfigurationOption Include="System.GC.Gen0MaxBudget" Value="8388608" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../DpiBypass.Core/DpiBypass.Core.csproj" />
   </ItemGroup>
 

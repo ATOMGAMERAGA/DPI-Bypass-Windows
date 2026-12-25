@@ -215,8 +215,13 @@ public sealed class WindowsQosController : IQosController
     public WindowsQosController(Action<string>? log = null) => _log = log;
 
     /// <summary>Whether a name belongs to this application. The only thing that may be removed.</summary>
+    /// <remarks>
+    /// Whatever the case: the active store gives every name back in lower case. Compared
+    /// exactly, a limit of ours looked like somebody else's - it was refused as "not what
+    /// was asked for", and one left behind by a crash was never found again.
+    /// </remarks>
     public static bool IsOwnedName(string? name) =>
-        name is not null && name.StartsWith(PolicyNamePrefix, StringComparison.Ordinal);
+        name is not null && name.StartsWith(PolicyNamePrefix, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Builds a policy name for one profile. Deliberately the only way to make one.</summary>
     public static string NameFor(string profileId, string role)
@@ -353,7 +358,7 @@ public sealed class WindowsQosController : IQosController
             return "ilke oluşturuldu ancak depoda görünmüyor";
         }
 
-        if (!string.Equals(stored.Name, request.Name, StringComparison.Ordinal))
+        if (!string.Equals(stored.Name, request.Name, StringComparison.OrdinalIgnoreCase))
         {
             return $"ilke adı '{stored.Name}', beklenen '{request.Name}'";
         }
@@ -418,7 +423,7 @@ public sealed class WindowsQosController : IQosController
         }
     }
 
-    private static QosPolicyInfo ToInfo(PolicyDto dto) => new()
+    internal static QosPolicyInfo ToInfo(PolicyDto dto) => new()
     {
         Name = dto.Name ?? string.Empty,
         Owner = dto.Owner ?? string.Empty,
@@ -428,7 +433,9 @@ public sealed class WindowsQosController : IQosController
         DestinationPrefix = dto.IPDstPrefix,
         DestinationPort = dto.IPDstPort == 0 ? null : dto.IPDstPort,
         ThrottleRateBitsPerSecond = dto.ThrottleRateBitsPerSecond == 0 ? null : dto.ThrottleRateBitsPerSecond,
-        Dscp = dto.DscpValue,
+
+        // Windows writes -1 for a policy that marks nothing.
+        Dscp = dto.DscpValue is >= 0 and <= 63 ? dto.DscpValue : null,
         Precedence = dto.Precedence,
     };
 
@@ -483,16 +490,26 @@ public sealed class WindowsQosController : IQosController
         }
 
         var removed = 0;
+        var left = 0;
         foreach (var name in capability.OwnedPolicies)
         {
             var outcome = await RemoveAsync(name, QosPolicyStores.Active, cancellationToken).ConfigureAwait(false);
+            if (outcome == LatencyRestoreOutcome.Failed)
+            {
+                left++;
+            }
+
             if (outcome is LatencyRestoreOutcome.Restored or LatencyRestoreOutcome.MissingProperty)
             {
                 removed++;
             }
         }
 
-        return removed;
+        // A limit that stays behind keeps slowing somebody's uploads down. Saying "none
+        // were there" about it would leave nobody looking.
+        return left == 0
+            ? removed
+            : throw new InvalidOperationException($"{left} gönderim sınırı kaldırılamadı.");
     }
 
     private static Dictionary<string, string?> Environment() => new()
@@ -531,7 +548,7 @@ public sealed class WindowsQosController : IQosController
         public List<PolicyDto> Policies { get; init; } = [];
     }
 
-    private sealed record PolicyDto
+    internal sealed record PolicyDto
     {
         public string? Name { get; init; }
         public string? Owner { get; init; }
@@ -664,7 +681,7 @@ public sealed class WindowsQosController : IQosController
 
             # The guard exists on both sides of the boundary on purpose: the caller
             # refuses foreign names, and so does the script that would create them.
-            if (-not $name.StartsWith($prefix, [System.StringComparison]::Ordinal)) {
+            if (-not $name.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
                 Result $false 'İlke adı bu uygulamanın ad alanında değil.' $null
                 return
             }
@@ -748,7 +765,7 @@ public sealed class WindowsQosController : IQosController
             $name = [string]$env:DPI_BYPASS_QOS_NAME
             $prefix = [string]$env:DPI_BYPASS_QOS_PREFIX
 
-            if (-not $name.StartsWith($prefix, [System.StringComparison]::Ordinal)) {
+            if (-not $name.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
                 Result 'Failed' 'İlke adı bu uygulamanın ad alanında değil; silinmedi.'
                 return
             }

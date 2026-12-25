@@ -43,6 +43,8 @@ public sealed record LatencyFlowStep(int Ordinal, string Title, LatencyFlowStepS
         _ => "bekliyor",
     };
 
+    public override string ToString() => $"{Title}, {StateLabel}";
+
     /// <summary>"ok" / "warn" / "error" / "" for the card, alongside the label above.</summary>
     public string Severity => State switch
     {

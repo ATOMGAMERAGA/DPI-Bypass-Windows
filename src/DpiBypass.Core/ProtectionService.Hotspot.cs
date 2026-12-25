@@ -55,7 +55,7 @@ public sealed partial class ProtectionService
             // continuing to show the previous network's numbers as if they were fresh.
             if (string.Equals(Network.Key, network.Key, StringComparison.Ordinal))
             {
-                LastHotspotFailure = ex.Message;
+                LastHotspotFailure = UserMessages.For(ex);
                 Changed?.Invoke();
             }
 
@@ -182,7 +182,7 @@ public sealed partial class ProtectionService
                 // thread nobody owns, where an escaping exception ends the process. The
                 // card has to be able to say why the mode is on but nothing is running,
                 // which is what the message is for.
-                LastVodafoneFailure = ex.Message;
+                LastVodafoneFailure = UserMessages.For(ex);
                 AppLog.Error("Vodafone modu uygulanamadı", ex);
             }
         }

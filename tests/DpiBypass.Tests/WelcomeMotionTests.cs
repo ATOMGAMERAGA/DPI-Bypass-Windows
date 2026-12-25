@@ -213,6 +213,17 @@ public sealed class WelcomeMotionTests
         }
     }
 
+    /// <summary>The light has faded out before its box ends, or the box is what one sees.</summary>
+    [Fact]
+    public void TheLightBehindTheGreetingHasNoEdges()
+    {
+        var light = Assert.Single(Resource("WelcomeGlowStyle").Descendants(), element => element.Name.LocalName == "RadialGradientBrush");
+
+        Assert.Equal("0.5,0.5", (string?)light.Attribute("Center"));
+        Assert.Equal("0.5", (string?)light.Attribute("RadiusX"));
+        Assert.Equal("0.5", (string?)light.Attribute("RadiusY"));
+    }
+
     /// <summary>Every resource the greeting's look and motion is declared in.</summary>
     private static IReadOnlyList<XElement> WelcomeMarkup() =>
     [

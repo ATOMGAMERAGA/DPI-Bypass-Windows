@@ -103,7 +103,13 @@ public sealed class BrowserObservationBridge(Func<ExperimentContext?> context, F
                 await pipe.FlushAsync(timeout.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
-            catch (Exception) { /* Disconnected/malformed client; never log raw input. */ }
+            catch (Exception)
+            {
+                // Disconnected/malformed client; never log raw input. Or the name is taken by
+                // another user's copy, which without a pause would keep a processor busy.
+                try { await Task.Delay(250, token).ConfigureAwait(false); }
+                catch (OperationCanceledException) { break; }
+            }
         }
     }
     public async Task StopAsync()

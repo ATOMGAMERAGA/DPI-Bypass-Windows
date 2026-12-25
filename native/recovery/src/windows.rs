@@ -1,6 +1,8 @@
 use crate::Job;
 use std::ffi::{c_void, OsString};
+use std::fs::{File, OpenOptions};
 use std::os::windows::ffi::OsStringExt;
+use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -47,6 +49,15 @@ const _: () = assert!(std::mem::size_of::<JobLimits>() == 144 || std::mem::size_
 
 /// 0 = nothing left to restore, 1 = the original settings are still pending, 2 = bad call.
 pub fn run(job: Job) -> i32 {
+    // Held until the end, so an engine that starts meanwhile waits its turn.
+    let _alone = match job {
+        Job::RestoreOrphaned if !pending() => return 0,
+        Job::RestoreOrphaned => match engine_lock() {
+            Ok(lock) => lock,
+            Err(EngineRunning) => return 0,
+        },
+        _ => None,
+    };
     match job {
         Job::Unknown => return 2,
         Job::Watch(pid) => {
@@ -55,7 +66,7 @@ pub fn run(job: Job) -> i32 {
             // crash was writing a moment to settle.
             std::thread::sleep(Duration::from_millis(500));
         }
-        Job::Restore => {}
+        Job::Restore | Job::RestoreOrphaned => {}
     }
 
     for attempt in 1..=3u64 {
@@ -87,6 +98,20 @@ fn pending() -> bool {
         Some(directory) => directory.join("dns-snapshot.json").exists(),
         // Cannot tell, so let the app itself look.
         None => true,
+    }
+}
+
+struct EngineRunning;
+
+/// The file an engine keeps open, for itself alone, as long as it runs.
+fn engine_lock() -> Result<Option<File>, EngineRunning> {
+    const SHARING_VIOLATION: i32 = 32;
+    let Some(directory) = state_directory() else { return Ok(None) };
+    let file = directory.join("engine-owner.lock");
+    match OpenOptions::new().read(true).write(true).create(true).truncate(false).share_mode(0).open(file) {
+        Ok(lock) => Ok(Some(lock)),
+        Err(error) if error.raw_os_error() == Some(SHARING_VIOLATION) => Err(EngineRunning),
+        Err(_) => Ok(None),
     }
 }
 

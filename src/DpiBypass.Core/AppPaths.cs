@@ -34,6 +34,9 @@ public static class AppPaths
     /// <summary>Exact original NIC values retained until every change is restored.</summary>
     public static string LatencySnapshotFile { get; } = Path.Combine(StateDirectory, "latency-snapshot.json");
 
+    /// <summary>The same, for adapters that were unplugged before they could be put back.</summary>
+    public static string LatencyAbsentAdaptersFile { get; } = Path.Combine(StateDirectory, "latency-snapshot.absent.json");
+
     /// <summary>Per adapter and per network results a benchmark has already verified.</summary>
     public static string LatencyProfilesFile { get; } = Path.Combine(StateDirectory, "latency-profiles.json");
 

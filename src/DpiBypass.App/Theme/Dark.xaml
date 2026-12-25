@@ -41,6 +41,7 @@
       A touch stronger than the light palette: the same alpha over a dark surface is barely there.
     -->
     <Color x:Key="AppAccentGlowColor">#3D4E9BFF</Color>
+    <Color x:Key="AppAccentGlowMidColor">#154E9BFF</Color>
     <Color x:Key="AppAccentGlowFadeColor">#004E9BFF</Color>
 
     <SolidColorBrush x:Key="AppFocusStrokeBrush" Color="#8FC1FF" />

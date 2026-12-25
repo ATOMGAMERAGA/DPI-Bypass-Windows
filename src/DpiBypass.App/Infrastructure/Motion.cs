@@ -34,9 +34,15 @@ namespace DpiBypass.App.Infrastructure;
 public static class Motion
 {
     /// <summary>Cards of a page that arrive one after another; the rest come with the last.</summary>
-    private const int Staggered = 6;
+    private const int Staggered = 4;
 
-    private static readonly TimeSpan Beat = TimeSpan.FromMilliseconds(28);
+    private static readonly TimeSpan Beat = TimeSpan.FromMilliseconds(16);
+
+    /// <summary>
+    /// How much of a page or a new line of text is there from its first frame. From nothing,
+    /// every change of page showed an empty window first, and that reads as a flicker.
+    /// </summary>
+    private const double Faint = 0.35;
 
     private static bool _wanted = true;
     private static bool _onScreen;
@@ -157,7 +163,7 @@ public static class Motion
         {
             if (sender is FrameworkElement element && Moves(element) && Wording(e.OldValue) != Wording(e.NewValue))
             {
-                Rise(element, 5, TimeSpan.Zero, Length("Motion.Content"));
+                Rise(element, 4, TimeSpan.Zero, Length("Motion.Content"), Faint);
             }
         }));
 
@@ -278,17 +284,8 @@ public static class Motion
             top -= (at.GetValue(OwnProperty) as Transforms)?.Move.Y ?? 0;
         }
 
-        var to = Math.Clamp(page.VerticalOffset + top, 0, page.ScrollableHeight);
-        if (!Moves(page))
-        {
-            page.ScrollToVerticalOffset(to);
-            return;
-        }
-
-        var travel = Between(page.VerticalOffset, to, "Motion.Travel", "Motion.EaseInOut");
-        travel.Completed += (_, _) => page.ScrollToVerticalOffset(to);
-        page.BeginAnimation(OffsetProperty, travel);
-        if (target is Border card && Application.Current.TryFindResource("AppAccentBrush") is SolidColorBrush accent
+        Travel(page, page.VerticalOffset + top);
+        if (Moves(page) && target is Border card && Application.Current.TryFindResource("AppAccentBrush") is SolidColorBrush accent
             && card.BorderBrush is SolidColorBrush edge)
         {
             var brush = new SolidColorBrush(edge.Color);
@@ -298,6 +295,34 @@ public static class Motion
             glow.Completed += (_, _) => card.ClearValue(Border.BorderBrushProperty);
             brush.BeginAnimation(SolidColorBrush.ColorProperty, glow);
         }
+    }
+
+    /// <summary>
+    /// Scrolls just far enough to show something that has grown past the bottom edge, and
+    /// never so far that its beginning leaves at the top.
+    /// </summary>
+    public static void Show(ScrollViewer page, FrameworkElement target)
+    {
+        var top = target.TranslatePoint(default, page).Y - 8;
+        var missing = top + target.ActualHeight + 24 - page.ViewportHeight;
+        if (missing > 0 && top > 0)
+        {
+            Travel(page, page.VerticalOffset + Math.Min(missing, top));
+        }
+    }
+
+    private static void Travel(ScrollViewer page, double place)
+    {
+        var to = Math.Clamp(place, 0, page.ScrollableHeight);
+        if (!Moves(page))
+        {
+            page.ScrollToVerticalOffset(to);
+            return;
+        }
+
+        var travel = Between(page.VerticalOffset, to, "Motion.Travel", "Motion.EaseInOut");
+        travel.Completed += (_, _) => page.ScrollToVerticalOffset(to);
+        page.BeginAnimation(OffsetProperty, travel);
     }
 
     private static readonly DependencyProperty OffsetProperty = DependencyProperty.RegisterAttached(
@@ -326,7 +351,7 @@ public static class Motion
         var order = 0;
         foreach (var card in panel.Children.OfType<FrameworkElement>().Where(child => child.Visibility == Visibility.Visible))
         {
-            Rise(card, 14, Beat * Math.Min(order++, Staggered), Length("Motion.Entrance"));
+            Rise(card, 10, Beat * Math.Min(order++, Staggered), Length("Motion.Entrance"), Faint);
         }
     }
 
@@ -339,11 +364,11 @@ public static class Motion
         }
     }
 
-    private static void Rise(FrameworkElement element, double from, TimeSpan wait, Duration length)
+    private static void Rise(FrameworkElement element, double from, TimeSpan wait, Duration length, double faint = 0)
     {
         var end = wait + length.TimeSpan;
         var settled = element.GetAnimationBaseValue(UIElement.OpacityProperty) is double opacity ? opacity : 1;
-        element.BeginAnimation(UIElement.OpacityProperty, Path(0, settled));
+        element.BeginAnimation(UIElement.OpacityProperty, Path(faint * settled, settled));
         if (from != 0)
         {
             Own(element).Move.BeginAnimation(TranslateTransform.YProperty, Path(from, 0));
@@ -368,7 +393,10 @@ public static class Motion
     private static void Animate(IAnimatable on, DependencyProperty property, FrameworkElement element, double to, string length, string easing)
     {
         var from = (double)((DependencyObject)on).GetValue(property);
-        ((DependencyObject)on).SetCurrentValue(property, to);
+        // Set, not SetCurrentValue: that one does not outlive the end of an animation, and
+        // the property fell back to its default. A switch slid on and then back again, and
+        // whatever had faded out came back lit.
+        ((DependencyObject)on).SetValue(property, to);
         var moves = Moves(element) && !double.IsNaN(from) && !double.IsNaN(to);
         on.BeginAnimation(property, moves ? Between(from, to, length, easing) : null);
     }
