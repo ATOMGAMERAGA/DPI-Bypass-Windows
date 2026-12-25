@@ -497,10 +497,33 @@ try {
             Stop-App
             Set-Content $file $broken -Encoding utf8
             Start-App
-            if (Enabled 'Atla') { Press 'Atla'; Start-Sleep 2 }
+            if (Enabled 'Tanıtımı atla') { Press 'Tanıtımı atla'; Start-Sleep 2 }
             Check "It opens with the settings '$broken'" { On-Screen 'Durum' 'TabItem' } 10
             foreach ($page in 'Neler korunsun', 'Siteler', 'Yöntem', 'Ayarlar', 'Günlük', 'Durum') { Page $page }
             Check 'And every page can be opened' { Shown-Page 'Durum' }
+        }
+        # Without a mouse: everything on a page can be reached, and seen when it is.
+        Stop-App; Set-Settings $quiet; Start-App
+        Add-Type -AssemblyName System.Windows.Forms
+        foreach ($page in 'Durum', 'Neler korunsun', 'Siteler', 'Yöntem', 'Ayarlar', 'Günlük') {
+            Page $page; Open-All
+            $mine = (Root).Current.ProcessId
+            (Find $page 'TabItem').SetFocus()
+            $names = @(); $hidden = @()
+            foreach ($i in 1..70) {
+                Beat "keys $page"
+                [Windows.Forms.SendKeys]::SendWait('{TAB}'); Start-Sleep -Milliseconds 60
+                $now = [Windows.Automation.AutomationElement]::FocusedElement
+                if ($now.Current.ProcessId -ne $mine) { $names += '(another program)'; break }
+                $name = "$($now.Current.ControlType.ProgrammaticName -replace 'ControlType\.') $($now.Current.Name)"
+                if ($name -eq "TabItem $page") { break }
+                $names += $name
+                if ($now.Current.IsOffscreen) { $hidden += $name }
+            }
+            Write-Host "     $page, $($names.Count) stops: $($names -join ' | ')"
+            Check "The keyboard goes round $page" { $names.Count -ge 3 -and $names.Count -lt 70 -and $names -notcontains '(another program)' } 1
+            Check "And shows where it is on $page" { $hidden.Count -eq 0 } 1 -Tell { $hidden -join ' | ' }
+            Check "And everything it stops at on $page has a name" { -not ($names -match '^\w+ $') } 1
         }
         # Files the app may not write to.
         Stop-App; Set-Settings $quiet; Set-ItemProperty $file IsReadOnly $true
