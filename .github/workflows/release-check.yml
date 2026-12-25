@@ -7,6 +7,9 @@ on:
       from:
         description: The version somebody still has
         default: v1.1.0.225
+  push:
+    branches: ['claude/**']
+    paths: ['.github/workflows/release-check.yml']
 permissions:
   contents: read
 jobs:
