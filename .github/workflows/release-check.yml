@@ -7,9 +7,6 @@ on:
       from:
         description: The version somebody still has
         default: v1.1.0.225
-  push:
-    branches: ['claude/**']
-    paths: ['.github/workflows/release-check.yml']
 permissions:
   contents: read
 jobs:
@@ -56,6 +53,7 @@ jobs:
           foreach ($command in "irm $address | iex", "& ([scriptblock]::Create((irm $address))) -Force") {
             Write-Host "== $command"
             powershell -NoProfile -ExecutionPolicy Bypass -Command $command
+            if ($LASTEXITCODE) { throw "The command ended with $LASTEXITCODE" }
             $now = (Get-Item $env:APP).VersionInfo.FileVersion
             if ($now -ne $env:NEWEST) { throw "$now is installed, not $env:NEWEST" }
             $rows = @(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'DPI Bypass*' })

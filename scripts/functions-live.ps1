@@ -824,12 +824,13 @@ try {
     # Only when asked for by name: an older release, asked about the newest one (release-check.yml).
     if ($Newest) {
         Part 'released' {
-            Stop-App; Set-Settings $quiet; Start-App
-            Page 'Ayarlar'; Open-All; Press 'Güncellemeleri denetle'
+            # By itself, the way it reaches everybody: 1.1.0.225 hides what is on its pages from here.
+            $settings = $quiet.Clone(); $settings.CheckForUpdates = $true
+            Stop-App; Set-Settings $settings; Start-App
             if ((Get-Item $App).VersionInfo.FileVersion -eq $Newest) {
-                Check 'It knows that it is the newest' { Says 'güncel' } 40 -Tell { Says 'güncel|sürüm|Sürüm|denetle' }
+                Check 'It has nothing newer to offer' { -not (Find 'Şimdi değil' 'Button') } 3 -Stays 45
             } else {
-                Check "It offers $Newest" { (Find 'Şimdi değil' 'Button') -and (Says ([regex]::Escape($Newest))) } 40 -Tell { Texts | Select-Object -Last 25 }
+                Check "It offers $Newest" { (Find 'Şimdi değil' 'Button') -and (Says ([regex]::Escape($Newest))) } 120 -Tell { Texts | Select-Object -Last 25 }
                 Check 'And says what is new' { Says 'Şunlar eklendi' } 5
             }
             Shot 'released'
