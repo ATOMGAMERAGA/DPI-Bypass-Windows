@@ -566,6 +566,7 @@ try {
         Check 'It opens' { Is-Open } 60
         Start-Sleep 60
         $first = @(Windows-Of-App | ForEach-Object { [pscustomobject]@{ Id = $_.Id; Memory = $_.PrivateMemorySize64 / 1MB; Handles = $_.HandleCount; Cpu = $_.TotalProcessorTime.TotalSeconds } })
+        Get-CimInstance Win32_Processor | ForEach-Object { Write-Host "     $($_.Name), $([int]($_.L3CacheSize / 1024)) MB of cache" }
         $clock = [Diagnostics.Stopwatch]::StartNew()
         while ($clock.Elapsed.TotalMinutes -lt 12) {
             Beat 'long'
