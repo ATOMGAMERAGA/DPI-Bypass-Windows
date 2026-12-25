@@ -6,7 +6,9 @@ param(
     [Parameter(Mandatory)] [string] $Out,
     [string[]] $Only,
     # With the rights this machine gives every program, the way it is with UAC switched off.
-    [switch] $AsAdministrator
+    [switch] $AsAdministrator,
+    # The version that is released, for the part that looks at an older one.
+    [string] $Newest
 )
 
 $ErrorActionPreference = 'Stop'
@@ -817,6 +819,21 @@ try {
         Check 'And shows what is new' { Says 'Şunlar eklendi' }
         Shot 'updated'
         Check 'Its settings are still there' { (Setting 'WelcomeCompleted') -and -not (Setting 'StartEngineOnLaunch') }
+    }
+
+    # Only when asked for by name: an older release, asked about the newest one (release-check.yml).
+    if ($Newest) {
+        Part 'released' {
+            Stop-App; Set-Settings $quiet; Start-App
+            Page 'Ayarlar'; Press 'Güncellemeleri denetle'
+            if ((Get-Item $App).VersionInfo.FileVersion -eq $Newest) {
+                Check 'It knows that it is the newest' { Says 'güncel' } 40 -Tell { Says 'güncel|sürüm|Sürüm|denetle' }
+            } else {
+                Check "It offers $Newest" { (Find 'Şimdi değil' 'Button') -and (Says ([regex]::Escape($Newest))) } 40 -Tell { Texts | Select-Object -Last 25 }
+                Check 'And says what is new' { Says 'Şunlar eklendi' } 5
+            }
+            Shot 'released'
+        }
     }
 
     Part 'removed' {
