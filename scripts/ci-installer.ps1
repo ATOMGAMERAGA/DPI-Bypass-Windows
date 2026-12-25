@@ -120,11 +120,13 @@ try {
     while (-not $shown -and $limit.Elapsed.TotalSeconds -lt 60)
     if (-not $shown) { throw 'The app was started after the update but showed no window.' }
     Write-Host "Opened again: $($opened[0])"
-    Remove-Item $folder -Recurse -Force
     Invoke-Bounded $exe @('--install-autostart') 'Turning autostart on' | Out-Null
 
     $code = Invoke-Bounded (Join-Path $app 'unins000.exe') @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') 'Uninstall'
     if ($code -ne 0) { throw "Uninstall failed with $code." }
+
+    # Only now: the app that was opened after the update held the file its opener wrote to.
+    Remove-Item $folder -Recurse -Force -ErrorAction SilentlyContinue
 
     # The uninstaller hands over to a copy of itself, so the first process ending is not
     # the end of the work.

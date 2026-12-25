@@ -25,10 +25,12 @@ public sealed class LatencyDriverTests(ITestOutputHelper output)
         {
             Name = WindowsQosController.NameFor("test", "bulk"),
             AppPathName = Curl,
-            ThrottleBitsPerSecond = 8_000_000,
+            ThrottleBitsPerSecond = 2_000_000,
         };
 
-        var free = await UploadMbpsAsync();
+        // A build machine's line can be slow at one moment and not at the next.
+        var free = 0.0;
+        for (var i = 0; i < 3 && free < 5; i++) free = Math.Max(free, await UploadMbpsAsync(8_000_000));
 
         try
         {
@@ -41,11 +43,11 @@ public sealed class LatencyDriverTests(ITestOutputHelper output)
 
             // The limit holds every time. How close to it an upload comes is also up to the
             // line and the server at that moment, so that is asked of the best one.
-            var limited = new[] { await UploadMbpsAsync(), await UploadMbpsAsync(), await UploadMbpsAsync() };
-            output.WriteLine($"send limit of 8 Mbit/s: {free:F1} Mbit/s without, {string.Join(" / ", limited.Select(speed => speed.ToString("F1")))} with");
-            Assert.True(free > 16, "the line is too slow to tell the limit from it");
-            Assert.All(limited, speed => Assert.InRange(speed, 0.1, 10));
-            Assert.InRange(limited.Max(), 4, 10);
+            var limited = new[] { await UploadMbpsAsync(2_000_000), await UploadMbpsAsync(2_000_000), await UploadMbpsAsync(2_000_000) };
+            output.WriteLine($"send limit of 2 Mbit/s: {free:F1} Mbit/s without, {string.Join(" / ", limited.Select(speed => speed.ToString("F1")))} with");
+            Assert.True(free > 5, "the line is too slow to tell the limit from it");
+            Assert.All(limited, speed => Assert.InRange(speed, 0.1, 2.5));
+            Assert.InRange(limited.Max(), 1, 2.5);
         }
         finally
         {
@@ -53,18 +55,18 @@ public sealed class LatencyDriverTests(ITestOutputHelper output)
         }
 
         Assert.Empty((await controller.DetectAsync()).OwnedPolicies);
-        output.WriteLine($"send limit taken off: {await UploadMbpsAsync():F1} Mbit/s");
+        output.WriteLine($"send limit taken off: {await UploadMbpsAsync(8_000_000):F1} Mbit/s");
     }
 
     private static string Curl => Path.Combine(Environment.SystemDirectory, "curl.exe");
 
     /// <summary>What one upload by curl gets, in megabits a second.</summary>
-    private static async Task<double> UploadMbpsAsync()
+    private static async Task<double> UploadMbpsAsync(int bytes)
     {
         var file = Path.GetTempFileName();
         try
         {
-            await File.WriteAllBytesAsync(file, new byte[8_000_000]);
+            await File.WriteAllBytesAsync(file, new byte[bytes]);
             var start = new System.Diagnostics.ProcessStartInfo(Curl)
             {
                 RedirectStandardOutput = true,

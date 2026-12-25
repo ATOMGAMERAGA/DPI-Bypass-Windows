@@ -19,6 +19,9 @@ jobs:
           - installed, switches, lists, logon, sites
           - connect, servers
           - crash
+          - rough
+          - offline
+          - long
           - ads, vodafone, ping
           - shortcuts, tray, commands
           - social
@@ -49,6 +52,12 @@ jobs:
           Copy-Item "$env:RUNNER_TEMP/branch/*" "$env:ProgramFiles/DPI Bypass" -Recurse -Force
           # What Setup has the app do once its files are there.
           foreach ($job in '--install-autostart', '--remember-permission') { Start-Process "$env:ProgramFiles/DPI Bypass/DpiBypass.exe" $job -Wait }
+      - name: Set Windows up the way the people who use the app have it
+        shell: powershell
+        run: |
+          # A dotless i, a comma in a number and another day than the one in Greenwich.
+          Set-Culture tr-TR
+          Set-TimeZone 'Turkey Standard Time'
       - name: Use it
         timeout-minutes: 30
         shell: pwsh

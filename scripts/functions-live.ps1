@@ -206,6 +206,8 @@ $quiet = @{ StartEngineOnLaunch = $false; StartWithWindows = $true; CheckForUpda
 
 function Connect { Page 'Durum'; Press 'Korumayı aç' }
 function Is-Open { [bool](Find 'Korumayı kapat' 'Button') }
+# How often the engine has gone looking: a look that finds nothing blocked is over in a blink.
+function Looks { @(Get-ChildItem (Join-Path $state 'logs') -Filter *.log -ErrorAction Ignore | Select-String -SimpleMatch 'Operator detection').Count }
 
 $before = Servers
 $beforeFixed = Fixed-Servers
@@ -353,9 +355,10 @@ try {
         Page 'Yöntem'
         Check 'It can be scanned again' { Enabled 'Yeniden tara' } 40
         Check 'It can be scanned with the speed' { Enabled 'Hızı da ölçerek yeniden tara' } 40
+        $looks = Looks
         Press 'Yeniden tara'
-        Check 'The scan shows' { (Says 'ölçülüyor|^\d+/\d+ · ') } 15
-        Check 'No second scan meanwhile' { -not (Enabled 'Hızı da ölçerek yeniden tara') } 3
+        Check 'The scan shows' { (Says 'ölçülüyor|^\d+/\d+ · ') -or (Looks) -gt $looks } 15
+        Check 'No second scan meanwhile' { -not (Enabled 'Hızı da ölçerek yeniden tara') -or -not (Says 'ölçülüyor|^\d+/\d+ · ') } 3
         Check 'The scan ends' { Enabled 'Yeniden tara' } 240
         Check 'And says how it went' { -not (Says '^\d+/\d+ · |ölçülüyor…') } -Within 5 -Stays 4 -Tell { Says '^\d+/\d+ · |ölçülüyor…' }
         Shot 'scanned'
@@ -374,8 +377,9 @@ try {
         Page 'Siteler'
         Check 'Visited sites are shown' { Page 'Yöntem'; Items 'Son korunan adresler' } 5
         Check 'And looking at the pages changed nothing' { Page 'Durum'; Is-Open } 5
+        $looks = Looks
         Press 'Discord ya da bir site hâlâ açılmıyor: Yeniden dene'
-        Check 'Trying again looks for a way' { Says 'deneniyor|aranıyor|ölçülüyor' } 10 -Tell { Texts | Select-Object -First 25 }
+        Check 'Trying again looks for a way' { (Says 'deneniyor|aranıyor|ölçülüyor') -or (Looks) -gt $looks } 10 -Tell { Texts | Select-Object -First 25 }
         Check 'And ends with protection on' { (Is-Open) -and (Enabled 'Discord ya da bir site hâlâ açılmıyor: Yeniden dene') } 240 -Stays 3 -Tell { Texts | Select-Object -First 25 }
         Page 'Durum'; Press 'Korumayı kapat'
         Check 'It closes' { Find 'Korumayı aç' 'Button' } 30
@@ -439,6 +443,98 @@ try {
         Press 'Çıkış'
         Check 'Leaving ends all of it' { -not (Windows-Of-App) } 40 -Tell { Windows-Of-App | ForEach-Object Id }
         Check 'And the name servers are back then' { (Servers) -eq $before -and (Fixed-Servers) -eq $beforeFixed } 20 -Tell { "$(Servers) / $(Fixed-Servers)" }
+    }
+
+    Part 'rough' {
+        Stop-App; Set-Settings $quiet; Start-App; Page 'Durum'
+        # As fast as a finger, and wherever the opening happens to be.
+        foreach ($pause in 0, 150, 400, 900, 1500, 2500) {
+            Press 'Korumayı aç'
+            Start-Sleep -Milliseconds $pause
+            $stop = (Find 'İptal et' 'Button') ?? (Find 'Korumayı kapat' 'Button')
+            if ($stop) { try { $stop.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { Write-Host "     $($_.Exception.Message)" } }
+            Check "Opened and stopped after $pause ms, it settles" { (Enabled 'Korumayı aç') -or (Enabled 'Korumayı kapat') } 60 -Stays 2 -Tell { Texts | Select-Object -First 12 }
+            if (Is-Open) { Press 'Korumayı kapat' }
+            Check 'It is closed' { Enabled 'Korumayı aç' } 60 -Stays 2 -Tell { Texts | Select-Object -First 12 }
+            Check 'And the name servers are back' { (Servers) -eq $before } 20 -Tell { Servers }
+        }
+        Connect
+        Check 'After all that it opens' { Is-Open } 60
+        Check 'And sites open' { Opens 'https://discord.com' } 30
+
+        # A provider nobody can reach, then none of them.
+        New-NetFirewallRule -DisplayName 'dpb-live-dns' -Direction Outbound -Action Block -RemoteAddress 1.1.1.1, 1.0.0.1 | Out-Null
+        try {
+            Check 'Without Cloudflare names still resolve' { Resolve-DnsName "$([guid]::NewGuid().ToString('N')).example.com" -Type A -DnsOnly -ErrorAction SilentlyContinue; Clear-DnsClientCache; Resolve-DnsName 'www.wikipedia.org' -Type A -DnsOnly -ErrorAction Stop } 30
+            Set-NetFirewallRule -DisplayName 'dpb-live-dns' -RemoteAddress 1.1.1.1, 1.0.0.1, 8.8.8.8, 8.8.4.4, 9.9.9.9, 149.112.112.112
+            Start-Sleep 45
+            Write-Host "     with every provider blocked it says: $((Texts | Select-Object -First 8) -join ' / ')"
+            Shot 'no-dns'
+            if (Is-Open) { Press 'Korumayı kapat' }
+            Check 'It can still be closed' { Enabled 'Korumayı aç' } 60
+            Check 'And names resolve again' { Clear-DnsClientCache; Resolve-DnsName 'www.wikipedia.org' -Type A -DnsOnly -ErrorAction Stop } 30
+        } finally { Remove-NetFirewallRule -DisplayName 'dpb-live-dns' }
+
+        foreach ($broken in '{ "StartEngineOnLaunch": tru', '', '[]', 'null', '{"DnsMode":99,"ExtraDomains":null,"SocialAccess":null,"Appearance":"yok","WindowPlacement":7}') {
+            Stop-App
+            Set-Content $file $broken -Encoding utf8
+            Start-App
+            Check "It opens with the settings '$broken'" { Find 'Durum' 'TabItem' } 10
+            foreach ($page in 'Neler korunsun', 'Siteler', 'Yöntem', 'Ayarlar', 'Günlük', 'Durum') { Page $page }
+            Check 'And every page can be opened' { Shown-Page 'Durum' }
+        }
+        # Files the app may not write to.
+        Stop-App; Set-Settings $quiet; Set-ItemProperty $file IsReadOnly $true
+        try {
+            Start-App; Page 'Ayarlar'; Flip 'Yeni sürümleri kendiliğinden denetle'
+            Check 'Settings that cannot be saved do not take the window down' { Find 'Durum' 'TabItem' } -Stays 4
+        } finally { Set-ItemProperty $file IsReadOnly $false }
+    }
+
+    Part 'offline' {
+        Stop-App; Set-Settings $quiet; Start-App; Page 'Durum'
+        $cards = @((Get-NetAdapter | Where-Object Status -eq 'Up').Name)
+        # Whatever happens to this script, the machine gets its connection back.
+        $rescue = Start-Process powershell -PassThru -WindowStyle Hidden '-NoProfile', '-Command', "Start-Sleep 150; Get-NetAdapter | Enable-NetAdapter -Confirm:`$false"
+        try {
+            Disable-NetAdapter $cards -Confirm:$false
+            Start-Sleep 5
+            Connect
+            Check 'Without a connection it says so' { Says 'İnternet bağlantısı bulunamadı' } 40 -Stays 3 -Tell { Texts | Select-Object -First 10 }
+            Shot 'offline'
+            Enable-NetAdapter $cards -Confirm:$false
+            Check 'The connection is back, and so is protection' { (Is-Open) -and (Says '^Koruma açık') } 90 -Stays 3 -Tell { Texts | Select-Object -First 10 }
+            Check 'And sites open' { Opens 'https://discord.com' } 60
+            Disable-NetAdapter $cards -Confirm:$false
+            Check 'Lost while open, it says so' { Says 'İnternet bağlantısı bulunamadı' } 60 -Tell { Texts | Select-Object -First 10 }
+            Enable-NetAdapter $cards -Confirm:$false
+            Check 'And comes back by itself' { Says '^Koruma açık' } 90 -Stays 3 -Tell { Texts | Select-Object -First 10 }
+            Check 'Sites open again' { Opens 'https://discord.com' } 60
+        } finally { Get-NetAdapter | Enable-NetAdapter -Confirm:$false; $rescue | Stop-Process -Force -ErrorAction Ignore }
+        Page 'Durum'; Press 'Korumayı kapat'
+        Check 'It closes' { Enabled 'Korumayı aç' } 40
+        Check 'The name servers are back' { (Servers) -eq $before -and (Fixed-Servers) -eq $beforeFixed } 30 -Tell { "$(Servers) / $(Fixed-Servers)" }
+        Check 'Sites open without it' { Opens 'https://example.com' } 30
+    }
+
+    Part 'long' {
+        Stop-App; Set-Settings $quiet; Start-App; Connect
+        Check 'It opens' { Is-Open } 60
+        Start-Sleep 60
+        $first = @(Windows-Of-App | ForEach-Object { [pscustomobject]@{ Id = $_.Id; Memory = $_.PrivateMemorySize64 / 1MB; Handles = $_.HandleCount; Cpu = $_.TotalProcessorTime.TotalSeconds } })
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while ($clock.Elapsed.TotalMinutes -lt 12) {
+            Beat 'long'
+            foreach ($site in 'https://discord.com', 'https://example.com', 'https://www.wikipedia.org') { [void](Opens $site) }
+            foreach ($page in 'Yöntem', 'Ayarlar', 'Durum') { Page $page }
+            Start-Sleep 5
+        }
+        foreach ($was in $first) {
+            $now = Get-Process -Id $was.Id -ErrorAction Ignore
+            $said = if ($now) { "$([int]$was.Memory) -> $([int]($now.PrivateMemorySize64 / 1MB)) MB, $($was.Handles) -> $($now.HandleCount) handles, $([Math]::Round(100 * ($now.TotalProcessorTime.TotalSeconds - $was.Cpu) / $clock.Elapsed.TotalSeconds, 2)) % of a core" } else { 'gone' }
+            Check "Process $($was.Id) has not grown: $said" { $now -and $now.PrivateMemorySize64 / 1MB -lt $was.Memory + 60 -and $now.HandleCount -lt $was.Handles + 300 } 1
+        }
+        Check 'Protection is still on' { Page 'Durum'; Is-Open } 5
     }
 
     Part 'ads' {
