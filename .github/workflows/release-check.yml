@@ -49,6 +49,7 @@ jobs:
           Write-Host "installed $((Get-Item $env:APP).VersionInfo.FileVersion)"
           ./scripts/functions-live.ps1 -App $env:APP -Out shots -Only released -Newest $env:NEWEST
       - name: The command in the README puts it in the old one's place
+        if: ${{ !cancelled() && env.NEWEST }}
         shell: powershell
         run: |
           $address = 'https://raw.githubusercontent.com/ATOMGAMERAGA/DPI-Bypass-Windows/main/scripts/install.ps1'

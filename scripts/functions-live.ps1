@@ -825,7 +825,7 @@ try {
     if ($Newest) {
         Part 'released' {
             Stop-App; Set-Settings $quiet; Start-App
-            Page 'Ayarlar'; Press 'Güncellemeleri denetle'
+            Page 'Ayarlar'; Open-All; Press 'Güncellemeleri denetle'
             if ((Get-Item $App).VersionInfo.FileVersion -eq $Newest) {
                 Check 'It knows that it is the newest' { Says 'güncel' } 40 -Tell { Says 'güncel|sürüm|Sürüm|denetle' }
             } else {
