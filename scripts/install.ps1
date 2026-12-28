@@ -222,6 +222,99 @@ function Get-SetupChoices([string]$SettingsPath, [string[]]$Desktops) {
     return $choices
 }
 
+<#
+    Waits until the condition holds and says so while it does: a wait that prints nothing
+    cannot be told from a hang, and gets ended by hand.
+
+    Returns whether the condition held. No timeout means waiting for as long as it takes;
+    a clock carried from one wait to the next keeps the count from starting again.
+#>
+function Wait-Reporting {
+    param(
+        [scriptblock]$Until,
+        [string]$Message,
+        [int]$TimeoutSeconds = 0,
+        [int]$EverySeconds = 10,
+        [scriptblock]$Detail,
+        [Diagnostics.Stopwatch]$Clock = [Diagnostics.Stopwatch]::StartNew()
+    )
+
+    $waited = [Diagnostics.Stopwatch]::StartNew()
+    $next = $EverySeconds
+
+    while (-not (& $Until)) {
+        if ($TimeoutSeconds -gt 0 -and $waited.Elapsed.TotalSeconds -ge $TimeoutSeconds) { return $false }
+
+        if ($waited.Elapsed.TotalSeconds -ge $next) {
+            $extra = ''
+            if ($Detail) { $extra = & $Detail }
+            if ($extra) { $extra = ", $extra" }
+            Write-Note "$Message ($([int][math]::Floor($Clock.Elapsed.TotalSeconds)) sn$extra)"
+            $next += $EverySeconds
+        }
+
+        Start-Sleep -Milliseconds 500
+    }
+
+    return $true
+}
+
+<#
+    Waits for this exact process, none of its children, and returns its exit code.
+#>
+function Wait-ProcessReporting([Diagnostics.Process]$Process, [string]$Message, [int]$EverySeconds = 10) {
+    # Windows PowerShell loses the exit code of a process that ends before anything has
+    # asked for its handle.
+    $null = $Process.Handle
+
+    [void](Wait-Reporting -Until { $Process.HasExited } -Message $Message -EverySeconds $EverySeconds)
+    $Process.WaitForExit()
+    return $Process.ExitCode
+}
+
+<#
+    Runs a command that blocks, such as a download, beside this script, so that this
+    script can report on it. The command, its own timeouts and its errors stay the same.
+#>
+function Invoke-Reporting {
+    param(
+        [string]$Command,
+        [hashtable]$Parameters,
+        [string]$Message,
+        [int]$EverySeconds = 10,
+        [scriptblock]$Detail
+    )
+
+    $runspace = [runspacefactory]::CreateRunspace()
+    $shell = [powershell]::Create()
+
+    try {
+        $runspace.Open()
+        # Windows PowerShell reports progress for every chunk a download reads, and that is
+        # where most of the time in a 50 MB download goes.
+        $runspace.SessionStateProxy.SetVariable('ProgressPreference', 'SilentlyContinue')
+        $runspace.SessionStateProxy.SetVariable('ErrorActionPreference', 'Stop')
+        $shell.Runspace = $runspace
+        [void]$shell.AddCommand($Command).AddParameters($Parameters)
+
+        $running = $shell.BeginInvoke()
+        [void](Wait-Reporting -Until { $running.IsCompleted } -Message $Message -EverySeconds $EverySeconds -Detail $Detail)
+
+        try {
+            return $shell.EndInvoke($running)
+        }
+        catch {
+            # The command's own error, not "Exception calling EndInvoke" around it.
+            if ($_.Exception.InnerException) { throw $_.Exception.InnerException }
+            throw
+        }
+    }
+    finally {
+        $shell.Dispose()
+        $runspace.Dispose()
+    }
+}
+
 if ($PSVersionTable.PSVersion.Major -lt 5) {
     throw 'Windows PowerShell 5.1 veya daha yenisi gerekiyor.'
 }
@@ -297,7 +390,8 @@ $apiUrl = if ($Tag) {
     "https://api.github.com/repos/$Repository/releases/latest"
 }
 
-$release = Invoke-RestMethod -Uri $apiUrl -Headers $headers -UseBasicParsing
+$release = Invoke-Reporting 'Invoke-RestMethod' @{ Uri = $apiUrl; Headers = $headers; UseBasicParsing = $true } `
+    -Message 'GitHub yanıtı bekleniyor...'
 Write-Ok "GitHub'daki sürüm: $($release.tag_name)"
 
 $setupAsset = $release.assets | Where-Object { $_.name -like 'DpiBypass-Setup-*.exe' } | Select-Object -First 1
@@ -340,21 +434,22 @@ $work = Join-Path $env:TEMP ("dpibypass-" + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work -Force | Out-Null
 $setupPath = Join-Path $work $setupAsset.name
 
-# Windows PowerShell redraws a progress bar for every chunk Invoke-WebRequest reads,
-# and that redrawing is where most of the time in a 50 MB download goes. It is turned
-# off for the transfers and put back exactly as it was found.
-$previousProgress = $ProgressPreference
-$ProgressPreference = 'SilentlyContinue'
-
 try {
     Write-Step "Kurulum dosyası indiriliyor ($([math]::Round($setupAsset.size / 1MB, 1)) MB)..."
-    Invoke-WebRequest -Uri $setupAsset.browser_download_url -OutFile $setupPath -Headers $headers -UseBasicParsing
+    [void](Invoke-Reporting 'Invoke-WebRequest' @{
+            Uri = $setupAsset.browser_download_url; OutFile = $setupPath; Headers = $headers; UseBasicParsing = $true
+        } -Message 'İndirme sürüyor...' -Detail {
+            $file = [IO.FileInfo]$setupPath
+            if ($file.Exists) { "$([math]::Round($file.Length / 1MB, 1)) MB indi" }
+        })
     $actual = (Get-FileHash -Path $setupPath -Algorithm SHA256).Hash
 
     if ($checksumAsset) {
         Write-Step 'Sağlama toplamı doğrulanıyor...'
         $sumsPath = Join-Path $work $checksumAsset.name
-        Invoke-WebRequest -Uri $checksumAsset.browser_download_url -OutFile $sumsPath -Headers $headers -UseBasicParsing
+        [void](Invoke-Reporting 'Invoke-WebRequest' @{
+                Uri = $checksumAsset.browser_download_url; OutFile = $sumsPath; Headers = $headers; UseBasicParsing = $true
+            } -Message 'Sağlama listesi bekleniyor...')
 
         $expected = $null
         foreach ($line in Get-Content -Path $sumsPath) {
@@ -393,7 +488,11 @@ try {
         if ($uninstaller) {
             Write-Step 'Eski sürüm kaldırılıyor...'
             $exe = $uninstaller
-            $uninstallArgs = @('/VERYSILENT', '/NORESTART', '/SUPPRESSMSGBOXES')
+
+            # Kept outside the temporary folder like Setup's below: when the uninstall does
+            # not finish, this is what says which of its steps it stopped in.
+            $uninstallLog = Join-Path $env:TEMP ('dpibypass-uninstall-{0:yyyyMMdd-HHmmss}.log' -f (Get-Date))
+            $uninstallArgs = @('/VERYSILENT', '/NORESTART', '/SUPPRESSMSGBOXES', "`"/LOG=$uninstallLog`"")
 
             # UninstallString is a quoted path, sometimes with arguments of its own.
             if ($uninstaller -match '^\s*"([^"]+)"\s*(.*)$') {
@@ -416,17 +515,17 @@ try {
                 # process exits immediately, so this returns at once and proves nothing
                 # on its own. It is bounded anyway: an uninstaller that does hold the
                 # foreground must not be able to stop the update either.
-                if ($uninstallProcess) { [void]$uninstallProcess.WaitForExit(60000) }
+                $removing = @{ Message = 'Kaldırma sürüyor...'; Clock = [Diagnostics.Stopwatch]::StartNew() }
+                if ($uninstallProcess) {
+                    [void](Wait-Reporting -Until { $uninstallProcess.HasExited } -TimeoutSeconds 60 @removing)
+                }
 
                 # The registry key disappearing is what actually means "finished", and
                 # this wait is the one with the budget that decides how long the update
                 # is willing to wait for it.
-                $deadline = (Get-Date).AddMinutes(3)
-                while ((Test-Path $installed.RegistryPath) -and (Get-Date) -lt $deadline) {
-                    Start-Sleep -Milliseconds 500
-                }
+                $removed = Wait-Reporting -Until { -not (Test-Path $installed.RegistryPath) } -TimeoutSeconds 180 @removing
 
-                if (Test-Path $installed.RegistryPath) {
+                if (-not $removed) {
                     # An uninstaller still running after three minutes is not working,
                     # it is waiting - and the only thing it waits for is a copy of the
                     # application it started to do its restore work. Builds before this
@@ -443,14 +542,19 @@ try {
                     Get-Process -Name 'DpiBypass' -ErrorAction SilentlyContinue |
                         Stop-Process -Force -ErrorAction SilentlyContinue
 
-                    $deadline = (Get-Date).AddMinutes(1)
-                    while ((Test-Path $installed.RegistryPath) -and (Get-Date) -lt $deadline) {
-                        Start-Sleep -Milliseconds 500
-                    }
+                    $removed = Wait-Reporting -Until { -not (Test-Path $installed.RegistryPath) } -TimeoutSeconds 60 @removing
                 }
 
-                if (Test-Path $installed.RegistryPath) {
+                if (-not $removed) {
                     Write-Warn 'Eski sürüm kaldırılamadı; kurulum yine de üzerine yazacak.'
+
+                    if (Test-Path $uninstallLog) {
+                        Write-Note "Kaldırma günlüğü: $uninstallLog"
+                        Write-Note 'Günlüğün son satırları:'
+                        foreach ($line in @(Get-Content -Path $uninstallLog -Tail 8 -ErrorAction SilentlyContinue)) {
+                            Write-Note "  $line"
+                        }
+                    }
                 }
                 else {
                     Write-Ok 'Eski sürüm kaldırıldı.'
@@ -479,16 +583,16 @@ try {
     # process tree, not only Setup. The final [Run] entry deliberately starts the
     # long-lived DPI Bypass UI, so -Wait leaves this script on "Kurulum
     # çalıştırılıyor..." for as long as the application remains open even though
-    # Setup itself has already completed. Process.WaitForExit waits for this exact
+    # Setup itself has already completed. Wait-ProcessReporting waits for this exact
     # installer PID and no descendant.
     $setupStart = @{ FilePath = $setupPath; ArgumentList = $arguments; PassThru = $true }
     if ($SafeWorkingDirectory) { $setupStart['WorkingDirectory'] = $SafeWorkingDirectory }
 
     $process = Start-Process @setupStart
-    $process.WaitForExit()
-    if ($process.ExitCode -ne 0) {
+    $setupExitCode = Wait-ProcessReporting $process 'Kurulum sürüyor...'
+    if ($setupExitCode -ne 0) {
         Write-Host ''
-        Write-Warn (Get-SetupExitReason $process.ExitCode)
+        Write-Warn (Get-SetupExitReason $setupExitCode)
 
         if (Test-Path $setupLog) {
             Write-Note "Kurulum günlüğü: $setupLog"
@@ -499,7 +603,7 @@ try {
         }
 
         Write-Host ''
-        throw "Kurulum $($process.ExitCode) kodu ile sonlandı."
+        throw "Kurulum $setupExitCode kodu ile sonlandı."
     }
 
     $now = Get-InstalledRelease
@@ -554,14 +658,13 @@ try {
                 FilePath         = $appExe
                 ArgumentList     = @('--health-check', '45')
                 WorkingDirectory = $now.InstallLocation
-                Wait             = $true
                 PassThru         = $true
                 WindowStyle      = 'Hidden'
             }
 
             try {
                 $health = Start-Process @healthStart
-                $healthExitCode = $health.ExitCode
+                $healthExitCode = Wait-ProcessReporting $health 'Pencere bekleniyor...'
                 $healthy = $healthExitCode -eq 0
             }
             catch {
@@ -600,10 +703,10 @@ try {
                     FilePath         = $appExe
                     ArgumentList     = @('--restore-dns')
                     WorkingDirectory = $now.InstallLocation
-                    Wait             = $true
+                    PassThru         = $true
                     WindowStyle      = 'Hidden'
                 }
-                Start-Process @restoreStart | Out-Null
+                [void](Wait-ProcessReporting (Start-Process @restoreStart) 'DNS geri alınıyor...')
             }
             catch {
                 Write-Warn "DNS kurtarma yardımcısı çalıştırılamadı: $($_.Exception.Message)"
@@ -639,6 +742,5 @@ try {
     Write-Note 'doğrulayabilirsin.'
 }
 finally {
-    $ProgressPreference = $previousProgress
     Remove-Item -Path $work -Recurse -Force -ErrorAction SilentlyContinue
 }
