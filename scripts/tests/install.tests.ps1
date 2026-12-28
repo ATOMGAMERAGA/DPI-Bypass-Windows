@@ -37,7 +37,8 @@ if ($errors -and $errors.Count -gt 0) {
     throw 'install.ps1 does not parse.'
 }
 
-foreach ($name in @('ConvertTo-ComparableVersion', 'Get-UpdateDecision', 'Get-InstalledRelease', 'Get-SafeWorkingDirectory', 'Get-SetupExitReason', 'Get-SetupChoices')) {
+foreach ($name in @('ConvertTo-ComparableVersion', 'Get-UpdateDecision', 'Get-InstalledRelease', 'Get-SafeWorkingDirectory', 'Get-SetupExitReason', 'Get-SetupChoices',
+        'Write-Note', 'Wait-Reporting', 'Wait-ProcessReporting', 'Invoke-Reporting')) {
     $definition = $ast.Find(
         [Func[System.Management.Automation.Language.Ast, bool]] {
             param($node)
@@ -401,8 +402,8 @@ Test-Case 'the installer is asked for a log the failure path can quote' {
     $script = Get-Content -Path $scriptPath -Raw
     if ($script -notmatch '/LOG=\$setupLog') { throw 'the installer is run without a log file' }
 
-    $explain = $script.IndexOf('Get-SetupExitReason $process.ExitCode', [StringComparison]::Ordinal)
-    $fail = $script.IndexOf('throw "Kurulum $($process.ExitCode) kodu ile sonlandı."', [StringComparison]::Ordinal)
+    $explain = $script.IndexOf('Get-SetupExitReason $setupExitCode', [StringComparison]::Ordinal)
+    $fail = $script.IndexOf('throw "Kurulum $setupExitCode kodu ile sonlandı."', [StringComparison]::Ordinal)
 
     if ($explain -lt 0) { throw 'a failed install does not explain the exit code' }
     if ($fail -lt 0) { throw 'the failure is no longer reported' }
@@ -426,11 +427,11 @@ Test-Case 'the update does not wait on the uninstall process tree' {
     if ($start -lt 0) { throw 'the uninstaller is no longer started as a Process object' }
 
     $rest = $script.Substring($start)
-    if ($rest -notmatch '\$uninstallProcess\.WaitForExit\(\s*\d+\s*\)') {
+    if ($rest -notmatch 'Wait-Reporting -Until \{ \$uninstallProcess\.HasExited \} -TimeoutSeconds 60\b') {
         throw 'the uninstaller process is waited for without a time budget'
     }
 
-    $poll = $script.IndexOf('while ((Test-Path $installed.RegistryPath)', $start, [StringComparison]::Ordinal)
+    $poll = $script.IndexOf('Wait-Reporting -Until { -not (Test-Path $installed.RegistryPath) } -TimeoutSeconds 180', $start, [StringComparison]::Ordinal)
     if ($poll -lt 0) { throw 'the registry key no longer decides when the uninstall is finished' }
 }
 
@@ -448,7 +449,7 @@ Test-Case 'an uninstall that will not finish is ended rather than raced' {
     #>
     $script = Get-Content -Path $scriptPath -Raw
 
-    $poll = $script.IndexOf('while ((Test-Path $installed.RegistryPath)', [StringComparison]::Ordinal)
+    $poll = $script.IndexOf('Wait-Reporting -Until { -not (Test-Path $installed.RegistryPath) }', [StringComparison]::Ordinal)
     if ($poll -lt 0) { throw 'the uninstall is no longer waited for' }
 
     $stop = $script.IndexOf("Get-Process -Name 'DpiBypass'", $poll, [StringComparison]::Ordinal)
@@ -460,10 +461,118 @@ Test-Case 'an uninstall that will not finish is ended rather than raced' {
 
     # And then the uninstall gets a further chance to finish, or ending the copy
     # blocking it has only moved the race a few lines down.
-    $second = $script.IndexOf('while ((Test-Path $installed.RegistryPath)', $stop, [StringComparison]::Ordinal)
+    $second = $script.IndexOf('Wait-Reporting -Until { -not (Test-Path $installed.RegistryPath) } -TimeoutSeconds 60', $stop, [StringComparison]::Ordinal)
     if ($second -lt 0 -or $second -gt $setup) {
         throw 'nothing waits for the uninstall to finish once it has been unblocked'
     }
+}
+
+Test-Case 'a wait says it is still waiting, and gives up on time' {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $said = @(Wait-Reporting -Until { $false } -Message 'Sürüyor...' -TimeoutSeconds 4 -EverySeconds 1 -Detail { '5 MB' } 6>&1)
+    $clock.Stop()
+
+    Assert-Equal $false $said[-1] 'a condition that never held was reported as held'
+    if ($clock.Elapsed.TotalSeconds -lt 4 -or $clock.Elapsed.TotalSeconds -gt 8) { throw "it gave up after $($clock.Elapsed)" }
+
+    $lines = @($said | Select-Object -SkipLast 1 | ForEach-Object { "$_".Trim() })
+    if ($lines.Count -lt 3) { throw "it said only: $($lines -join ' | ')" }
+    if ($lines[0] -notmatch '^Sürüyor\.\.\. \(\d+ sn, 5 MB\)$') { throw "it said '$($lines[0])'" }
+}
+
+Test-Case 'a wait that is over says nothing and returns at once' {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $said = @(Wait-Reporting -Until { $true } -Message 'Sürüyor...' -TimeoutSeconds 60 -EverySeconds 1 6>&1)
+    Assert-Equal 'True' ($said -join ' ')
+    if ($clock.Elapsed.TotalSeconds -gt 2) { throw "it took $($clock.Elapsed)" }
+}
+
+Test-Case 'the count goes on from one wait to the next' {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    [void](Wait-Reporting -Until { $false } -Message 'x' -TimeoutSeconds 2 -EverySeconds 60 -Clock $clock)
+    $said = @(Wait-Reporting -Until { $false } -Message 'x' -TimeoutSeconds 2 -EverySeconds 1 -Clock $clock 6>&1)
+    if ("$($said[0])" -notmatch '\((\d+) sn\)' -or [int]$Matches[1] -lt 3) { throw "the second wait began with '$($said[0])'" }
+}
+
+Test-Case 'waiting for a process reports, and returns its exit code' {
+    $shell = (Get-Process -Id $PID).Path
+    $process = Start-Process $shell -ArgumentList '-NoProfile', '-Command', '"Start-Sleep 3; exit 7"' -PassThru
+    $said = @(Wait-ProcessReporting $process 'Kurulum sürüyor...' -EverySeconds 1 6>&1)
+    Assert-Equal 7 $said[-1]
+    if ($said.Count -lt 3) { throw 'it printed nothing while the process ran' }
+}
+
+Test-Case 'a blocking command reports while it runs, and keeps its result and its error' {
+    $said = @(Invoke-Reporting 'Start-Sleep' @{ Seconds = 3 } -Message 'İndirme sürüyor...' -EverySeconds 1 6>&1)
+    if ($said.Count -lt 2) { throw 'it printed nothing while the command ran' }
+
+    $file = Invoke-Reporting 'Get-Item' @{ Path = $scriptPath } -Message 'x'
+    Assert-Equal 'install.ps1' $file.Name
+
+    $message = ''
+    try { Invoke-Reporting 'Get-Item' @{ Path = "$scriptPath.yok" } -Message 'x' } catch { $message = $_.Exception.Message }
+    if ($message -notmatch 'install\.ps1\.yok') { throw "a failed command said '$message'" }
+    if ($message -match 'EndInvoke') { throw 'the error is buried in the way it was run' }
+}
+
+Test-Case 'the waits work in Windows PowerShell, which is what people run them in' {
+    # These tests run in PowerShell 7. The older one loses exit codes, and a download is
+    # where the two differ most.
+    if (-not (Get-Command powershell.exe -ErrorAction Ignore)) { return }
+
+    $file = Join-Path ([IO.Path]::GetTempPath()) "$([Guid]::NewGuid().ToString('N')).ps1"
+    $functions = foreach ($name in 'Write-Note', 'Wait-Reporting', 'Wait-ProcessReporting', 'Invoke-Reporting') {
+        "function $name {$((Get-Command $name -CommandType Function).Definition)}"
+    }
+    $body = @'
+$ErrorActionPreference = 'Stop'
+$process = Start-Process powershell.exe -ArgumentList '-NoProfile', '-Command', '"Start-Sleep 3; exit 7"' -PassThru
+"code $(Wait-ProcessReporting $process 'process' -EverySeconds 1)"
+$quick = Start-Process cmd.exe -ArgumentList '/c', 'exit 5' -PassThru
+"quick $(Wait-ProcessReporting $quick 'quick')"
+"item $((Invoke-Reporting 'Get-Item' @{ Path = $env:SystemRoot } -Message 'item').Name)"
+[void](Invoke-Reporting 'Start-Sleep' @{ Seconds = 3 } -Message 'command' -EverySeconds 1)
+try { Invoke-Reporting 'Invoke-WebRequest' @{ Uri = 'http://127.0.0.1:9/'; UseBasicParsing = $true } -Message 'x' } catch { "error $($_.Exception.GetType().Name)" }
+'@
+    try {
+        Set-Content -Path $file -Value (($functions -join "`n") + "`n" + $body) -Encoding utf8BOM
+        $said = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $file 2>&1) -join "`n"
+        foreach ($expected in 'process \(\d+ sn\)', 'code 7', 'quick 5', 'item Windows', 'command \(\d+ sn\)', 'error WebException') {
+            if ($said -notmatch $expected) { throw "'$expected' is missing from: $said" }
+        }
+    }
+    finally { Remove-Item $file -ErrorAction Ignore }
+}
+
+Test-Case 'nothing in the script waits in silence' {
+    # Every wait goes through the functions above. One that does not is a console that
+    # looks frozen, which is ended by hand - and so is the update that was about to succeed.
+    $helpers = 'Wait-Reporting', 'Wait-ProcessReporting', 'Invoke-Reporting'
+    $found = $ast.FindAll({
+            param($node)
+            if ($node -is [Management.Automation.Language.CommandAst]) {
+                $name = $node.GetCommandName()
+                return ($name -in 'Invoke-WebRequest', 'Invoke-RestMethod', 'Wait-Process', 'Wait-Job') -or
+                    ($name -eq 'Start-Process' -and $node.Extent.Text -match '-Wait\b')
+            }
+            if ($node -is [Management.Automation.Language.InvokeMemberExpressionAst]) { return "$($node.Member)" -eq 'WaitForExit' }
+            if ($node -is [Management.Automation.Language.HashtableAst]) { return [bool]($node.KeyValuePairs | Where-Object { "$($_.Item1)" -eq 'Wait' }) }
+            if ($node -is [Management.Automation.Language.WhileStatementAst]) { return $node.Extent.Text -match 'Start-Sleep' }
+            return $false
+        }, $true)
+    if (-not $found) { throw 'not even the waits inside the functions were found' }
+
+    foreach ($node in $found) {
+        $parent = $node.Parent
+        while ($parent -and -not ($parent -is [Management.Automation.Language.FunctionDefinitionAst] -and $parent.Name -in $helpers)) { $parent = $parent.Parent }
+        if (-not $parent) { throw "line $($node.Extent.StartLineNumber) waits without a word: $(($node.Extent.Text -split '\n')[0])" }
+    }
+}
+
+Test-Case 'an uninstall that does not finish shows where it stopped' {
+    $script = Get-Content -Path $scriptPath -Raw
+    if ($script -notmatch '/LOG=\$uninstallLog') { throw 'the uninstaller is run without a log file' }
+    if ($script -notmatch 'Get-Content -Path \$uninstallLog -Tail') { throw 'its log is never shown' }
 }
 
 Test-Case 'the install waits only for Setup and not for the application it launches' {
@@ -481,8 +590,8 @@ Test-Case 'the install waits only for Setup and not for the application it launc
     $start = $script.IndexOf('$process = Start-Process @setupStart', [StringComparison]::Ordinal)
     if ($start -lt 0) { throw 'Setup is no longer started as a Process object' }
 
-    $wait = $script.IndexOf('$process.WaitForExit()', $start, [StringComparison]::Ordinal)
-    $exitCode = $script.IndexOf('if ($process.ExitCode -ne 0)', $start, [StringComparison]::Ordinal)
+    $wait = $script.IndexOf('$setupExitCode = Wait-ProcessReporting $process', $start, [StringComparison]::Ordinal)
+    $exitCode = $script.IndexOf('if ($setupExitCode -ne 0)', $start, [StringComparison]::Ordinal)
 
     if ($wait -lt 0) { throw 'the exact Setup process is not waited for' }
     if ($exitCode -lt 0) { throw 'the Setup exit code is not checked' }
