@@ -7,10 +7,8 @@ satır en çok 200 karakter. "Neler yapar" listesi yalnızca GitHub sayfasında 
 
 ## Bu sürümde
 
-- Bağlantın kopup geri geldiğinde ping düşürme ayarların yeniden uygulanıyor. Önceden uygulama aynı ağı tanıyıp hiçbir şey yapmayabiliyordu.
-- Ağ değişirken yarıda kalan bir ping düşürme işlemi, sonraki işlemlerin hata vermesine artık yol açmıyor.
-- Mobil hotspot denetimi, tek bir kayıp paket yüzünden IPv6 trafiğinin geçmediğini söylemiyor; üç kez deniyor.
-- Ağ kartının özgün ayarlarını tutan kayıt, virüs taraması dosyayı kısa süre tuttuğunda da okunuyor.
+- Ping düşürme artık ağ kartının kendi ayarlarını da bulup deneyebiliyor. Önceden bir hata yüzünden bu ayarlar hiç bulunamıyordu.
+- Kart yeniden başlatılarak açılan bir ayar geri alınırken kart da yeniden başlatılıyor; böylece özgün ayar gerçekten geri geliyor.
 
 ## Neler yapar
 

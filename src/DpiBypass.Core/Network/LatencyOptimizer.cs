@@ -129,6 +129,9 @@ public sealed class LatencyOptimizer : IAsyncDisposable
     private readonly SemaphoreSlim _operationGate = new(1, 1);
     private readonly Lock _cancellationGate = new();
 
+    // Tells a network change this feature caused, by restarting the adapter, from a real one.
+    private readonly OwnAdapterRestarts _ownRestarts = new();
+
     private INetworkWatch? _monitor;
     private CancellationTokenSource? _lifetime;
     private CancellationTokenSource? _operationCancellation;
@@ -166,7 +169,9 @@ public sealed class LatencyOptimizer : IAsyncDisposable
         Func<IPAddress, IPAddress?, NetworkFingerprint>? captureRoute = null)
     {
         _log = log ?? AppLog.InfoSink;
-        _controller = controller ?? new WindowsLatencyAdapterController(_log);
+        _controller = new RestartReportingController(
+            controller ?? new WindowsLatencyAdapterController(_log),
+            _ownRestarts);
         _probe = probe ?? new LatencyProbe();
         _snapshots = snapshots ?? new LatencySnapshotStore();
         _profiles = profiles ?? new LatencyProfileStore(log: _log);
@@ -219,6 +224,9 @@ public sealed class LatencyOptimizer : IAsyncDisposable
 
     public event Action<LatencyOptimizationResult>? Changed;
 
+    /// <summary>For tests: how a restart of ours is told from a real network change.</summary>
+    internal OwnAdapterRestarts OwnRestarts => _ownRestarts;
+
     /// <summary>Starts the independent network-change lifecycle and performs the first run.</summary>
     public async Task<LatencyOptimizationResult> StartAsync(CancellationToken cancellationToken = default)
     {
@@ -233,6 +241,7 @@ public sealed class LatencyOptimizer : IAsyncDisposable
             _monitor = _monitorFactory();
             _monitor.Changed += OnNetworkChanged;
             _monitor.Start();
+            _ownRestarts.CurrentKey = () => _monitor?.Current.Key;
         }
 
         var network = _monitor?.Current ?? NetworkFingerprint.Capture();
@@ -262,6 +271,7 @@ public sealed class LatencyOptimizer : IAsyncDisposable
     {
         _ignoreCacheOnce = true;
         _lastNetworkKey = null;
+        _ownRestarts.LinkWasLost = false;
         return OptimizeAsync(network, cancellationToken);
     }
 
@@ -1416,7 +1426,13 @@ public sealed class LatencyOptimizer : IAsyncDisposable
         LatencyEnvironment? reference,
         CancellationToken token)
     {
-        var captured = candidate.ToSnapshot(adapter);
+        // Recorded as restarted before the write, like the value itself: a crash in between
+        // costs one restart too many, never a driver left running with our value.
+        var restart = Restart with { LinkWasLost = _ownRestarts.LinkWasLost };
+        var captured = candidate.ToSnapshot(adapter) with
+        {
+            RestartNeeded = restart.Allowed && candidate.Kind == LatencySettingKind.AdvancedProperty,
+        };
         snapshot.Settings.Add(captured);
 
         await SaveSnapshotAsync(
@@ -1424,8 +1440,13 @@ public sealed class LatencyOptimizer : IAsyncDisposable
             token).ConfigureAwait(false);
 
         var applied = await _controller
-            .ApplyAsync(adapter, candidate, Restart, token)
+            .ApplyAsync(adapter, candidate, restart, token)
             .ConfigureAwait(false);
+
+        if (captured.RestartNeeded && !applied.RestartPerformed)
+        {
+            snapshot.Settings[snapshot.Settings.IndexOf(captured)] = captured with { RestartNeeded = false };
+        }
 
         if (applied.IsEffective)
         {
@@ -2217,6 +2238,22 @@ public sealed class LatencyOptimizer : IAsyncDisposable
     }
 
     private void OnNetworkChanged(NetworkFingerprint network)
+    {
+        if (!_enabled || _disposed)
+        {
+            return;
+        }
+
+        if (_ownRestarts.Explains(network, HandleNetworkChange))
+        {
+            _log?.Invoke("latency.network.changed: ağ kartını uygulama yeniden başlattı; ölçüm sürüyor.");
+            return;
+        }
+
+        HandleNetworkChange(network);
+    }
+
+    private void HandleNetworkChange(NetworkFingerprint network)
     {
         if (!_enabled || _disposed)
         {

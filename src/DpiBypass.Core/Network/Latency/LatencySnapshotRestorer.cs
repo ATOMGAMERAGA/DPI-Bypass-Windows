@@ -70,6 +70,9 @@ public sealed class LatencySnapshotRestorer
             }
         }
 
+        // One restart puts every value of an adapter back in effect, so the originals are all
+        // written first and the restart is left for the end.
+        var restarts = new Dictionary<string, List<LatencySettingSnapshot>>(StringComparer.OrdinalIgnoreCase);
         var unresolvedSettings = new List<LatencySettingSnapshot>();
         foreach (var setting in settings.AsEnumerable().Reverse())
         {
@@ -81,20 +84,8 @@ public sealed class LatencySnapshotRestorer
                 continue;
             }
 
-            LatencyRestoreOutcome outcome;
-            try
-            {
-                outcome = await _controller.RestoreAsync(setting, cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _log?.Invoke($"latency.rollback.failed: '{setting.PropertyName}' ({ex.Message}).");
-                outcome = LatencyRestoreOutcome.Failed;
-            }
+            var outcome = await RestoreSettingAsync(setting with { RestartNeeded = false }, cancellationToken)
+                .ConfigureAwait(false);
 
             if (outcome == LatencyRestoreOutcome.MissingAdapter && _absent is not null)
             {
@@ -106,6 +97,26 @@ public sealed class LatencySnapshotRestorer
             {
                 // Added at the front to preserve original apply order in the retained file.
                 unresolvedSettings.Insert(0, setting);
+            }
+            else if (setting.RestartNeeded && outcome != LatencyRestoreOutcome.MissingProperty)
+            {
+                if (!restarts.TryGetValue(setting.AdapterId, out var waitingForRestart))
+                {
+                    restarts[setting.AdapterId] = waitingForRestart = [];
+                }
+
+                waitingForRestart.Insert(0, setting);
+            }
+        }
+
+        foreach (var written in restarts.Values)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // The oldest row: its value is the one that was there before this application.
+            if (!IsTerminal(await RestoreSettingAsync(written[0], cancellationToken).ConfigureAwait(false)))
+            {
+                unresolvedSettings.InsertRange(0, written);
             }
         }
 
@@ -147,6 +158,25 @@ public sealed class LatencySnapshotRestorer
             cancellationToken).ConfigureAwait(false);
 
         return false;
+    }
+
+    private async Task<LatencyRestoreOutcome> RestoreSettingAsync(
+        LatencySettingSnapshot setting,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _controller.RestoreAsync(setting, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _log?.Invoke($"latency.rollback.failed: '{setting.PropertyName}' ({ex.Message}).");
+            return LatencyRestoreOutcome.Failed;
+        }
     }
 
     private async Task<bool> RestoreResourceAsync(

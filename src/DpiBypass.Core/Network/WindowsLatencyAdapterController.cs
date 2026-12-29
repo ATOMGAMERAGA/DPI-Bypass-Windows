@@ -193,13 +193,16 @@ public sealed class WindowsLatencyAdapterController : ILatencyAdapterController
 
         if (!result.Success)
         {
-            return LatencyApplyResult.Refused(DescribeFailure(result));
+            // Cut off or crashed: whether the adapter was restarted by then is not known, so
+            // it counts as restarted and is restarted again when the value is taken back.
+            return LatencyApplyResult.Refused(DescribeFailure(result)) with { RestartPerformed = restart.Allowed };
         }
 
         var dto = Deserialize<ApplyDto>(result.StandardOutput);
         if (dto is null || !Enum.TryParse<LatencyApplyState>(dto.State, ignoreCase: true, out var state))
         {
-            return LatencyApplyResult.Refused("Windows geçerli bir uygulama sonucu döndürmedi.");
+            return LatencyApplyResult.Refused("Windows geçerli bir uygulama sonucu döndürmedi.")
+                with { RestartPerformed = restart.Allowed };
         }
 
         var reason = dto.Reason;
@@ -236,7 +239,15 @@ public sealed class WindowsLatencyAdapterController : ILatencyAdapterController
         environment["DPI_BYPASS_POWER_VALUE"] = setting.OriginalPowerValue?.ToString(CultureInfo.InvariantCulture);
         environment["DPI_BYPASS_REGISTRY_VALUES"] = JsonSerializer.Serialize(setting.OriginalValues);
 
-        var result = await RunAsync(RestoreScript, environment, TimeSpan.FromSeconds(20), cancellationToken)
+        environment["DPI_BYPASS_RESTART_NEEDED"] = setting.RestartNeeded ? "1" : "0";
+        environment["DPI_BYPASS_ALLOW_RESTART"] = SessionKind.IsRemoteSession() ? "0" : "1";
+
+        var linkTimeout = AdapterRestartPolicy.Never.LinkRecoveryTimeout;
+        environment["DPI_BYPASS_LINK_TIMEOUT"] = ((int)linkTimeout.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+
+        var timeout = TimeSpan.FromSeconds(20)
+            + (setting.RestartNeeded ? linkTimeout + TimeSpan.FromSeconds(15) : TimeSpan.Zero);
+        var result = await RunAsync(RestoreScript, environment, timeout, cancellationToken)
             .ConfigureAwait(false);
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -481,6 +492,12 @@ public sealed class WindowsLatencyAdapterController : ILatencyAdapterController
     private const string CommonScript = """
         $ErrorActionPreference = 'Stop'
 
+        # Windows PowerShell sends a parsed JSON array down the pipe as one object, so a
+        # ForEach-Object behind it sees all the names glued together. foreach takes it apart.
+        function Read-DpiList([string]$json) {
+            foreach ($item in (ConvertFrom-Json $json)) { [string]$item }
+        }
+
         function Find-DpiAdapter {
             $wanted = ($env:DPI_BYPASS_ADAPTER_ID -replace '[{}]', '').Trim()
             @(Get-NetAdapter -IncludeHidden -ErrorAction Stop | Where-Object {
@@ -535,7 +552,8 @@ public sealed class WindowsLatencyAdapterController : ILatencyAdapterController
         function Test-DpiLink($adapter) {
             try {
                 $live = Get-NetAdapter -IncludeHidden -Name $adapter.Name -ErrorAction Stop
-                if ([string]$live.Status -ne 'Up') { return $false }
+                # 1 is up. The number, because Status is text meant for people.
+                if ([int]$live.InterfaceOperationalStatus -ne 1) { return $false }
 
                 $index = [int]$live.ifIndex
                 $addresses = @(Get-NetIPAddress -InterfaceIndex $index -AddressFamily IPv4 -ErrorAction SilentlyContinue |
@@ -547,6 +565,18 @@ public sealed class WindowsLatencyAdapterController : ILatencyAdapterController
                 return $routes.Count -gt 0
             } catch {
                 return $false
+            }
+        }
+
+        # The same adapter, by GUID, once it has a working link again; nothing if it does
+        # not come back in time. A different interface is not the one that was restarted.
+        function Wait-DpiLink([int]$timeout) {
+            $deadline = (Get-Date).AddSeconds([Math]::Max(5, $timeout))
+            while ((Get-Date) -lt $deadline) {
+                Start-Sleep -Milliseconds 750
+                $back = $null
+                try { $back = Find-DpiAdapter } catch { }
+                if ($null -ne $back -and (Test-DpiLink $back)) { return $back }
             }
         }
         """;
@@ -574,8 +604,8 @@ public sealed class WindowsLatencyAdapterController : ILatencyAdapterController
         # Only the keywords this build is allowed to write are even read, and they are
         # matched on RegistryKeyword. DisplayName and DisplayValue are never touched
         # because Windows localises both.
-        $wanted = @($env:DPI_BYPASS_KEYWORDS | ConvertFrom-Json | ForEach-Object { [string]$_ })
-        $forbidden = @($env:DPI_BYPASS_FORBIDDEN | ConvertFrom-Json | ForEach-Object { [string]$_ })
+        $wanted = @(Read-DpiList $env:DPI_BYPASS_KEYWORDS)
+        $forbidden = @(Read-DpiList $env:DPI_BYPASS_FORBIDDEN)
 
         $advanced = @()
         try {
@@ -691,6 +721,7 @@ public sealed class WindowsLatencyAdapterController : ILatencyAdapterController
             return ([bool]$member.Value) -eq ($parts[1] -eq 'true')
         }
 
+        $restarted = $false
         try {
             $adapter = Find-DpiAdapter
             if ($null -eq $adapter -or -not [bool]$adapter.HardwareInterface -or [bool]$adapter.Virtual) {
@@ -699,8 +730,8 @@ public sealed class WindowsLatencyAdapterController : ILatencyAdapterController
             }
 
             $property = [string]$env:DPI_BYPASS_PROPERTY
-            $keywords = @($env:DPI_BYPASS_KEYWORDS | ConvertFrom-Json | ForEach-Object { [string]$_ })
-            $forbidden = @($env:DPI_BYPASS_FORBIDDEN | ConvertFrom-Json | ForEach-Object { [string]$_ })
+            $keywords = @(Read-DpiList $env:DPI_BYPASS_KEYWORDS)
+            $forbidden = @(Read-DpiList $env:DPI_BYPASS_FORBIDDEN)
 
             # Checksum offloads are refused here as well as in the catalogue. Microsoft's
             # guidance is that they should always be enabled, and RSS, RSC and LSO all
@@ -716,7 +747,7 @@ public sealed class WindowsLatencyAdapterController : ILatencyAdapterController
             }
 
             $current = Get-NetAdapterAdvancedProperty -Name $adapter.Name -RegistryKeyword $property -AllProperties -ErrorAction Stop
-            $values = @($env:DPI_BYPASS_REGISTRY_VALUES | ConvertFrom-Json | ForEach-Object { [string]$_ })
+            $values = @(Read-DpiList $env:DPI_BYPASS_REGISTRY_VALUES)
             $valid = @($current.ValidRegistryValues | ForEach-Object { [string]$_ })
             if (@($values | Where-Object { $_ -notin $valid }).Count -gt 0) {
                 Result 'Refused' 'Sürücü istenen RegistryValue değerini desteklemiyor.' $false $null
@@ -748,22 +779,9 @@ public sealed class WindowsLatencyAdapterController : ILatencyAdapterController
             # Consented restart. Restart-NetAdapter is the documented way to make the
             # miniport re-read its configuration, and it is what Set-NetAdapterAdvancedProperty
             # itself does when -NoRestart is not passed.
+            $restarted = $true
             Restart-NetAdapter -Name $adapter.Name -Confirm:$false -ErrorAction Stop
-
-            $timeout = 45
-            try { $timeout = [int]$env:DPI_BYPASS_LINK_TIMEOUT } catch { }
-            if ($timeout -lt 5) { $timeout = 5 }
-
-            $deadline = (Get-Date).AddSeconds($timeout)
-            $back = $null
-            while ((Get-Date) -lt $deadline) {
-                Start-Sleep -Milliseconds 750
-                $back = Find-DpiAdapter
-                # The same adapter, by GUID: a restart that brought a different interface
-                # back is not this experiment's adapter and must not be measured.
-                if ($null -ne $back -and (Test-DpiLink $back)) { break }
-                $back = $null
-            }
+            $back = Wait-DpiLink ([int]$env:DPI_BYPASS_LINK_TIMEOUT)
 
             if ($null -eq $back) {
                 Result 'LinkNotRestored' 'Yeniden başlatmadan sonra bağlantı geri gelmedi.' $true $null
@@ -793,7 +811,7 @@ public sealed class WindowsLatencyAdapterController : ILatencyAdapterController
             # verify it - and it is reported as exactly that, not as an operational check.
             Result 'AdapterRestarted' $null $true $operational
         } catch {
-            Result 'Refused' $_.Exception.Message $false $null
+            Result 'Refused' $_.Exception.Message $restarted $null
         }
         """;
 
@@ -811,9 +829,9 @@ public sealed class WindowsLatencyAdapterController : ILatencyAdapterController
             }
 
             $property = [string]$env:DPI_BYPASS_PROPERTY
-            $keywords = @($env:DPI_BYPASS_KEYWORDS | ConvertFrom-Json | ForEach-Object { [string]$_ })
-            $forbidden = @($env:DPI_BYPASS_FORBIDDEN | ConvertFrom-Json | ForEach-Object { [string]$_ })
-            $powerRestorable = @($env:DPI_BYPASS_POWER_RESTORE | ConvertFrom-Json | ForEach-Object { [string]$_ })
+            $keywords = @(Read-DpiList $env:DPI_BYPASS_KEYWORDS)
+            $forbidden = @(Read-DpiList $env:DPI_BYPASS_FORBIDDEN)
+            $powerRestorable = @(Read-DpiList $env:DPI_BYPASS_POWER_RESTORE)
 
             if ($forbidden -contains $property) {
                 Result 'MissingProperty' 'Sağlama toplamı devri bu uygulama tarafından yönetilmez.'
@@ -872,20 +890,40 @@ public sealed class WindowsLatencyAdapterController : ILatencyAdapterController
                     return
                 }
 
-                $original = @($env:DPI_BYPASS_REGISTRY_VALUES | ConvertFrom-Json | ForEach-Object { [string]$_ })
+                $original = @(Read-DpiList $env:DPI_BYPASS_REGISTRY_VALUES)
                 $actualBefore = @($current.RegistryValue | ForEach-Object { [string]$_ })
-                if (@(Compare-Object -ReferenceObject $original -DifferenceObject $actualBefore).Count -eq 0) {
-                    Result 'AlreadyOriginal' $null
+                $outcome = 'AlreadyOriginal'
+                if (@(Compare-Object -ReferenceObject $original -DifferenceObject $actualBefore).Count -ne 0) {
+                    Set-NetAdapterAdvancedProperty -Name $adapter.Name -RegistryKeyword $property -RegistryValue $original -NoRestart -Confirm:$false -ErrorAction Stop
+                    $actual = @(Read-DpiKeyword $adapter $property)
+                    if (@(Compare-Object -ReferenceObject $original -DifferenceObject $actual).Count -ne 0) {
+                        Result 'Failed' 'Sürücü özgün RegistryValue değerini canlı olarak geri almadı.'
+                        return
+                    }
+                    $outcome = 'Restored'
+                }
+
+                # A value that took a restart to take effect takes one to go away again.
+                # A disabled adapter (2) reads the original by itself when it is enabled.
+                if ([string]$env:DPI_BYPASS_RESTART_NEEDED -ne '1' -or [int]$adapter.InterfaceAdminStatus -eq 2) {
+                    Result $outcome $null
                     return
                 }
 
-                Set-NetAdapterAdvancedProperty -Name $adapter.Name -RegistryKeyword $property -RegistryValue $original -NoRestart -Confirm:$false -ErrorAction Stop
-                $actual = @(Read-DpiKeyword $adapter $property)
-                if (@(Compare-Object -ReferenceObject $original -DifferenceObject $actual).Count -eq 0) {
-                    Result 'Restored' $null
-                } else {
-                    Result 'Failed' 'Sürücü özgün RegistryValue değerini canlı olarak geri almadı.'
+                if ([string]$env:DPI_BYPASS_ALLOW_RESTART -ne '1') {
+                    Result $outcome 'Özgün değer yazıldı; uzak oturumda kart yeniden başlatılmadığı için Windows yeniden başlayınca etkinleşecek.'
+                    return
                 }
+
+                # Waiting only makes sense for a link that was there before.
+                $wasUsable = Test-DpiLink $adapter
+                Restart-NetAdapter -Name $adapter.Name -Confirm:$false -ErrorAction Stop
+                if ($wasUsable -and $null -eq (Wait-DpiLink ([int]$env:DPI_BYPASS_LINK_TIMEOUT))) {
+                    Result $outcome 'Özgün değer etkin, ancak bağlantı yeniden başlatmadan sonra henüz geri gelmedi.'
+                    return
+                }
+
+                Result $outcome $null
                 return
             }
 

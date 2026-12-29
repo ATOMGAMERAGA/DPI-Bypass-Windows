@@ -150,4 +150,62 @@ public sealed class LatencyDriverTests(ITestOutputHelper output)
         await observer.StopAsync();
         Assert.False(observer.IsRunning);
     }
+
+    /// <summary>
+    /// The real Windows scripts find the card's settings, change one and put it back, with
+    /// and without a restart. Windows PowerShell once glued the list of names together, so
+    /// no setting was ever found on any computer.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheCardsSettingsAreFoundChangedAndPutBack(bool restart)
+    {
+        if (Environment.GetEnvironmentVariable("DPIBYPASS_DRIVER_TESTS") is null) return;
+
+        var log = new List<string>();
+        var controller = new WindowsLatencyAdapterController(log.Add);
+        var network = NetworkFingerprint.Capture();
+        var adapter = await controller.DetectAsync(network);
+        Assert.NotNull(adapter);
+        Assert.NotEmpty(adapter.AdvancedProperties);
+        output.WriteLine($"{adapter.InterfaceDescription}: "
+            + string.Join(' ', adapter.AdvancedProperties.Select(entry => $"{entry.RegistryKeyword}={string.Join(',', entry.RegistryValues)}")));
+
+        var property = adapter.AdvancedProperties.First(entry => entry.RegistryKeyword == AdapterInterventionCatalog.RscIPv4Keyword);
+        var original = Assert.Single(property.RegistryValues);
+        var candidate = new LatencyOptimizationCandidate
+        {
+            Kind = LatencySettingKind.AdvancedProperty,
+            PropertyName = property.RegistryKeyword,
+            OriginalValues = [original],
+            DesiredValues = [original == "0" ? "1" : "0"],
+            Description = "test",
+        };
+        var snapshot = candidate.ToSnapshot(adapter) with { RestartNeeded = restart };
+
+        LatencyApplyResult applied;
+        LatencyRestoreOutcome restored;
+        try
+        {
+            applied = await controller.ApplyAsync(adapter, candidate, new AdapterRestartPolicy { UserConsented = restart });
+            output.WriteLine($"applied: {applied.State}, restarted {applied.RestartPerformed}, {applied.Reason}, "
+                + $"link {applied.Operational.LinkUsable}, stored {string.Join(',', applied.Operational.RegistryValues)}, rsc {applied.Operational.RscIPv4Operational}");
+        }
+        finally
+        {
+            restored = await controller.RestoreAsync(snapshot);
+            output.WriteLine($"restored: {restored} {string.Join(" | ", log)}");
+        }
+
+        Assert.NotEqual(LatencyApplyState.Refused, applied.State);
+        Assert.NotEqual(LatencyApplyState.LinkNotRestored, applied.State);
+        Assert.Equal(candidate.DesiredValues, applied.Operational.RegistryValues);
+        Assert.True(applied.Operational.LinkUsable);
+        Assert.Equal(LatencyRestoreOutcome.Restored, restored);
+
+        var after = await controller.DetectAsync(NetworkFingerprint.Capture());
+        Assert.Equal(original, after!.AdvancedProperties.First(entry => entry.RegistryKeyword == property.RegistryKeyword).RegistryValues.Single());
+        Assert.True((await controller.ReadOperationalStateAsync(adapter.AdapterId)).LinkUsable);
+    }
 }

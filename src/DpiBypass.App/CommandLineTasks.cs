@@ -557,7 +557,7 @@ internal static class CommandLineTasks
         // so the exact same snapshot is recovered locally.
         var response = await ControlClient.SendAsync(
             new ControlRequest { Command = ControlProtocol.Commands.LatencyRestore },
-            TimeSpan.FromSeconds(45)).ConfigureAwait(false);
+            TimeSpan.FromSeconds(90)).ConfigureAwait(false);
 
         if (response is not null)
         {

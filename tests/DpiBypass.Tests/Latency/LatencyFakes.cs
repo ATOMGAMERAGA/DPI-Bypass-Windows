@@ -247,6 +247,9 @@ internal sealed class FakeController : ILatencyAdapterController
 
     public List<string> Restored { get; } = [];
 
+    /// <summary>How often a restore had to restart the adapter as well.</summary>
+    public int RestartsToRestore { get; private set; }
+
     public List<string> Events { get; } = [];
 
     public int MaxConcurrentApplies { get; private set; }
@@ -337,6 +340,7 @@ internal sealed class FakeController : ILatencyAdapterController
         CancellationToken cancellationToken = default)
     {
         Restored.Add(setting.PropertyName);
+        if (setting.RestartNeeded) RestartsToRestore++;
         Events.Add($"restore:{setting.AdapterId}:{setting.PropertyName}");
 
         if (RestoreOutcome is LatencyRestoreOutcome.Restored or LatencyRestoreOutcome.AlreadyOriginal)
