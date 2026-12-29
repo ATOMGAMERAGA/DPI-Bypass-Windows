@@ -50,8 +50,10 @@ aynı sayfada `DpiBypass-Portable-<sürüm>.zip` de bulunur.
 
 ## Güncelleme
 
-Uygulama açılışta ve açık kaldıkça altı saatte bir GitHub'daki son sürüme bakar. Yenisi
-varsa "Yeni güncelleme geldi" penceresi neler eklendiğini gösterir:
+Uygulama açılışta, pencere her açıldığında (en çok beş dakikada bir), bilgisayar uykudan
+uyanınca ve açık kaldıkça yarım saatte bir GitHub'daki son sürüme bakar. Bağlantı yoksa
+bir dakika sonra yeniden dener, sonra arayı on dakikaya kadar açar. Yenisi varsa "Yeni
+güncelleme geldi" penceresi neler eklendiğini gösterir:
 
 - **İndir ve kur** — dosya indirilir, yayındaki SHA256 özetiyle doğrulanır. Windows bir kez
   izin ister; "Evet" denince uygulama kapanır, küçük bir pencere kurulumun ilerlemesini
@@ -59,8 +61,8 @@ varsa "Yeni güncelleme geldi" penceresi neler eklendiğini gösterir:
 - **Şimdi değil** — aynı sürüm için bir daha sorulmaz. Üst çubuktaki "Güncellemeyi indir"
   düğmesi, istediğinizde kurabilmeniz için kalır.
 
-Sormadan hiçbir şey indirilmez ve kurulmaz. Denetim **Ayarlar → Başlangıç ve pencere**
-altından kapatılabilir; "Güncellemeleri denetle" düğmesi hemen bakar. Denetim, yayın
+Sormadan hiçbir şey indirilmez ve kurulmaz. Denetim **Ayarlar → Güncellemeler**
+altından kapatılabilir; "Güncellemeleri kontrol et" düğmesi hemen bakar. Denetim, yayın
 sayfasındaki küçük `update.json` dosyasını indirmekten ibarettir; bilgisayarınız hakkında
 bir şey gönderilmez. Taşınabilir (zip) kopya kendini kurmaz, indirme sayfasını açar.
 
@@ -1185,7 +1187,7 @@ python3 tools/generate_assets.py assets/logo/source.png
 | `src/DpiBypass.Core` | Paket motoru, DNS, operatör profilleri, otomatik ayarlama, gecikme ölçümü, hotspot tanılaması, denetim kanalı |
 | `src/DpiBypass.App` | WPF arayüzü, tepsi simgesi, otomatik başlatma, komut satırı |
 | `tests/DpiBypass.Tests` | Birim testleri |
-| `installer/` | Inno Setup betiği ve sihirbaz görselleri |
+| `installer/` | Inno Setup betiği; kurulum penceresini `SetupScreen.iss` çizer (`/PLAIN` klasik sayfaları gösterir) |
 | `tools/` | Sürücü indirme ve logo üretme betikleri |
 | `.github/workflows/` | Derleme, test ve sürüm yayınlama hattı |
 | `.signpath/`, `scripts/signing.ps1` | Hangi dosyaların imzalanacağı ([docs/IMZALAMA.md](docs/IMZALAMA.md)) |

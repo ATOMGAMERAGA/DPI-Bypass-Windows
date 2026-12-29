@@ -244,7 +244,7 @@ try {
             @('Ayarlar', 'Uygulama açılınca korumayı da aç', 'StartEngineOnLaunch'),
             @('Ayarlar', 'Pencereyi kapatınca arka planda çalışmaya devam et', 'MinimiseToTrayOnClose'),
             @('Ayarlar', 'Açılışta karşılamayı göster', 'ShowWelcomeOnStartup'),
-            @('Ayarlar', 'Yeni sürümleri kendiliğinden denetle', 'CheckForUpdates'),
+            @('Ayarlar', 'Yeni sürümleri kendiliğinden kontrol et', 'CheckForUpdates'),
             @('Ayarlar', 'Kayıtlı ağlarda otomatik kontrol', 'HotspotDiagnostics'),
             @('Ayarlar', 'Paylaşılan bağdaştırıcıda giden IPv6 trafiğini kapat', 'VodafoneDropIPv6'),
             @('Ayarlar', 'Uygulama içi hareketi azalt', 'ReduceMotion'))
@@ -530,7 +530,7 @@ try {
         # Files the app may not write to.
         Stop-App; Set-Settings $quiet; Set-ItemProperty $file IsReadOnly $true
         try {
-            Start-App; Page 'Ayarlar'; Flip 'Yeni sürümleri kendiliğinden denetle'
+            Start-App; Page 'Ayarlar'; Flip 'Yeni sürümleri kendiliğinden kontrol et'
             Check 'Settings that cannot be saved do not take the window down' { Find 'Durum' 'TabItem' } -Stays 4
         } finally { Set-ItemProperty $file IsReadOnly $false }
     }
@@ -790,12 +790,12 @@ try {
     Part 'update' {
         # The copy under test says it is older than what is released.
         Stop-App; Set-Settings $quiet; Start-App
-        Page 'Ayarlar'; Press 'Güncellemeleri denetle'
-        Check 'It finds the released version' { Find 'Şimdi değil' 'Button' } 40 -Tell { Says 'güncel|sürüm|Sürüm|denetle' }
+        Page 'Ayarlar'; Press 'Güncellemeleri kontrol et'
+        Check 'It finds the released version' { Find 'Şimdi değil' 'Button' } 40 -Tell { Says 'güncel|sürüm|Sürüm|kontrol' }
         Shot 'update'
         Press 'Şimdi değil'
         Check 'It can wait' { -not (Find 'Şimdi değil' 'Button') } 5 -Stays 4
-        Press 'Güncellemeleri denetle'
+        Press 'Güncellemeleri kontrol et'
         Check 'Asked again it offers again' { Find 'İndir ve kur' 'Button' } 40
         $was = (Get-Item $App).VersionInfo.FileVersion
         $old = (Windows-Of-App | Where-Object MainWindowHandle -eq $script:window).Id
@@ -815,7 +815,7 @@ try {
         }
         Check 'Setup gave up, and the app is back' { $script:window = Window-Called 'DPI Bypass'; $script:window -and (Find 'Durum' 'TabItem') } 120
         Check 'Still the same version' { (Get-Item $App).VersionInfo.FileVersion -eq $was }
-        Page 'Ayarlar'; Press 'Güncellemeleri denetle'
+        Page 'Ayarlar'; Press 'Güncellemeleri kontrol et'
         Check 'It can be tried again' { Find 'İndir ve kur' 'Button' } 40
         Check 'And shows what is new' { Says 'Şunlar eklendi' }
         Shot 'updated'

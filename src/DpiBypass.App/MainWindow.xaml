@@ -980,6 +980,30 @@
 
                         <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
                             <StackPanel>
+                                <TextBlock Text="Güncellemeler" Style="{StaticResource SectionTitleStyle}" />
+                                <TextBlock Text="{Binding InstalledVersionText, Mode=OneWay}" Style="{StaticResource CaptionStyle}" />
+                                <WrapPanel Margin="0,12,0,4">
+                                    <Button Content="Güncellemeleri kontrol et"
+                                            MinWidth="200"
+                                            Style="{StaticResource SecondaryActionButtonStyle}"
+                                            infra:ActionButton.Symbol="ArrowSync"
+                                            Command="{Binding CheckForUpdatesCommand}" />
+                                    <TextBlock Text="{Binding UpdateCheckLine}"
+                                               Margin="14,0,0,0"
+                                               VerticalAlignment="Center"
+                                               AutomationProperties.LiveSetting="Polite"
+                                               Style="{StaticResource CaptionStyle}" />
+                                </WrapPanel>
+                                <CheckBox Content="Yeni sürümleri kendiliğinden kontrol et"
+                                          infra:ActionButton.Description="Yeni sürüm çıkınca haber verir. Sen istemeden hiçbir şey indirmez ve kurmaz."
+                                          Style="{StaticResource SettingSwitchStyle}"
+                                          AutomationProperties.Name="Yeni sürümleri kendiliğinden kontrol et"
+                                          IsChecked="{Binding CheckForUpdates, Mode=TwoWay}" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+                            <StackPanel>
                                 <TextBlock Text="Başlangıç ve pencere" Style="{StaticResource SectionTitleStyle}" />
                                 <CheckBox Content="Windows açılışında başlat"
                                           BorderThickness="0"
@@ -1008,25 +1032,6 @@
                                           Style="{StaticResource SettingSwitchStyle}"
                                           AutomationProperties.Name="Açılışta karşılamayı göster"
                                           IsChecked="{Binding ShowWelcomeOnStartup, Mode=TwoWay}" />
-
-                                <CheckBox Content="Yeni sürümleri kendiliğinden denetle"
-                                          infra:ActionButton.Description="Yeni sürüm çıkınca haber verir. Sen istemeden hiçbir şey indirmez ve kurmaz."
-                                          Style="{StaticResource SettingSwitchStyle}"
-                                          AutomationProperties.Name="Yeni sürümleri kendiliğinden denetle"
-                                          IsChecked="{Binding CheckForUpdates, Mode=TwoWay}" />
-
-                                <WrapPanel Margin="0,12,0,0">
-                                    <Button Content="Güncellemeleri denetle"
-                                            MinWidth="200"
-                                            Style="{StaticResource SecondaryActionButtonStyle}"
-                                            infra:ActionButton.Symbol="ArrowSync"
-                                            Command="{Binding CheckForUpdatesCommand}" />
-                                    <TextBlock Text="{Binding UpdateCheckLine}"
-                                               Margin="14,0,0,0"
-                                               VerticalAlignment="Center"
-                                               AutomationProperties.LiveSetting="Polite"
-                                               Style="{StaticResource CaptionStyle}" />
-                                </WrapPanel>
 
                                 <Button Content="Tanıtımı yeniden göster"
                                         MinWidth="200"
