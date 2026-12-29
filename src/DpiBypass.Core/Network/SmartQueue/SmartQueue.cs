@@ -43,6 +43,9 @@ public sealed class SmartQueue : IAsyncDisposable
     /// <summary>Extra round trip that counts as a queue. Matches <c>HIGH</c> in pace.rs.</summary>
     private const double RaisedMs = 15;
 
+    /// <summary>A direction that carries less than this share of its best is not full.</summary>
+    private const double Full = 0.4;
+
     private static readonly TimeSpan QuietStep = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan BusyStep = TimeSpan.FromMilliseconds(200);
     private static readonly TimeSpan QuietMeasureEvery = TimeSpan.FromMinutes(1);
@@ -68,6 +71,9 @@ public sealed class SmartQueue : IAsyncDisposable
     private readonly Queue<double> _quiet = new(), _recent = new(), _held = new();
     private double? _before;
     private int _failures;
+
+    /// <summary>What each direction carries, averaged over about a second, and the most of it lately.</summary>
+    private (double Download, double Upload) _speed, _best;
 
     /// <summary>The speeds the line turned out to have, so the next transfer is held from its start.</summary>
     private readonly Dictionary<string, (double Download, double Upload)> _known = [];
@@ -172,6 +178,7 @@ public sealed class SmartQueue : IAsyncDisposable
         (_line, _lineKey, _counters, _before) = (null, null, null, null);
         (_busyAt, _quietAt, _restUntil) = (TimeSpan.MinValue, TimeSpan.MinValue, TimeSpan.Zero);
         (_rest, _failures) = (TimeSpan.FromMinutes(2), 0);
+        (_speed, _best) = (default, default);
         _quiet.Clear();
         _recent.Clear();
         _held.Clear();
@@ -224,6 +231,12 @@ public sealed class SmartQueue : IAsyncDisposable
 
         var download = Math.Max(0, counters.Received - last.Received) * 8 / since.TotalSeconds;
         var upload = Math.Max(0, counters.Sent - last.Sent) * 8 / since.TotalSeconds;
+        var part = Math.Min(1, since.TotalSeconds);
+        _speed = (_speed.Download + (download - _speed.Download) * part, _speed.Upload + (upload - _speed.Upload) * part);
+        // Forgotten slowly, as the line itself may have become slower: down to a half in about a minute.
+        var kept = Math.Pow(0.99, since.TotalSeconds);
+        _best = (Math.Max(_best.Download * kept, _speed.Download), Math.Max(_best.Upload * kept, _speed.Upload));
+
         var busy = download > BusyDownloadBps || upload > BusyUploadBps;
         if (busy)
         {
@@ -281,7 +294,14 @@ public sealed class SmartQueue : IAsyncDisposable
     {
         // The line has shown before what it can carry, and this is most of it: hold it now
         // rather than after the first second of delay.
-        if (_known.TryGetValue(_lineKey!, out var known) && _quiet.Count > 0
+        // Faster than that means it was remembered wrong, or the line has changed.
+        if (_known.TryGetValue(_lineKey!, out var known) && (Exceeds(download, known.Download) || Exceeds(upload, known.Upload)))
+        {
+            _known.Remove(_lineKey!);
+            known = default;
+        }
+
+        if (_quiet.Count > 0
             && (Fills(download, known.Download) || Fills(upload, known.Upload)))
         {
             // The queue starts a tenth below what it is told, which is where this ended up.
@@ -296,7 +316,10 @@ public sealed class SmartQueue : IAsyncDisposable
 
         Remember(_recent, trip, 5);
         var quiet = Math.Min(_quiet.Count > 0 ? _quiet.Min() : double.MaxValue, _recent.Min());
-        if (_recent.Count(sample => sample > quiet + RaisedMs) < 4)
+        // A phone's connection answers unevenly even when nothing waits; what it does by
+        // itself is no queue.
+        var uneven = _quiet.Count > 0 ? Math.Max(0, Median(_quiet) - quiet) : 0;
+        if (_recent.Count(sample => sample > quiet + uneven + RaisedMs) < 4)
         {
             if (_recent.Count == 5)
             {
@@ -311,10 +334,20 @@ public sealed class SmartQueue : IAsyncDisposable
             _quiet.Enqueue(quiet);
         }
 
+        // It has carried far more than this, so it is not full. Something else raises the
+        // ping, and a limit at this speed would only make everything slow.
+        if (!IsFull(Math.Min(download, _speed.Download), _best.Download, BusyDownloadBps)
+            && !IsFull(Math.Min(upload, _speed.Upload), _best.Upload, BusyUploadBps))
+        {
+            return BusyStep;
+        }
+
         _before = Median(_recent);
         Hold(line, new LineStart(quiet, _before.Value, download, upload), now);
         return BusyStep;
 
+        static bool IsFull(double speed, double best, double busy) => speed > busy && speed >= best * Full;
+        static bool Exceeds(double speed, double limit) => limit > 0 && speed > limit * 1.3;
         static bool Fills(double speed, double limit) => limit > 0 && speed > limit * 0.6;
         static double Told(double speed, double limit) => limit > 0 ? limit / 0.9 : speed;
     }
@@ -368,9 +401,9 @@ public sealed class SmartQueue : IAsyncDisposable
             if (_held.Count >= 10 && Median(_held) < _view.QuietMs + 2 * RaisedMs)
             {
                 _known[_lineKey!] = limits;
+                _rest = TimeSpan.FromMinutes(2);
             }
 
-            _rest = TimeSpan.FromMinutes(2);
             _recent.Clear();
             (_quietAt, _shownAt) = (TimeSpan.MinValue, TimeSpan.Zero);
             Show(_view with { State = SmartQueueState.Waiting, DownloadLimitMbps = null, UploadLimitMbps = null });

@@ -97,6 +97,42 @@ public sealed class SmartQueueTests
         Assert.Equal(2, line.Held.Count);
     }
 
+    /// <summary>A phone's ping rises by itself. That must not become a limit at the speed of a web page.</summary>
+    [Fact]
+    public async Task ALineThatCarriesFarLessThanItCanIsNotHeld()
+    {
+        var line = new Line();
+        var queue = line.Queue();
+        await line.Run(queue, 5);
+        line.DownloadBps = 40e6;
+        await line.Run(queue, 5);
+        (line.DownloadBps, line.Ping) = (3e6, 70);
+        await line.Run(queue, 20);
+        Assert.Empty(line.Held);
+
+        line.DownloadBps = 40e6;
+        await line.Run(queue, 3);
+        Assert.Single(line.Held);
+    }
+
+    [Fact]
+    public async Task ASpeedRememberedWrongDoesNotSlowTheNextTransfer()
+    {
+        var line = new Line { WhenHeld = 24 };
+        var queue = line.Queue();
+        await line.Run(queue, 5);
+        (line.DownloadBps, line.Ping) = (5e6, 180);
+        await line.Run(queue, 10);
+        (line.DownloadBps, line.Ping, line.WhenHeld) = (0, 20, null);
+        await line.Run(queue, 20);
+        Assert.Single(line.Held);
+
+        line.DownloadBps = 40e6;
+        await line.Run(queue, 20);
+        Assert.Single(line.Held);
+        Assert.Equal(SmartQueueState.Watching, queue.View.State);
+    }
+
     [Fact]
     public async Task ADriverThatWillNotStartIsReportedAndRetriedLater()
     {

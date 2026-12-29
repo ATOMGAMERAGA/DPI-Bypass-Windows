@@ -431,6 +431,15 @@ sınır daha seyrek (2 sn'den 30 sn'ye) yoklanır, çünkü her yoklama hem hız
 harcar. `smart.rs`: sürücüden toplu
 alma ve sırası gelince gönderme.
 
+**Telefon hattı.** Mobil bağlantının RTT'si kuyruk yokken de 15 ms'den çok oynar.
+İlk sürüm bunu kuyruk sanıp sınırı üst üste düşürüyordu; simülasyonda 40 Mbit/s'lik
+hat 0,3 Mbit/s'e indi. Şimdi son bir saniyenin **en düşük** RTT'sine bakılır (gerçek
+kuyruk hepsinde görünür), bir adım sınırı en çok %30 düşürür ve hız kaybettiren
+sınır birkaç saniyede bir 1,2 sn kaldırılıp denenir. Hat o sırada %30'dan fazla hız
+gösterirse sınır yanlıştı ve açılır; dördüncü yanlışta hat bırakılır. Son
+dakikalarda gördüğü hızın %40'ından azını taşıyan hat hiç tutulmaz. Aynı
+simülasyonda hızın %70'inden fazlası korunur (`a_phones_*` testleri).
+
 **İndirme yönü.** Kuyruk karşı tarafta, operatörün cihazındadır; buna rağmen
 yerelde yönetilebilir. TCP ve QUIC gönderenleri kayıp gördükçe yavaşlar, bu
 yüzden gelen akışı hattın hızının biraz altında tutmak operatördeki kuyruğu
