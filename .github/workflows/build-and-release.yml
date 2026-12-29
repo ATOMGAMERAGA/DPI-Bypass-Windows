@@ -320,6 +320,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'The previous release could not be downloaded.' }
           ./scripts/ci-installer.ps1 -Setup $setup.FullName -Previous (Get-ChildItem $previous).FullName
 
+      - name: Install through the setup window
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          $setup = Get-ChildItem installer/output -Filter 'DpiBypass-Setup-*.exe' | Select-Object -First 1
+          ./scripts/ci-setup-screen.ps1 -Setup $setup.FullName -Out artifacts/setup-screen
+
+      - name: Upload pictures of the setup window
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: setup-screen-${{ steps.version.outputs.full }}
+          path: artifacts/setup-screen/*.png
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Package the portable build and checksums
         shell: pwsh
         run: |

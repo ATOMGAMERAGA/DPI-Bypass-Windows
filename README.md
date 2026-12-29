@@ -1185,7 +1185,7 @@ python3 tools/generate_assets.py assets/logo/source.png
 | `src/DpiBypass.Core` | Paket motoru, DNS, operatör profilleri, otomatik ayarlama, gecikme ölçümü, hotspot tanılaması, denetim kanalı |
 | `src/DpiBypass.App` | WPF arayüzü, tepsi simgesi, otomatik başlatma, komut satırı |
 | `tests/DpiBypass.Tests` | Birim testleri |
-| `installer/` | Inno Setup betiği ve sihirbaz görselleri |
+| `installer/` | Inno Setup betiği; kurulum penceresini `SetupScreen.iss` çizer (`/PLAIN` klasik sayfaları gösterir) |
 | `tools/` | Sürücü indirme ve logo üretme betikleri |
 | `.github/workflows/` | Derleme, test ve sürüm yayınlama hattı |
 | `.signpath/`, `scripts/signing.ps1` | Hangi dosyaların imzalanacağı ([docs/IMZALAMA.md](docs/IMZALAMA.md)) |

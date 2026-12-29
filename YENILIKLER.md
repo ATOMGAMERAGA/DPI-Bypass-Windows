@@ -7,6 +7,7 @@ satır en çok 200 karakter. "Neler yapar" listesi yalnızca GitHub sayfasında 
 
 ## Bu sürümde
 
+- Kurulum ekranı baştan tasarlandı: klasik sihirbaz yerine tek tuşla kuran, ilerlemeyi yüzdeyle gösteren koyu bir pencere var.
 - Bağlantın kopup geri geldiğinde ping düşürme ayarların yeniden uygulanıyor. Önceden uygulama aynı ağı tanıyıp hiçbir şey yapmayabiliyordu.
 - Ağ değişirken yarıda kalan bir ping düşürme işlemi, sonraki işlemlerin hata vermesine artık yol açmıyor.
 - Mobil hotspot denetimi, tek bir kayıp paket yüzünden IPv6 trafiğinin geçmediğini söylemiyor; üç kez deniyor.
