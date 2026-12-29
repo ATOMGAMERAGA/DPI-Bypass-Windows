@@ -320,6 +320,39 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'The previous release could not be downloaded.' }
           ./scripts/ci-installer.ps1 -Setup $setup.FullName -Previous (Get-ChildItem $previous).FullName
 
+      - name: Install through the setup window
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          $setup = Get-ChildItem installer/output -Filter 'DpiBypass-Setup-*.exe' | Select-Object -First 1
+          ./scripts/ci-setup-screen.ps1 -Setup $setup.FullName -Out artifacts/setup-screen
+
+      - name: Upload pictures of the setup window
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: setup-screen-${{ steps.version.outputs.full }}
+          path: artifacts/setup-screen/*.png
+          if-no-files-found: warn
+          retention-days: 14
+
+      # Three of them in the log as well, small, the way ui-live.yml does it.
+      - name: Print the pictures
+        if: always()
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $all = @(Get-ChildItem artifacts/setup-screen -Filter *.png -ErrorAction SilentlyContinue | Sort-Object Name)
+          $during = @($all | Where-Object Name -like '2-*')
+          foreach ($file in @($all | Where-Object Name -notlike '2-*') + @($during | Select-Object -Skip ([int][Math]::Floor($during.Count * 0.7)) -First 1)) {
+            $picture = [System.Drawing.Image]::FromFile($file.FullName)
+            $jpeg = "$env:RUNNER_TEMP/$($file.BaseName).jpg"
+            $picture.Save($jpeg, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+            $picture.Dispose()
+            $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes($jpeg))
+            for ($i = 0; $i -lt $text.Length; $i += 30000) { [Console]::Out.WriteLine("@@$($file.BaseName)@@" + $text.Substring($i, [Math]::Min(30000, $text.Length - $i))) }
+          }
+
       - name: Package the portable build and checksums
         shell: pwsh
         run: |

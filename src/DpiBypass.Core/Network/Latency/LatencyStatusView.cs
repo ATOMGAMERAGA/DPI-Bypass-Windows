@@ -117,9 +117,6 @@ public enum LatencyNextAction
     /// <summary>Put the original settings back.</summary>
     Restore = 4,
 
-    /// <summary>Allow adapter restarts, so the blocked candidates can be measured.</summary>
-    AllowRestart = 5,
-
     /// <summary>Recover from a failed rollback.</summary>
     Recover = 6,
 
@@ -448,10 +445,6 @@ public sealed record LatencyStatusView
             LatencySituation.Offline or LatencySituation.Cancelled => LatencyNextAction.Remeasure,
             LatencySituation.Incomplete => LatencyNextAction.LoadTest,
 
-            // Permission is the only obstacle the user can lift from this card, so when
-            // it is what stopped the run it is what the card offers.
-            LatencySituation.NotAvailableNow when NeedsPermission(result) => LatencyNextAction.AllowRestart,
-
             // Otherwise point at the lane that has not been run. A machine with no
             // adapter candidate still has the loaded test, which is where the large
             // numbers usually are.
@@ -460,9 +453,6 @@ public sealed record LatencyStatusView
             LatencySituation.NoDifference => LatencyNextAction.Remeasure,
             _ => LatencyNextAction.Analyze,
         };
-
-    private static bool NeedsPermission(LatencyOptimizationResult result)
-        => result.Verdicts.Any(verdict => verdict.Cause == LatencyOutcomeCause.AwaitingPermission);
 
     private static bool HasUntriedLoadLane(LatencyOptimizationResult result)
         => result.Lanes.Any(lane => lane.Lane == LatencyLane.LoadedLatency
@@ -499,9 +489,6 @@ public sealed record LatencyStatusView
         (LatencySituation.Incomplete, _) =>
             "Ölçüm tamamlanmadı. Testi başlatıp istenen aktarımı yaptığında sonuç çıkacaktır.",
 
-        (LatencySituation.NotAvailableNow, LatencyNextAction.AllowRestart) =>
-            "Bazı ayarlar yalnız ağ kartı yeniden başlatılınca etkinleşir. İzin verirsen ölçülebilirler; "
-                + "bağlantın birkaç saniye kesilir.",
         (LatencySituation.NotAvailableNow, LatencyNextAction.LoadTest) =>
             "Bu bilgisayarda değiştirilebilecek bir ağ kartı ayarı yok, ama yük altındaki gecikme ölçülebilir.",
         (LatencySituation.NotAvailableNow, _) =>

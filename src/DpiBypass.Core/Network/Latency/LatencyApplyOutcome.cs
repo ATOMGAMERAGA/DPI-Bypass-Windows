@@ -121,19 +121,10 @@ public sealed record AdapterRestartPolicy
     /// <summary>How long the adapter is given to come back before the change is undone.</summary>
     public TimeSpan LinkRecoveryTimeout { get; init; } = TimeSpan.FromSeconds(45);
 
-    /// <summary>
-    /// True once a restart in this session left the adapter without a link. Trying again on
-    /// every network change could keep a slow connection down for good, so only the user
-    /// asking for a new measurement clears it.
-    /// </summary>
-    public bool LinkWasLost { get; init; }
-
-    public bool Allowed => UserConsented && !RemoteSession && !LinkWasLost;
+    public bool Allowed => UserConsented && !RemoteSession;
 
     public string? RefusalReason => (UserConsented, RemoteSession) switch
     {
-        (true, false) when LinkWasLost => "Bağdaştırıcı yeniden başlatılınca bağlantı zamanında geri gelmedi; "
-            + "sen yeniden ölçüm isteyene kadar bir daha yeniden başlatılmayacak.",
         (false, _) => "Bu ayar etkinleşmek için bağdaştırıcının yeniden başlatılmasını gerektiriyor; "
             + "kullanıcı onayı verilmediği için ölçülmedi.",
         (true, true) => "Uzak oturumda bağdaştırıcı yeniden başlatılmaz; bu aday ölçülmedi.",

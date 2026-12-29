@@ -918,7 +918,11 @@ public sealed class LatencyOptimizerTests
 
         Assert.Equal(LatencyOptimizationStatus.NoGain, result.Status);
         Assert.Empty(controller.Live);
-        Assert.Empty(first.Profiles.Profiles);
+
+        // What replaces it keeps the setting out, so the next launch does not cut the line again.
+        var remembered = Assert.Single(first.Profiles.Profiles);
+        Assert.Empty(remembered.AcceptedProperties);
+        Assert.Contains(Fake.DefaultKeyword, remembered.RejectedProperties);
     }
 
     [Fact]

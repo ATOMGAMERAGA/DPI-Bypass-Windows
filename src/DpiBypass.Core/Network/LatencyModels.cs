@@ -777,12 +777,6 @@ public sealed record LatencySettingSnapshot
     /// <summary>The catalogue entry this came from, for the recovery log and reports.</summary>
     public string InterventionId { get; init; } = string.Empty;
 
-    /// <summary>
-    /// Whether the driver may only have picked the value up through a restart, so that
-    /// writing the original back is not enough: it has to be restarted once more.
-    /// </summary>
-    public bool RestartNeeded { get; init; }
-
     public required DateTimeOffset CapturedAt { get; init; }
 }
 

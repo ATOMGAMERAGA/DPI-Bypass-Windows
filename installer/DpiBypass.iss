@@ -40,7 +40,9 @@ OutputBaseFilename=DpiBypass-Setup-{#AppVersion}
 SetupIconFile=..\assets\logo\dpibypass.ico
 Compression=lzma2/max
 SolidCompression=yes
-WizardStyle=modern
+; The window people see is drawn by SetupScreen.iss. These settings are for the plain pages
+; behind it, for message boxes and for the uninstaller.
+WizardStyle=modern dark
 ; The driver and the installed files both need an elevated context.
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
@@ -71,6 +73,58 @@ english.AutoStartTask=Start automatically with Windows (recommended)
 turkish.ClosingPrevious=Çalışan sürüm kapatılıyor...
 english.ClosingPrevious=Closing the running version...
 
+; The window drawn by SetupScreen.iss.
+turkish.ScreenIntro=Discord'a ve engellenen sitelere yeniden bağlan. Ping'ine ve ses trafiğine dokunmaz.
+turkish.ScreenVersion=Sürüm %1
+turkish.ScreenInstall=Kur
+turkish.ScreenUpdate=Güncelle
+turkish.ScreenAutostart=Windows ile birlikte başlat
+turkish.ScreenKept=Ayarların korunur.
+turkish.ScreenPreparing=Hazırlanıyor...
+turkish.ScreenChange=Değiştir
+turkish.ScreenFolder=DPI Bypass hangi klasöre kurulsun?
+turkish.ScreenInstalling=Kuruluyor
+turkish.ScreenUpdating=Güncelleniyor
+turkish.ScreenPercent=%%%1
+turkish.ScreenDoneTitle=Her şey hazır
+turkish.ScreenDoneDetail=DPI Bypass kuruldu. Uygulamayı açıp korumayı başlatabilirsin.
+turkish.ScreenUpdatedTitle=Güncellendi
+turkish.ScreenUpdatedDetail=DPI Bypass artık en yeni sürümde. Ayarların olduğu gibi duruyor.
+turkish.ScreenRestartTitle=Son bir adım
+turkish.ScreenRestartDetail=Kurulumun tamamlanması için bilgisayarın yeniden başlatılması gerekiyor.
+turkish.ScreenOpen=Uygulamayı aç
+turkish.ScreenRestartNow=Yeniden başlat
+turkish.ScreenLater=Sonra
+turkish.ScreenClose=Kapat
+turkish.ScreenMinimise=Simge durumuna küçült
+turkish.ScreenTicked=seçili
+turkish.ScreenUnticked=seçili değil
+english.ScreenIntro=Reach Discord and blocked sites again. Your ping and voice traffic are left alone.
+english.ScreenVersion=Version %1
+english.ScreenInstall=Install
+english.ScreenUpdate=Update
+english.ScreenAutostart=Start with Windows
+english.ScreenKept=Your settings are kept.
+english.ScreenPreparing=Getting ready...
+english.ScreenChange=Change
+english.ScreenFolder=Which folder should DPI Bypass be installed in?
+english.ScreenInstalling=Installing
+english.ScreenUpdating=Updating
+english.ScreenPercent=%1%%
+english.ScreenDoneTitle=All set
+english.ScreenDoneDetail=DPI Bypass is installed. Open the app to turn protection on.
+english.ScreenUpdatedTitle=Up to date
+english.ScreenUpdatedDetail=DPI Bypass is on the newest version. Your settings are as you left them.
+english.ScreenRestartTitle=One last step
+english.ScreenRestartDetail=The computer has to restart to finish the installation.
+english.ScreenOpen=Open the app
+english.ScreenRestartNow=Restart now
+english.ScreenLater=Later
+english.ScreenClose=Close
+english.ScreenMinimise=Minimise
+english.ScreenTicked=selected
+english.ScreenUnticked=not selected
+
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "autostart"; Description: "{cm:AutoStartTask}"
@@ -86,6 +140,11 @@ Type: files; Name: "{autodesktop}\Atom DPI Bypass.lnk"
 Type: filesandordirs; Name: "{autoprograms}\Atom DPI Bypass"
 
 [Files]
+; For the setup window, and never installed from here. First, because Setup has to unpack
+; everything in front of a file to get at it.
+Source: "..\assets\logo\dpibypass-512.png"; DestName: "setup-shield.png"; Flags: dontcopy
+Source: "..\src\DpiBypass.App\Assets\Fonts\Inter-Regular.ttf"; Flags: dontcopy
+Source: "..\src\DpiBypass.App\Assets\Fonts\Inter-SemiBold.ttf"; Flags: dontcopy
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Excludes: "WinDivert64.sys"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; The kernel may retain the driver after the application closes its handles.
 ; Respect its file version so an unchanged driver is not replaced on every update.
@@ -179,6 +238,9 @@ var
 
   { Read before the running copy is closed, which turns it off. }
   PingWasOn: Boolean;
+
+{ Keeps the window alive during a wait; it is in SetupScreen.iss. }
+procedure MoveScreen(); forward;
 
 { Says what Setup is doing, when there is a form to say it in.
 
@@ -293,8 +355,9 @@ begin
       answering, which is the very thing this routine exists to prevent. }
     if Waited < 1000 then
     begin
-      Sleep(200);
-      Waited := Waited + 200;
+      Sleep(20);
+      MoveScreen();
+      Waited := Waited + 20;
     end
     else
     begin
@@ -362,6 +425,8 @@ begin
   if ReadInstallLocation(HKCU, Result) then
     Exit;
 end;
+
+#include "SetupScreen.iss"
 
 { The install folder once it is known, and an empty string while it is not - so that
   asking too early degrades into doing less rather than into ending the installation. }
@@ -494,9 +559,26 @@ begin
   NotePingLowering();
   { Before Setup opens anything the running copy owns. Where that copy lives comes
     from its uninstall key, because the directory this install will use has not been
-    decided yet - see PreviousInstallDir. }
-  SweepRunningInstance(PreviousInstallDir());
+    decided yet - see PreviousInstallDir.
+
+    Not when somebody is asked first: closing the app can take the internet connection
+    with it, and until the button is pressed nobody has agreed to that. It also kept the
+    window from appearing for as long as it took. PrepareToInstall does it then. }
+  if WizardSilent() then
+    SweepRunningInstance(PreviousInstallDir());
   Result := True;
+end;
+
+{ After the last question and before Setup looks for programs that hold its files. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if not WizardSilent() then
+  begin
+    { Again, because the app was still open and could be used while Setup waited. }
+    NotePingLowering();
+    SweepRunningInstance(PreviousInstallDir());
+  end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

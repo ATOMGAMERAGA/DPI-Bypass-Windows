@@ -1869,6 +1869,8 @@ public partial class App : Application
             return;
         }
 
+        _viewModel?.LookForUpdateSoon();
+
         // Not awaited and not on this thread: SystemEvents delivers on a shared listener
         // that every subscriber in the process is queued behind, and refreshing the
         // resolver involves the network.

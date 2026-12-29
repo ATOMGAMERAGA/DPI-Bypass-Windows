@@ -55,7 +55,20 @@ public static class AdapterInterventionCatalog
     public const string DeviceSleepOnDisconnectProperty = "DeviceSleepOnDisconnect";
 
     /// <summary>Advanced-property keywords this build is allowed to write, and nothing else.</summary>
+    /// <remarks>
+    /// Only what Windows can switch, and confirm, while the adapter keeps running. Interrupt
+    /// moderation, EEE and RSS need the adapter restarted, which cuts the connection.
+    /// </remarks>
     public static readonly IReadOnlyList<string> WritableKeywords =
+    [
+        RscIPv4Keyword,
+        RscIPv6Keyword,
+        LsoIPv4Keyword,
+        LsoIPv6Keyword,
+    ];
+
+    /// <summary>Advanced-property keywords this build is allowed to put back.</summary>
+    public static readonly IReadOnlyList<string> RestorableKeywords =
     [
         InterruptModerationKeyword,
         RscIPv4Keyword,

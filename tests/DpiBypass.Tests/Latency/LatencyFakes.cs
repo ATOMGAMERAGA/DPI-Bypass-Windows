@@ -247,9 +247,6 @@ internal sealed class FakeController : ILatencyAdapterController
 
     public List<string> Restored { get; } = [];
 
-    /// <summary>How often a restore had to restart the adapter as well.</summary>
-    public int RestartsToRestore { get; private set; }
-
     public List<string> Events { get; } = [];
 
     public int MaxConcurrentApplies { get; private set; }
@@ -340,7 +337,6 @@ internal sealed class FakeController : ILatencyAdapterController
         CancellationToken cancellationToken = default)
     {
         Restored.Add(setting.PropertyName);
-        if (setting.RestartNeeded) RestartsToRestore++;
         Events.Add($"restore:{setting.AdapterId}:{setting.PropertyName}");
 
         if (RestoreOutcome is LatencyRestoreOutcome.Restored or LatencyRestoreOutcome.AlreadyOriginal)
@@ -385,10 +381,10 @@ internal sealed class FakeProbe : ILatencyProbe
 
     public int Measurements { get; private set; }
 
-    public LatencyConnectivity Connectivity { get; init; } = new(true, true);
+    public LatencyConnectivity Connectivity { get; set; } = new(true, true);
 
     /// <summary>Set to make connectivity fail only once a property is applied.</summary>
-    public string? BreaksConnectivity { get; init; }
+    public string? BreaksConnectivity { get; set; }
 
     public Task<LatencyMeasurement> MeasureAsync(
         NetworkFingerprint network,
@@ -541,7 +537,8 @@ internal sealed class LatencyScenario
         Func<DateTimeOffset>? now = null,
         ILatencyTargetResolver? targets = null,
         ILatencyEnvironmentSampler? environment = null,
-        Func<IPAddress, IPAddress?, NetworkFingerprint>? route = null)
+        Func<IPAddress, IPAddress?, NetworkFingerprint>? route = null,
+        Func<TimeSpan, CancellationToken, Task>? delay = null)
     {
         Controller = controller ?? new FakeController();
         Probe = probe ?? FakeProbe.Flat(Controller);
@@ -553,7 +550,12 @@ internal sealed class LatencyScenario
             Snapshots,
             log: line => Logs.Add(line),
             profiles: Profiles,
-            options: options ?? new LatencyOptimizerOptions { MinimumCycles = 2, MaximumCycles = 3 },
+            // The checks after a commit run beside the test, so only a test that holds the
+            // clock itself gets them.
+            options: (options ?? new LatencyOptimizerOptions { MinimumCycles = 2, MaximumCycles = 3 }) with
+            {
+                ChecksAfterCommit = delay is null ? [] : new LatencyOptimizerOptions().ChecksAfterCommit,
+            },
             now: now,
             targets: targets ?? new FakeTargetResolver(),
             environmentSampler: environment ?? new FakeEnvironmentSampler(),
@@ -561,7 +563,7 @@ internal sealed class LatencyScenario
 
             // Settling pauses are real seconds on a real driver and nothing at all in a
             // test double, so the wait is injected rather than slept through.
-            delay: (_, _) => Task.CompletedTask,
+            delay: delay ?? ((_, _) => Task.CompletedTask),
             captureRoute: route ?? Fake.NoRoute);
     }
 

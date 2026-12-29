@@ -7,6 +7,12 @@ namespace DpiBypass.Tests;
 
 public sealed class DurableFileTests
 {
+    /// <summary>
+    /// Keeps this thread, where awaiting a delay gives it away. With every other test
+    /// running, getting one back once took longer than the second the reader waits.
+    /// </summary>
+    private static void HoldForAMoment() => Thread.Sleep(200);
+
     [Fact]
     public void WhatIsWrittenIsWhatIsRead()
     {
@@ -37,7 +43,7 @@ public sealed class DurableFileTests
         using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {
             loading = Task.Run(() => new ConfigStore(path).Load());
-            await Task.Delay(200);
+            HoldForAMoment();
         }
 
         Assert.Contains("ornek.com", (await loading).ExtraDomains);
@@ -55,7 +61,7 @@ public sealed class DurableFileTests
         using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {
             loading = Task.Run(() => new LatencySnapshotStore(path).LoadAsync());
-            await Task.Delay(200);
+            HoldForAMoment();
         }
 
         Assert.Single((await loading)!.Settings);

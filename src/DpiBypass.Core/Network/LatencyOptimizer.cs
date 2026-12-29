@@ -66,6 +66,18 @@ public sealed record LatencyOptimizerOptions
     /// </remarks>
     public TimeSpan RemeasureBudget { get; init; } = TimeSpan.FromSeconds(45);
 
+    /// <summary>
+    /// When the connection is looked at again after settings were kept, each counted from
+    /// the one before. Settings are taken back when it no longer works.
+    /// </summary>
+    public IReadOnlyList<TimeSpan> ChecksAfterCommit { get; init; } =
+    [
+        TimeSpan.FromSeconds(10),
+        TimeSpan.FromSeconds(20),
+        TimeSpan.FromSeconds(60),
+        TimeSpan.FromMinutes(3),
+    ];
+
     /// <summary>Sample size an inconclusive experiment grows to before giving up.</summary>
     public int AdaptiveProbeCount { get; init; } = LatencyProbeRequest.Deep.ProbeCount;
 
@@ -129,9 +141,6 @@ public sealed class LatencyOptimizer : IAsyncDisposable
     private readonly SemaphoreSlim _operationGate = new(1, 1);
     private readonly Lock _cancellationGate = new();
 
-    // Tells a network change this feature caused, by restarting the adapter, from a real one.
-    private readonly OwnAdapterRestarts _ownRestarts = new();
-
     private INetworkWatch? _monitor;
     private CancellationTokenSource? _lifetime;
     private CancellationTokenSource? _operationCancellation;
@@ -152,6 +161,9 @@ public sealed class LatencyOptimizer : IAsyncDisposable
     private bool _disposed;
     private bool _ignoreCacheOnce;
 
+    // Counts the runs and restores, so a check left over from an earlier one stops.
+    private int _generation;
+
     public LatencyOptimizer(
         ILatencyAdapterController? controller = null,
         ILatencyProbe? probe = null,
@@ -169,9 +181,7 @@ public sealed class LatencyOptimizer : IAsyncDisposable
         Func<IPAddress, IPAddress?, NetworkFingerprint>? captureRoute = null)
     {
         _log = log ?? AppLog.InfoSink;
-        _controller = new RestartReportingController(
-            controller ?? new WindowsLatencyAdapterController(_log),
-            _ownRestarts);
+        _controller = controller ?? new WindowsLatencyAdapterController(_log);
         _probe = probe ?? new LatencyProbe();
         _snapshots = snapshots ?? new LatencySnapshotStore();
         _profiles = profiles ?? new LatencyProfileStore(log: _log);
@@ -224,9 +234,6 @@ public sealed class LatencyOptimizer : IAsyncDisposable
 
     public event Action<LatencyOptimizationResult>? Changed;
 
-    /// <summary>For tests: how a restart of ours is told from a real network change.</summary>
-    internal OwnAdapterRestarts OwnRestarts => _ownRestarts;
-
     /// <summary>Starts the independent network-change lifecycle and performs the first run.</summary>
     public async Task<LatencyOptimizationResult> StartAsync(CancellationToken cancellationToken = default)
     {
@@ -241,7 +248,6 @@ public sealed class LatencyOptimizer : IAsyncDisposable
             _monitor = _monitorFactory();
             _monitor.Changed += OnNetworkChanged;
             _monitor.Start();
-            _ownRestarts.CurrentKey = () => _monitor?.Current.Key;
         }
 
         var network = _monitor?.Current ?? NetworkFingerprint.Capture();
@@ -271,7 +277,6 @@ public sealed class LatencyOptimizer : IAsyncDisposable
     {
         _ignoreCacheOnce = true;
         _lastNetworkKey = null;
-        _ownRestarts.LinkWasLost = false;
         return OptimizeAsync(network, cancellationToken);
     }
 
@@ -393,6 +398,7 @@ public sealed class LatencyOptimizer : IAsyncDisposable
                 Status = LatencyOptimizationStatus.Restoring,
                 StatusLine = "Özgün ağ kartı ayarları geri yükleniyor…",
             });
+            Interlocked.Increment(ref _generation);
 
             var restored = await _restorer.RestoreAllAsync(cancellationToken).ConfigureAwait(false);
             var result = new LatencyOptimizationResult
@@ -425,6 +431,7 @@ public sealed class LatencyOptimizer : IAsyncDisposable
                 Status = LatencyOptimizationStatus.Restoring,
                 StatusLine = "Özgün ağ kartı ayarları geri yükleniyor…",
             });
+            Interlocked.Increment(ref _generation);
 
             var restored = await _restorer.RestoreAllAsync(cancellationToken).ConfigureAwait(false);
             var result = new LatencyOptimizationResult
@@ -649,6 +656,7 @@ public sealed class LatencyOptimizer : IAsyncDisposable
         // From here on no network has its settings in place. Coming back to the one that
         // had them must not be mistaken for a repeated notification about it.
         _lastNetworkKey = null;
+        Interlocked.Increment(ref _generation);
         if (!await _restorer.RestoreAllAsync(token).ConfigureAwait(false))
         {
             return Publish(new LatencyOptimizationResult
@@ -946,6 +954,7 @@ public sealed class LatencyOptimizer : IAsyncDisposable
 
             if (outcome.LostConnectivity)
             {
+                verdicts.Add(outcome.Verdict);
                 _log?.Invoke("latency.rollback.started: NIC değişikliğinden sonra ağ yanıt vermedi.");
                 var restored = await _restorer.RestoreAllAsync(CancellationToken.None).ConfigureAwait(false);
                 _log?.Invoke(restored ? "latency.rollback.completed" : "latency.rollback.failed");
@@ -965,6 +974,10 @@ public sealed class LatencyOptimizer : IAsyncDisposable
                         Verdicts = verdicts,
                     });
                 }
+
+                // Remembered, or the next launch would take the connection down once more.
+                await SaveProfileAsync(network, adapter, baseline, null, verdicts, path, context, token)
+                    .ConfigureAwait(false);
 
                 var recovered = await RemeasureAfterRollbackAsync(network, adapter, benchmark, endpoint, token)
                     .ConfigureAwait(false);
@@ -1147,6 +1160,8 @@ public sealed class LatencyOptimizer : IAsyncDisposable
             $"uygulanan: {string.Join(" · ", applied)}");
 
         _log?.Invoke($"latency.committed: {applied.Length} ayar · median {improvement.MedianMs:F1} ms · p95 {improvement.P95Ms:F1} ms");
+
+        WatchAfterCommit(network, adapter, endpoint, baseline, accepted, path, context);
 
         return Publish(new LatencyOptimizationResult
         {
@@ -1426,13 +1441,7 @@ public sealed class LatencyOptimizer : IAsyncDisposable
         LatencyEnvironment? reference,
         CancellationToken token)
     {
-        // Recorded as restarted before the write, like the value itself: a crash in between
-        // costs one restart too many, never a driver left running with our value.
-        var restart = Restart with { LinkWasLost = _ownRestarts.LinkWasLost };
-        var captured = candidate.ToSnapshot(adapter) with
-        {
-            RestartNeeded = restart.Allowed && candidate.Kind == LatencySettingKind.AdvancedProperty,
-        };
+        var captured = candidate.ToSnapshot(adapter);
         snapshot.Settings.Add(captured);
 
         await SaveSnapshotAsync(
@@ -1440,13 +1449,8 @@ public sealed class LatencyOptimizer : IAsyncDisposable
             token).ConfigureAwait(false);
 
         var applied = await _controller
-            .ApplyAsync(adapter, candidate, restart, token)
+            .ApplyAsync(adapter, candidate, Restart, token)
             .ConfigureAwait(false);
-
-        if (captured.RestartNeeded && !applied.RestartPerformed)
-        {
-            snapshot.Settings[snapshot.Settings.IndexOf(captured)] = captured with { RestartNeeded = false };
-        }
 
         if (applied.IsEffective)
         {
@@ -1852,6 +1856,8 @@ public sealed class LatencyOptimizer : IAsyncDisposable
         await SaveReplayedProfileSafelyAsync(refreshedProfile, token).ConfigureAwait(false);
         _log?.Invoke($"latency.profile.replayed: {applied.Length} ayar yeniden uygulandı ve doğrulandı.");
 
+        WatchAfterCommit(network, adapter, endpoint, baseline, candidates, path, profile.Context);
+
         return Publish(new LatencyOptimizationResult
         {
             Status = LatencyOptimizationStatus.Active,
@@ -1876,6 +1882,141 @@ public sealed class LatencyOptimizer : IAsyncDisposable
             TargetProtocol = endpoint.ProtocolLabel,
             RouteReferenceOnly = endpoint.RouteReferenceOnly,
         });
+    }
+
+    private void WatchAfterCommit(
+        NetworkFingerprint network,
+        AdapterLatencyCapability adapter,
+        LatencyEndpoint endpoint,
+        LatencyMeasurement baseline,
+        IReadOnlyList<LatencyOptimizationCandidate> applied,
+        LatencyPathAnalysis path,
+        LatencyProfileContext context)
+    {
+        var generation = Volatile.Read(ref _generation);
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                foreach (var wait in _options.ChecksAfterCommit)
+                {
+                    await _delay(wait, CancellationToken.None).ConfigureAwait(false);
+                    if (_disposed || generation != Volatile.Read(ref _generation))
+                    {
+                        return;
+                    }
+
+                    if (!await AnswersAsync(network, endpoint).ConfigureAwait(false))
+                    {
+                        await UndoAfterLossAsync(generation, network, adapter, endpoint, baseline, applied, path, context)
+                            .ConfigureAwait(false);
+                        return;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _log?.Invoke($"latency.watch: bağlantı denetimi yarıda kaldı ({ex.Message}).");
+            }
+        });
+    }
+
+    /// <summary>Whether the target or, for one that has gone quiet, a public address answers.</summary>
+    private async Task<bool> AnswersAsync(NetworkFingerprint network, LatencyEndpoint endpoint)
+    {
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            if (attempt > 0)
+            {
+                await _delay(TimeSpan.FromSeconds(2), CancellationToken.None).ConfigureAwait(false);
+            }
+
+            foreach (var address in new[] { endpoint.Address.ToString(), "1.1.1.1", "8.8.8.8" })
+            {
+                var answer = await _probe.CheckConnectivityAsync(network, address, CancellationToken.None)
+                    .ConfigureAwait(false);
+                if (answer.RemoteReachable)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Takes the kept settings back after the connection stopped working under them.
+    /// </summary>
+    /// <remarks>
+    /// An outage of the line looks the same at first, and taking the settings back does no
+    /// harm in it. They are only blamed, and left out for the next days, when the connection
+    /// returns without them.
+    /// </remarks>
+    private async Task UndoAfterLossAsync(
+        int generation,
+        NetworkFingerprint network,
+        AdapterLatencyCapability adapter,
+        LatencyEndpoint endpoint,
+        LatencyMeasurement baseline,
+        IReadOnlyList<LatencyOptimizationCandidate> applied,
+        LatencyPathAnalysis path,
+        LatencyProfileContext context)
+    {
+        await _operationGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_disposed || generation != Volatile.Read(ref _generation))
+            {
+                return;
+            }
+
+            Interlocked.Increment(ref _generation);
+            _log?.Invoke("latency.rollback.started: ayarlar kaldıktan sonra internet yanıt vermedi.");
+            var restored = await _restorer.RestoreAllAsync(CancellationToken.None).ConfigureAwait(false);
+            _log?.Invoke(restored ? "latency.rollback.completed" : "latency.rollback.failed");
+
+            await _delay(_options.RollbackSettleDelay, CancellationToken.None).ConfigureAwait(false);
+            var blamed = await AnswersAsync(network, endpoint).ConfigureAwait(false);
+            var verdicts = applied.Select(candidate => new LatencyVerdict
+            {
+                Outcome = LatencyVerdictOutcome.Rejected,
+                Cause = LatencyOutcomeCause.ConnectivityLost,
+                PropertyName = candidate.PropertyName,
+                Description = candidate.Description,
+                Reason = "ayar kaldıktan sonra bağlantı koptu",
+                Cycles = 0,
+            }).ToArray();
+
+            if (blamed)
+            {
+                await SaveProfileAsync(network, adapter, baseline, null, verdicts, path, context, CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+            else
+            {
+                // The line itself is down. When it is back the settings may be tried again.
+                _lastNetworkKey = null;
+            }
+
+            Publish(new LatencyOptimizationResult
+            {
+                Status = restored ? LatencyOptimizationStatus.NoGain : LatencyOptimizationStatus.Failed,
+                StatusLine = restored
+                    ? "İnternet yanıt vermeyince ağ kartı ayarları kendiliğinden geri alındı."
+                    : "İnternet yanıt vermiyor ve bazı ağ kartı ayarları geri yüklenemedi; geri alma bilgisi saklandı.",
+                RestoreFailed = !restored,
+                AdapterName = adapter.AdapterName,
+                NetworkKey = network.Key,
+                Before = baseline,
+                Path = path,
+                Verdicts = blamed ? verdicts : [],
+            });
+        }
+        finally
+        {
+            _operationGate.Release();
+        }
     }
 
     private LatencyOptimizationResult ProfileRollbackFailure(
@@ -1923,6 +2064,10 @@ public sealed class LatencyOptimizer : IAsyncDisposable
         }
     }
 
+    /// <summary>A setting that took the connection down is left alone like one that lost.</summary>
+    private static bool KeepsOut(LatencyOutcomeCause cause)
+        => cause.IsPerformanceEvidence() || cause == LatencyOutcomeCause.ConnectivityLost;
+
     private async Task SaveProfileAsync(
         NetworkFingerprint network,
         AdapterLatencyCapability adapter,
@@ -1952,13 +2097,13 @@ public sealed class LatencyOptimizer : IAsyncDisposable
                     RejectedProperties =
                     [
                         .. verdicts
-                            .Where(v => !v.Accepted && v.Cause.IsPerformanceEvidence())
+                            .Where(v => !v.Accepted && KeepsOut(v.Cause))
                             .Select(v => v.PropertyName),
                     ],
                     Unmeasured =
                     [
                         .. verdicts
-                            .Where(v => !v.Accepted && !v.Cause.IsPerformanceEvidence())
+                            .Where(v => !v.Accepted && !KeepsOut(v.Cause))
                             .Select(v => new LatencyUnmeasuredEntry
                             {
                                 PropertyName = v.PropertyName,
@@ -2238,22 +2383,6 @@ public sealed class LatencyOptimizer : IAsyncDisposable
     }
 
     private void OnNetworkChanged(NetworkFingerprint network)
-    {
-        if (!_enabled || _disposed)
-        {
-            return;
-        }
-
-        if (_ownRestarts.Explains(network, HandleNetworkChange))
-        {
-            _log?.Invoke("latency.network.changed: ağ kartını uygulama yeniden başlattı; ölçüm sürüyor.");
-            return;
-        }
-
-        HandleNetworkChange(network);
-    }
-
-    private void HandleNetworkChange(NetworkFingerprint network)
     {
         if (!_enabled || _disposed)
         {
