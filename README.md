@@ -516,6 +516,9 @@ süre bekleyen aktarıma "yavaşla" denir (adil kuyruk + CoDel, RFC 8290).
 - **Hattınızın hızını sormaz.** Saniyede beş ping ölçer; yükselirse aktarımı
   yavaşlatır, düşük kalırsa hızlandırır. Mobil hat gibi hızı değişen bağlantıları
   bu yüzden izleyebilir.
+- **Sınırın doğru olduğunu denetler.** Telefon internetinde ping kendiliğinden de
+  oynar. Hız kaybettiren bir sınır birkaç saniyede bir kısa süre kaldırılıp denenir;
+  hat daha hızlı çıkarsa sınır açılır, bu dört kez olursa hat bırakılır.
 - **Yaramıyorsa bırakır.** Hattı evdeki başka bir cihaz dolduruyorsa bu
   bilgisayarı yavaşlatmak işe yaramaz. Bu anlaşıldığında kuyruk kapanır ve kart
   nedeni söyler.

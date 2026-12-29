@@ -7,9 +7,8 @@ satır en çok 200 karakter. "Neler yapar" listesi yalnızca GitHub sayfasında 
 
 ## Bu sürümde
 
-- Ping düşürme, ağ kartının bağlantıyı kesmeden değiştirilebilen ayarlarını da deniyor. Önceden bir hata yüzünden bunlar hiç bulunamıyordu.
-- Ağ kartın hiçbir zaman yeniden başlatılmıyor; bunun izin düğmesi kaldırıldı. Böylece ölçüm sırasında internetin ve Vodafone modun kesilmiyor.
-- Kalan bir ayardan sonra internet giderse uygulama onu kendiliğinden geri alıyor.
+- Ping düşürme açıkken internetin çok yavaşlaması düzeltildi. Sorun telefondan alınan internette ve Vodafone modunda görülebiliyordu.
+- Uygulama koyduğu hız sınırının doğru olduğunu artık düzenli denetliyor; interneti gereksiz yavaşlatıyorsa sınırı kaldırıyor.
 
 ## Neler yapar
 
