@@ -31,6 +31,31 @@ public sealed class AdapterInterventionCatalogTests
         Assert.Empty(adapter.BuildSafeCandidates());
     }
 
+    /// <summary>
+    /// A restart of the card cuts every connection, and can leave a phone hotspot off. So
+    /// nothing that needs one is written, and no script holds a command that makes one.
+    /// </summary>
+    [Fact]
+    public void NothingThatNeedsAnAdapterRestartIsEverWritten()
+    {
+        Assert.All(
+            AdapterInterventionCatalog.WritableKeywords,
+            keyword =>
+            {
+                Assert.False(AdapterInterventionCatalog.DescriptorFor(keyword).MayNeedRestart, keyword);
+                Assert.True(AdapterOperationalState.HasOperationalQuery(keyword), keyword);
+                Assert.Contains(keyword, AdapterInterventionCatalog.RestorableKeywords);
+            });
+
+        var scripts = File.ReadAllText(RepoFiles.Find(
+            "src", "DpiBypass.Core", "Network", "WindowsLatencyAdapterController.cs"));
+        Assert.DoesNotContain("Restart-NetAdapter", scripts, StringComparison.Ordinal);
+        Assert.DoesNotContain("Disable-NetAdapter", scripts, StringComparison.Ordinal);
+        Assert.All(
+            scripts.Split('\n').Where(line => line.TrimStart().StartsWith("Set-NetAdapter", StringComparison.Ordinal)),
+            line => Assert.Contains("-NoRestart", line, StringComparison.Ordinal));
+    }
+
     [Fact]
     public void EveryOfferedKeywordIsAStandardisedRegistryKeywordNotADisplayName()
     {
@@ -243,7 +268,7 @@ public sealed class AdapterInterventionCatalogTests
     [Fact]
     public void EveryCatalogueEntryDeclaresItsScopeRiskCostAndSettlingTime()
     {
-        foreach (var keyword in AdapterInterventionCatalog.WritableKeywords
+        foreach (var keyword in AdapterInterventionCatalog.RestorableKeywords
             .Concat(AdapterInterventionCatalog.WritablePowerProperties))
         {
             var descriptor = AdapterInterventionCatalog.DescriptorFor(keyword);

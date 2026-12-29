@@ -151,7 +151,6 @@ public sealed class LatencyStatusViewTests
         var status = LatencyStatusView.From(modeEnabled: true, result);
 
         Assert.Equal(LatencySituation.NotAvailableNow, status.Situation);
-        Assert.Equal(LatencyNextAction.AllowRestart, status.NextAction);
         Assert.False(status.Rejected[0].WasMeasured);
     }
 
@@ -408,15 +407,5 @@ public sealed class LatencyPreferencesTests
         Assert.Equal(12_000, capacity.UplinkKbps);
         Assert.Equal(90_000, capacity.DownlinkKbps);
         Assert.True(capacity.IsConfident(LoadDirection.Download));
-    }
-
-    /// <summary>
-    /// Restarting the adapter is never something a preference alone can authorise.
-    /// </summary>
-    [Fact]
-    public void AdapterRestartConsentIsOffByDefaultAndNeverAppliesRemotely()
-    {
-        Assert.False(new LatencyPreferences().ToRestartPolicy().UserConsented);
-        Assert.True(new LatencyPreferences { AllowAdapterRestart = true }.ToRestartPolicy().UserConsented);
     }
 }

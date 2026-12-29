@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using DpiBypass.Core.Interop;
 using DpiBypass.Core.Network;
+using DpiBypass.Core.Vodafone;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -149,5 +150,115 @@ public sealed class LatencyDriverTests(ITestOutputHelper output)
 
         await observer.StopAsync();
         Assert.False(observer.IsRunning);
+    }
+
+    /// <summary>
+    /// The real Windows scripts find the card's settings, change one and put it back, while
+    /// an open connection keeps working and the hop limit of Vodafone Sınırsız Modu stays.
+    /// Windows PowerShell once glued the list of names together, so no setting was ever
+    /// found on any computer.
+    /// </summary>
+    [Fact]
+    public async Task TheCardsSettingsChangeWithoutCuttingTheConnection()
+    {
+        if (Environment.GetEnvironmentVariable("DPIBYPASS_DRIVER_TESTS") is null) return;
+
+        var log = new List<string>();
+        var controller = new WindowsLatencyAdapterController(log.Add);
+        var network = NetworkFingerprint.Capture();
+        var adapter = await controller.DetectAsync(network);
+        Assert.NotNull(adapter);
+        Assert.NotEmpty(adapter.AdvancedProperties);
+        output.WriteLine($"{adapter.InterfaceDescription}: "
+            + string.Join(' ', adapter.AdvancedProperties.Select(entry => $"{entry.RegistryKeyword}={string.Join(',', entry.RegistryValues)}")));
+
+        var property = adapter.AdvancedProperties.First(entry => entry.RegistryKeyword == AdapterInterventionCatalog.RscIPv4Keyword);
+        var original = Assert.Single(property.RegistryValues);
+        var candidate = new LatencyOptimizationCandidate
+        {
+            Kind = LatencySettingKind.AdvancedProperty,
+            PropertyName = property.RegistryKeyword,
+            OriginalValues = [original],
+            DesiredValues = [original == "0" ? "1" : "0"],
+            Description = "test",
+        };
+        var snapshot = candidate.ToSnapshot(adapter);
+
+        // One connection, opened before the first write and used again after each step.
+        using var http = new HttpClient(new SocketsHttpHandler
+        {
+            MaxConnectionsPerServer = 1,
+            ConnectCallback = async (context, token) =>
+            {
+                Interlocked.Increment(ref _connections);
+                var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                await socket.ConnectAsync(context.DnsEndPoint, token);
+                return new NetworkStream(socket, ownsSocket: true);
+            },
+        }) { Timeout = TimeSpan.FromSeconds(15) };
+        async Task AskAsync()
+        {
+            using var answer = await http.GetAsync("https://1.1.1.1/cdn-cgi/trace");
+            await answer.Content.ReadAsStringAsync();
+            Assert.True(answer.IsSuccessStatusCode);
+        }
+
+        using var hopLimit = new NativeHopLimit(log: output.WriteLine);
+        await hopLimit.Set(network.InterfaceIndex, 65);
+        Assert.Equal((network.InterfaceIndex, (byte)65), hopLimit.Applied);
+
+        LatencyApplyResult applied;
+        LatencyRestoreOutcome restored;
+        var ttl = new List<int>();
+        try
+        {
+            ttl.Add(await HopLimitAsync(network.InterfaceIndex));
+            await AskAsync();
+            applied = await controller.ApplyAsync(adapter, candidate, new AdapterRestartPolicy { UserConsented = true });
+            await AskAsync();
+            ttl.Add(await HopLimitAsync(network.InterfaceIndex));
+            output.WriteLine($"applied: {applied.State}, restarted {applied.RestartPerformed}, {applied.Reason}, "
+                + $"link {applied.Operational.LinkUsable}, stored {string.Join(',', applied.Operational.RegistryValues)}, rsc {applied.Operational.RscIPv4Operational}");
+        }
+        finally
+        {
+            restored = await controller.RestoreAsync(snapshot);
+            output.WriteLine($"restored: {restored} {string.Join(" | ", log)}");
+            ttl.Add(await HopLimitAsync(network.InterfaceIndex));
+            await hopLimit.Clear();
+        }
+
+        await AskAsync();
+        output.WriteLine($"restored: connections opened {_connections}, hop limit {string.Join(',', ttl)}");
+
+        Assert.NotEqual(LatencyApplyState.Refused, applied.State);
+        Assert.NotEqual(LatencyApplyState.LinkNotRestored, applied.State);
+        Assert.Equal(candidate.DesiredValues, applied.Operational.RegistryValues);
+        Assert.True(applied.Operational.LinkUsable);
+        Assert.Equal(LatencyRestoreOutcome.Restored, restored);
+        Assert.False(applied.RestartPerformed);
+        Assert.Equal(1, _connections);
+        Assert.Equal([65, 65, 65], ttl);
+        Assert.Equal(network.InterfaceIndex, NetworkFingerprint.Capture().InterfaceIndex);
+
+        var after = await controller.DetectAsync(NetworkFingerprint.Capture());
+        Assert.Equal(original, after!.AdvancedProperties.First(entry => entry.RegistryKeyword == property.RegistryKeyword).RegistryValues.Single());
+        Assert.True((await controller.ReadOperationalStateAsync(adapter.AdapterId)).LinkUsable);
+    }
+
+    private int _connections;
+
+    private static async Task<int> HopLimitAsync(int interfaceIndex)
+    {
+        using var shell = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+            "powershell.exe",
+            $"-NoProfile -Command \"(Get-NetIPInterface -InterfaceIndex {interfaceIndex} -AddressFamily IPv4 -PolicyStore ActiveStore).CurrentHopLimit\"")
+        {
+            RedirectStandardOutput = true,
+            UseShellExecute = false,
+        })!;
+        var text = await shell.StandardOutput.ReadToEndAsync();
+        await shell.WaitForExitAsync();
+        return int.Parse(text.Trim(), System.Globalization.CultureInfo.InvariantCulture);
     }
 }

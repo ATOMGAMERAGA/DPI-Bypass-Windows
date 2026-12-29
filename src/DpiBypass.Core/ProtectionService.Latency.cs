@@ -433,17 +433,11 @@ public sealed partial class ProtectionService
     }
 
     /// <summary>
-    /// Pushes the saved target and restart consent onto the optimizer before a run.
+    /// Pushes the saved target onto the optimizer before a run.
     /// </summary>
-    /// <remarks>
-    /// Both are read afresh here rather than captured once, because a user can withdraw
-    /// restart consent between runs and the next run has to honour that, and because the
-    /// remote-session half of the answer can change without any setting changing.
-    /// </remarks>
     private void ApplyLatencyPreferences()
     {
         _latencyOptimizer.Target = Settings.Latency.ToSpec();
-        _latencyOptimizer.Restart = Settings.Latency.ToRestartPolicy();
         if (_valorantLatency is not null)
         {
             _valorantLatency.Region = Settings.Latency.ValorantRttRegion is { IsValid: true } region

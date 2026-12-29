@@ -1410,30 +1410,6 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    /// <summary>
-    /// Whether a measurement may restart the adapter to make a setting take effect.
-    /// </summary>
-    /// <remarks>
-    /// Off by default and worth the explanation next to it: most NDIS advanced keywords
-    /// only take effect once the miniport restarts, and that drops every connection on it
-    /// for a few seconds. Without this the run reports such candidates as needing a
-    /// restart rather than measuring a value the driver is not using.
-    /// </remarks>
-    public bool AllowAdapterRestart
-    {
-        get => _service.Settings.Latency.AllowAdapterRestart;
-        set
-        {
-            if (_service.Settings.Latency.AllowAdapterRestart == value)
-            {
-                return;
-            }
-
-            _service.SetLatencyPreferences(_service.Settings.Latency with { AllowAdapterRestart = value });
-            Raise();
-        }
-    }
-
     /// <summary>Downlink capacity in Mbit/s, when the user knows it.</summary>
     public string ManualDownlinkMbps
     {
@@ -1703,8 +1679,8 @@ public sealed partial class MainViewModel : ObservableObject
     /// Runs whatever the card is currently offering as the next step.
     /// </summary>
     /// <remarks>
-    /// The two actions that are not measurements - allowing adapter restarts and
-    /// restoring - are performed here too, so the button always does what its label says
+    /// Restoring, which is not a measurement, is performed here too, so the button always
+    /// does what its label says
     /// rather than sending the user hunting through the secondary area.
     /// </remarks>
     private async Task RunLatencyPrimaryActionAsync()
@@ -1722,14 +1698,6 @@ public sealed partial class MainViewModel : ObservableObject
             case LatencyNextAction.Restore:
             case LatencyNextAction.Recover:
                 await RestoreLatencyAsync().ConfigureAwait(true);
-                return;
-
-            case LatencyNextAction.AllowRestart:
-                // Consent, then immediately measure the candidates it unblocks - which is
-                // the whole reason the user pressed it.
-                AllowAdapterRestart = true;
-                Raise(nameof(AllowAdapterRestart));
-                await RetestLatencyAsync().ConfigureAwait(true);
                 return;
 
             case LatencyNextAction.TryCandidates:
@@ -1750,7 +1718,6 @@ public sealed partial class MainViewModel : ObservableObject
         LatencyNextAction.TryCandidates => "Uygun ayarları dene",
         LatencyNextAction.Restore => "Ayarları geri al",
         LatencyNextAction.Recover => "Kurtarmayı çalıştır",
-        LatencyNextAction.AllowRestart => "İzin ver ve ölç",
         LatencyNextAction.ViewResult => "Yeniden ölç",
         _ => "Bağlantımı analiz et",
     };

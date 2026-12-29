@@ -86,16 +86,6 @@ public sealed record LatencyPreferences
     public double? ManualDownlinkMbps { get; set; }
 
     /// <summary>
-    /// Whether the user agreed to controlled adapter restarts during a measurement.
-    /// </summary>
-    /// <remarks>
-    /// Off by default and never inferred. Most NDIS advanced keywords only take effect
-    /// once the miniport restarts, which drops every connection on it for a few seconds -
-    /// a fair trade to measure a setting, and never something to do unasked.
-    /// </remarks>
-    public bool AllowAdapterRestart { get; set; }
-
-    /// <summary>
     /// Which trade-off the send-rate cap search optimises for.
     /// </summary>
     /// <remarks>
@@ -133,20 +123,6 @@ public sealed record LatencyPreferences
     public LinkCapacityEstimate ToCapacity() => LinkCapacityEstimate.FromUser(
         ManualUplinkMbps is { } uplink and > 0 ? uplink * 1000 : null,
         ManualDownlinkMbps is { } downlink and > 0 ? downlink * 1000 : null);
-
-    /// <summary>
-    /// What a run may do to a live adapter, given this machine as well as this setting.
-    /// </summary>
-    /// <remarks>
-    /// The remote-session half is not a preference. Restarting the adapter carrying a
-    /// Remote Desktop session takes the session away, so it is refused however the
-    /// checkbox is set.
-    /// </remarks>
-    public AdapterRestartPolicy ToRestartPolicy() => new()
-    {
-        UserConsented = AllowAdapterRestart,
-        RemoteSession = DpiBypass.Core.Interop.SessionKind.IsRemoteSession(),
-    };
 }
 
 public sealed record AppSettings : IHotspotLegacyState

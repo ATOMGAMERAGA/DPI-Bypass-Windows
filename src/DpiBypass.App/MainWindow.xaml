@@ -1762,12 +1762,6 @@
                                                    TextWrapping="Wrap"
                                                    Text="Her ayar tek tek denenir: önce ayarsız, sonra ayarla ölçülür ve ayar geri alınır; sıra her turda değişir. Bir ayar yalnızca ping turlar boyunca gerçekten düştüyse kalır. Kalanlar en sonda birlikte yeniden ölçülür; kazanç yoksa hepsi eski hâline döner." />
 
-                                        <CheckBox Content="Ölçüm sırasında ağ kartının yeniden başlatılmasına izin ver"
-                                                  Margin="0,12,0,0"
-                                                  infra:ActionButton.Description="Çoğu ağ kartı ayarı yalnız kart yeniden başlatıldığında etkinleşir. İzin verilmezse bu ayarlar hiç ölçülmez. İzin verirsen bağlantın işlem sırasında birkaç saniye kesilir; uzak masaüstü oturumlarında hiçbir koşulda yapılmaz."
-                                                  Style="{StaticResource SettingSwitchStyle}"
-                                                  IsChecked="{Binding AllowAdapterRestart, Mode=TwoWay}" />
-
                                         <StackPanel Margin="0,14,0,0"
                                                     Visibility="{Binding HasLatencyEndpointChoice, Converter={StaticResource BoolToVisibilityConverter}}">
                                             <TextBlock Text="Bulunan uç noktalar (ölçülecek olanı seç)"

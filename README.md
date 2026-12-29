@@ -654,7 +654,7 @@ Bir ayar ancak şunların **hepsi** doğruysa kalır:
 Şunlardan herhangi biri adayı anında bitirir: uzak ucun yanıt vermemesi, paket
 kaybının bir probe'dan fazla artması, median / p95 / p99 / jitter'da anlamlı
 gerileme, sürücünün değeri canlı uygulamaması, geri alınamayan bir yazma. CPU
-maliyeti olan bir ayar (Interrupt Moderation, RSC, LSO) **iki kat** büyük bir
+maliyeti olan bir ayar (RSC, LSO) **iki kat** büyük bir
 kazanç göstermek zorundadır.
 
 VALORANT'ın bir piksel hassasiyetindeki sayacı için kabul eşiği en az **2 ms
@@ -762,11 +762,8 @@ söylemek sekiz ayarı deneyip bir şey bulamamaktan daha faydalıdır.
 Sürücü gerçekten destekliyorsa denenenler (hepsi standart NDIS registry
 keyword'üyle eşleşir, yerelleştirilmiş görünen ad **hiç okunmaz**):
 
-- `*InterruptModeration` → 0
 - `*RscIPv4` / `*RscIPv6` → 0 (yalnız TCP hedefinde, yalnız RSC gerçekten
   çalışıyorsa)
-- `*RSS` → 1 (yalnız kablolu, ≥4 mantıksal işlemci, şu anda kapalıysa)
-- `*EEE` → 0
 - Wi-Fi'da Native WLAN **media streaming mode** → açık (yalnız prizde ve
   mevcut değer kapalıysa)
 - etkin güç planının Wi-Fi **AC güç tasarrufu** → maksimum performans (yalnız
@@ -795,11 +792,16 @@ adapter before the new settings take effect"* diyor — yani registry'nin yeni
 değeri göstermesi sürücünün onunla çalıştığını kanıtlamaz. Değer önce yeniden
 başlatmadan yazılır; `Get-NetAdapterRsc` / `Get-NetAdapterRss` /
 `Get-NetAdapterLso` ayarın **gerçekten etkin** olduğunu bildirirse ölçüm başlar.
-Bildirmiyorsa ve siz kontrollü yeniden başlatmaya izin vermediyseniz aday
-"yeniden başlatma gerekiyor" olarak raporlanır ve **ölçülmez**. İzin verdiyseniz
-bağdaştırıcı yeniden başlatılır ve aynı bağdaştırıcı, link, IP, gateway, ilk
-atlama ve erişim noktası doğrulanmadan hiçbir ölçüm yapılmaz. Uzak masaüstü
-oturumunda yeniden başlatma **hiçbir koşulda** yapılmaz.
+Bildirmiyorsa değer hemen geri alınır ve ayar **ölçülmez**.
+
+**Ağ kartı hiçbir zaman yeniden başlatılmaz.** `*InterruptModeration`, `*EEE` ve
+`*RSS` ancak kart yeniden başlayınca etkinleştiği için denenmez: yeniden başlatma
+bütün bağlantıları keser, telefon hotspot'u geri gelmeyebilir ve Vodafone Sınırsız
+Modu'nun kartta tuttuğu TTL değeri silinir.
+
+**İnternet giderse ayar kendiliğinden geri alınır.** Kalan ayarlardan sonra bağlantı
+beş dakika boyunca dört kez denetlenir. Yanıt gelmezse özgün değerler geri yüklenir;
+bağlantı bununla geri geliyorsa o ayar 3 gün boyunca yeniden denenmez.
 
 `SelectiveSuspend`, `D0PacketCoalescing` ve `DeviceSleepOnDisconnect` **artık
 aday değildir**. İlki yalnız uzun boşluktan sonraki ilk paketi etkiler ve sürekli
@@ -815,8 +817,7 @@ MTU, TCP autotuning, ECN, Nagle/registry hack'leri, `NetworkThrottlingIndex`,
 `SystemResponsiveness`, HPET/timer ayarları, DNS, IPv6, route/metric, firewall,
 güvenlik servisleri, güç planının kendisi ve işlem önceliği değiştirilmez. Wi-Fi
 için yalnız etkin planın prizdeki kablosuz alt ayarı A/B deneyine alınabilir.
-Bağdaştırıcı yalnız kullanıcı kontrollü yeniden başlatmaya izin verdiyse ve ayar
-başka türlü operasyonel olarak doğrulanamıyorsa yeniden başlatılır. VPN, TAP/TUN, Hyper-V, Docker ve WSL
+Bağdaştırıcı hiçbir zaman yeniden başlatılmaz. VPN, TAP/TUN, Hyper-V, Docker ve WSL
 sanal bağdaştırıcıları atlanır. Paket yoluna hiç dokunulmaz: bu özellik tek bir
 WinDivert tanıtıcısı açmaz, oyun ve ses trafiği normal Windows ağ yolunda kalır.
 
@@ -855,17 +856,15 @@ silinir.
 tekrarında yeniden kanıtlanır; bir eleme ise yalnız sessizce bir adayı ölçüm
 dışı bırakır. Bu yüzden elemeler **3 gün** sonra, kabuller **30 gün** sonra
 geçersizdir — ve bir eleme yalnız ölçüldüğü koşullar hâlâ geçerliyken sayılır:
-hedef, güç kaynağı, erişim noktası, sinyal seviyesi, "yük altında ölçüldü mü" veya
-bağdaştırıcı yeniden başlatma izniniz değişirse aday yeniden ölçülür.
+hedef, güç kaynağı, erişim noktası, sinyal seviyesi veya "yük altında ölçüldü mü"
+değişirse aday yeniden ölçülür.
 Ayrıntılar bölümündeki **"Zorla yeniden ölç"** düğmesi ve `latency retest`
 komutu önbelleği tamamen atlar.
 
 **Yalnız gerçekten ölçülmüş bir sonuç eleme sayılır.** Hiç denenemeyen bir
-aday — yeniden başlatma izni verilmediği için atlanan, sürücünün desteklemediği,
+aday — kartın yeniden başlatmadan uygulamadığı, sürücünün desteklemediği,
 süre sınırına takılan, siz durdurduğunuz veya ağ değiştiği için yarım kalan —
-"faydasız" olarak kaydedilmez ve sonraki çalışmada atlanmaz. Özellikle:
-**yeniden başlatma iznini sonradan verdiğinizde, o izin yüzünden atlanmış
-ayarlar ilk fırsatta ölçülür.** Bu ayrımı yapmayan sürümlerin bıraktığı kayıtlar
+"faydasız" olarak kaydedilmez ve sonraki çalışmada atlanmaz. Bu ayrımı yapmayan sürümlerin bıraktığı kayıtlar
 ölçüm yöntemi sürümüyle geçersiz sayılır; bu tek bir yeniden ölçüme mal olur.
 
 Dosyada adres, SSID, BSSID veya tam işlem yolu tutulmaz; ağ, erişim noktası ve

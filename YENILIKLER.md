@@ -7,10 +7,9 @@ satır en çok 200 karakter. "Neler yapar" listesi yalnızca GitHub sayfasında 
 
 ## Bu sürümde
 
-- Kurulum ekranı baştan tasarlandı: klasik sihirbaz yerine tek tuşla kuran, ilerlemeyi yüzdeyle gösteren koyu bir pencere var.
-- Yeni sürümler çok daha erken haber veriliyor: uygulama artık altı saatte bir değil, yarım saatte bir ve pencereyi her açtığında bakıyor.
-- Ayarların en üstünde "Güncellemeler" bölümü var: yüklü sürümünü görür, "Güncellemeleri kontrol et" ile hemen bakarsın.
-- İnternet yokken yapılamayan güncelleme kontrolü yarım saat yerine bir dakika sonra yeniden deneniyor.
+- Ping düşürme, ağ kartının bağlantıyı kesmeden değiştirilebilen ayarlarını da deniyor. Önceden bir hata yüzünden bunlar hiç bulunamıyordu.
+- Ağ kartın hiçbir zaman yeniden başlatılmıyor; bunun izin düğmesi kaldırıldı. Böylece ölçüm sırasında internetin ve Vodafone modun kesilmiyor.
+- Kalan bir ayardan sonra internet giderse uygulama onu kendiliğinden geri alıyor.
 
 ## Neler yapar
 

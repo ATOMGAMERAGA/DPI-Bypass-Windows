@@ -578,7 +578,6 @@ public sealed class LatencyCardMarkupTests
             "LatencyCancelCommand",
             "LatencyResultSummary",
             "LatencyDataUsedSummary",
-            "AllowAdapterRestart",
             "SelectedGuardMode",
             "LatencyEndpoints",
         })
