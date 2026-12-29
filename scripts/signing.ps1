@@ -12,7 +12,9 @@ param(
     # Where the files live, and the folder they are signed in.
     [Parameter(Mandatory)][string]$Source,
     [Parameter(Mandatory)][string]$Signing,
-    [Parameter(Mandatory)][string]$Version
+    [Parameter(Mandatory)][string]$Version,
+    # For a release: Windows has to trust the signature, not only find one.
+    [switch]$RequireTrusted
 )
 
 $ErrorActionPreference = 'Stop'
@@ -52,10 +54,13 @@ if ($Direction -eq 'Out') {
 foreach ($name in $names) {
     $signed = Join-Path $Signing $name
     $signature = Get-AuthenticodeSignature $signed
-    # A trial run uses a certificate no computer trusts, so trust is not asked for here. A
+    # A trial run uses a certificate no computer trusts, so only a release asks for trust. A
     # file that is unsigned, or was changed after it was signed, is never put back.
     if (-not $signature.SignerCertificate -or $signature.Status -in 'NotSigned', 'HashMismatch') {
         throw "$name came back without a usable signature: $($signature.Status)"
+    }
+    if ($RequireTrusted -and $signature.Status -ne 'Valid') {
+        throw "$name is signed, but Windows does not trust it: $($signature.Status) · $($signature.SignerCertificate.Subject)"
     }
 
     Copy-Item $signed (Join-Path $Source (Get-SourceName $name)) -Force

@@ -14,8 +14,10 @@ permissions:
   actions: read
 
 concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
+  # A release may wait hours for its approval on SignPath, so on main a newer merge queues
+  # behind it instead of ending it. A trial run started by hand has a queue of its own.
+  group: build-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   DOTNET_NOLOGO: 'true'
@@ -206,6 +208,7 @@ jobs:
           ./scripts/signing.ps1 -Direction Back -Configuration app-files
           -Source artifacts/publish -Signing artifacts/signed/app
           -Version ${{ steps.version.outputs.full }}
+          -RequireTrusted:($env:SIGN_POLICY -eq 'release-signing')
 
       - name: Smoke-test the real WPF window
         shell: pwsh
@@ -303,6 +306,7 @@ jobs:
           ./scripts/signing.ps1 -Direction Back -Configuration setup
           -Source installer/output -Signing artifacts/signed/setup
           -Version ${{ steps.version.outputs.full }}
+          -RequireTrusted:($env:SIGN_POLICY -eq 'release-signing')
 
       # Before anything is published: the setup people download, over the version they have.
       - name: Install, upgrade and uninstall for real
