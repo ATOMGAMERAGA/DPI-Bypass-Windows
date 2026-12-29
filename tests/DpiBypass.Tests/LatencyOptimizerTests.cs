@@ -660,6 +660,45 @@ public sealed class LatencyOptimizerTests
         Assert.Equal(applies, scenario.Controller.Applied.Count);
     }
 
+    /// <summary>
+    /// The connection drops, or another network is used for a while, and the settings are
+    /// put back. Returning to the first network used to look like a repeated notification
+    /// about it, so the settings stayed off while the mode was on.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReturningToANetworkAppliesItsSettingsAgain(bool online)
+    {
+        var controller = new FakeController();
+        var scenario = new LatencyScenario(controller, FakeProbe.Improves(controller, gain: 6));
+        var home = Fake.Network("home");
+        await scenario.Optimizer.OptimizeAsync(home);
+
+        await scenario.Optimizer.OptimizeNetworkChangeAsync(Fake.Network("away", online));
+        var result = await scenario.Optimizer.OptimizeNetworkChangeAsync(home);
+
+        Assert.Equal(LatencyOptimizationStatus.Active, result.Status);
+        Assert.Equal(home.Key, result.NetworkKey);
+        Assert.Equal($"adapter-home:{Fake.DefaultKeyword}", controller.Events[^1]);
+    }
+
+    /// <summary>
+    /// A run that is called off while it waits for the one before it used to leave its
+    /// disposed cancellation behind, and every later run failed on it.
+    /// </summary>
+    [Fact]
+    public async Task ARunCalledOffWhileWaitingDoesNotStopTheNextOne()
+    {
+        var scenario = LatencyScenario.WithImprovement();
+        await scenario.Optimizer.OptimizeAsync(Fake.Network("first"));
+
+        await scenario.Optimizer.OptimizeAsync(Fake.Network("second"), new CancellationToken(canceled: true));
+        var result = await scenario.Optimizer.OptimizeAsync(Fake.Network("third"));
+
+        Assert.Equal(LatencyOptimizationStatus.Active, result.Status);
+    }
+
     // --- the adapter the traffic really leaves by ------------------------------------------
 
     /// <summary>

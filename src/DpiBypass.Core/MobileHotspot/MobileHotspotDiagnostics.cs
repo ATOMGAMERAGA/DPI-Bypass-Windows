@@ -267,7 +267,7 @@ public sealed class MobileHotspotDiagnostics : IMobileHotspotDiagnostics
 
         var addresses = ReadAddresses(network);
         var latency = await MeasureAsync(network, cancellationToken).ConfigureAwait(false);
-        var ipv6Works = addresses.HasIpv6 && await ReachesAsync(Ipv6Target, cancellationToken).ConfigureAwait(false);
+        var ipv6Works = addresses.HasIpv6 && await AnyAnswerAsync(token => ReachesAsync(Ipv6Target, token), cancellationToken).ConfigureAwait(false);
         var dns = await ProbeDnsAsync(addresses, cancellationToken).ConfigureAwait(false);
         var mtu = await ProbeMtuAsync(cancellationToken).ConfigureAwait(false);
 
@@ -786,6 +786,22 @@ public sealed class MobileHotspotDiagnostics : IMobileHotspotDiagnostics
     /// <param name="SystemResolves">Whether the machine's own resolver configuration answered.</param>
     /// <param name="NetworkResolves">Whether an IPv4 resolver answered when asked directly.</param>
     private readonly record struct DnsProbe(bool SystemResolves, bool NetworkResolves);
+
+    /// <summary>Asks up to three times: on a mobile link one lost packet is an ordinary event.</summary>
+    internal static async Task<bool> AnyAnswerAsync(
+        Func<CancellationToken, Task<bool>> ask,
+        CancellationToken cancellationToken = default)
+    {
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            if (await ask(cancellationToken).ConfigureAwait(false))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private static async Task<bool> ReachesAsync(IPAddress address, CancellationToken cancellationToken)
     {

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using DpiBypass.Core.Config;
 using DpiBypass.Core.Logging;
 
 namespace DpiBypass.Core.Network;
@@ -43,7 +44,7 @@ public sealed class LatencySnapshotStore : ILatencySnapshotStore
 
             try
             {
-                return Task.FromResult<LatencyOptimizationSnapshot?>(JsonSerializer.Deserialize<LatencyOptimizationSnapshot>(File.ReadAllText(_path), Options)
+                return Task.FromResult<LatencyOptimizationSnapshot?>(JsonSerializer.Deserialize<LatencyOptimizationSnapshot>(DurableFile.ReadText(_path), Options)
                     ?? throw new JsonException("The file is empty."));
             }
             catch (JsonException ex)

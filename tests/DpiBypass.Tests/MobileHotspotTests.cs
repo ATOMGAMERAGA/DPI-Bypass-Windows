@@ -557,6 +557,19 @@ public sealed class HotspotFindingsTests
 
 public sealed class HotspotMtuProbeTests
 {
+    /// <summary>One lost packet used to be reported as "IPv6 does not get through here".</summary>
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(3, true)]
+    [InlineData(4, false)]
+    public async Task OneLostPingIsNotAnAnswer(int answersOn, bool expected)
+    {
+        var asked = 0;
+
+        Assert.Equal(expected, await MobileHotspotDiagnostics.AnyAnswerAsync(_ => Task.FromResult(++asked == answersOn)));
+        Assert.Equal(Math.Min(answersOn, 3), asked);
+    }
+
     [Fact]
     public async Task AFullSizeSuccessReportsEthernetMtuWithoutSearching()
     {

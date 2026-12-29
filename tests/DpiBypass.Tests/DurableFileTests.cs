@@ -1,5 +1,6 @@
 using DpiBypass.Core.Config;
 using DpiBypass.Core.Network;
+using DpiBypass.Tests.Latency;
 using Xunit;
 
 namespace DpiBypass.Tests;
@@ -40,6 +41,24 @@ public sealed class DurableFileTests
         }
 
         Assert.Contains("ornek.com", (await loading).ExtraDomains);
+    }
+
+    /// <summary>What puts the network card back is worth the same wait.</summary>
+    [Fact]
+    public async Task TheNetworkCardsOriginalValuesAreReadOnceTheFileIsFree()
+    {
+        using var directory = new TempDirectory();
+        var path = directory.File("latency.json");
+        await new LatencySnapshotStore(path).SaveAsync(Fake.Snapshot("ev", Fake.DefaultKeyword));
+
+        Task<LatencyOptimizationSnapshot?> loading;
+        using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            loading = Task.Run(() => new LatencySnapshotStore(path).LoadAsync());
+            await Task.Delay(200);
+        }
+
+        Assert.Single((await loading)!.Settings);
     }
 
     [Fact]
