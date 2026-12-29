@@ -27,7 +27,43 @@ public static class ControlProtocol
 {
     public const int MaxRequestBytes = 16 * 1024;
 
+    /// <summary>How long a client may take to send its request, and to take the answer.</summary>
     public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// How long a command itself may run. Longer than any client waits (see
+    /// <see cref="AnswerTimeout"/>), so that it is never the server that gives up first.
+    /// </summary>
+    public static readonly TimeSpan CommandTimeout = TimeSpan.FromMinutes(7);
+
+    /// <summary>How many clients are served at the same time.</summary>
+    public const int MaxClients = 8;
+
+    /// <summary>How long the command line waits for the answer to one command.</summary>
+    public static TimeSpan AnswerTimeout(string command) => command switch
+    {
+        // Waits for the user to start a transfer, so it gets the longest budget.
+        Commands.LatencyDeepTest => TimeSpan.FromMinutes(6),
+
+        // Real handshakes and whole benchmarks.
+        Commands.Search
+            or Commands.Test
+            or Commands.LatencyOn
+            or Commands.LatencyOff
+            or Commands.LatencyQuickTest
+            or Commands.LatencyRetest => TimeSpan.FromMinutes(4),
+
+        // Opening the driver, writing DNS on every adapter, and the permission window
+        // Windows shows on the way.
+        Commands.Enable
+            or Commands.Disable
+            or Commands.HotspotDiagnose
+            or Commands.HotspotCleanup
+            or Commands.VodafoneOn
+            or Commands.VodafoneOff => TimeSpan.FromMinutes(2),
+
+        _ => TimeSpan.FromSeconds(10),
+    };
 
     /// <summary>
     /// The pipe the running instance listens on.

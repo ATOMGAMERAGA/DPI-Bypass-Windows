@@ -910,6 +910,8 @@ public sealed partial class ProtectionService : IProtectionController
                 _strategies.BeginSession(Network.Key);
             }, startToken).ConfigureAwait(false);
 
+            // Whatever an earlier stop left behind belongs to this session now.
+            DnsRestorePending = null;
             SetState(ProtectionState.Running, "Koruma etkin");
         }
         catch (Exception ex)
@@ -917,8 +919,7 @@ public sealed partial class ProtectionService : IProtectionController
             // A driver that refuses to open would otherwise leave the machine's DNS
             // pointed at us and the state stuck on Starting, which the guard above turns
             // into a start button that does nothing for the rest of the session.
-            await TeardownAsync().ConfigureAwait(false);
-            SetState(ProtectionState.Stopped, $"Başlatılamadı: {UserMessages.For(ex)}");
+            await AbandonStartAsync(ex).ConfigureAwait(false);
             throw;
         }
         finally
@@ -934,6 +935,18 @@ public sealed partial class ProtectionService : IProtectionController
         _networkWork = _background.Track(Task.Run(() => InitialiseNetworkAsync(sessionToken), CancellationToken.None));
         _recheckWork = _background.Track(Task.Run(() => RecheckLoopAsync(sessionToken), CancellationToken.None));
         _healthWork = _background.Track(Task.Run(() => HealthLoopAsync(sessionToken), CancellationToken.None));
+    }
+
+    /// <summary>
+    /// Undoes a start that did not get there. A DNS restore that fails here is kept like
+    /// one that fails in a stop: the adapters still point at us, and a later
+    /// <see cref="StopAsync"/> has to know that there is something left to do.
+    /// </summary>
+    internal async Task AbandonStartAsync(Exception reason)
+    {
+        var outcome = await TeardownAsync().ConfigureAwait(false);
+        DnsRestorePending = outcome.DnsRestoreFailure?.Message;
+        SetState(ProtectionState.Stopped, $"Başlatılamadı: {UserMessages.For(reason)}");
     }
 
     private void OnDomainLearned(string domain)

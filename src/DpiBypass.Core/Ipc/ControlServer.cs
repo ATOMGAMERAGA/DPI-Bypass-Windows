@@ -12,19 +12,35 @@ namespace DpiBypass.Core.Ipc;
 /// "dpibypass --status" cannot answer for itself: a second process knows the
 /// settings on disk but not what the running one has measured or chosen. This is
 /// the same split the Linux build solves with a unix socket, done here with a named
-/// pipe. One client at a time is plenty for a command line.
+/// pipe. Several clients are served at once: a search runs for minutes, and the short
+/// status question another launch asks to see whether this one is alive must not wait
+/// behind it.
 /// </remarks>
 public sealed class ControlServer : IAsyncDisposable
 {
     private readonly Func<ControlRequest, Task<ControlResponse>> _handler;
     private readonly Action<string>? _log;
+    private readonly string _pipeName;
+    private readonly TimeSpan _requestTimeout;
     private readonly CancellationTokenSource _stopping = new();
+    private readonly SemaphoreSlim _places = new(ControlProtocol.MaxClients);
     private Task? _loop;
 
     public ControlServer(Func<ControlRequest, Task<ControlResponse>> handler, Action<string>? log = null)
+        : this(handler, log, ControlProtocol.PipeName, ControlProtocol.RequestTimeout)
+    {
+    }
+
+    internal ControlServer(
+        Func<ControlRequest, Task<ControlResponse>> handler,
+        Action<string>? log,
+        string pipeName,
+        TimeSpan requestTimeout)
     {
         _handler = handler;
         _log = log;
+        _pipeName = pipeName;
+        _requestTimeout = requestTimeout;
     }
 
     public void Start()
@@ -41,25 +57,30 @@ public sealed class ControlServer : IAsyncDisposable
     {
         while (!cancellationToken.IsCancellationRequested)
         {
+            NamedPipeServerStream? pipe = null;
+            var placed = false;
             try
             {
-                await using var pipe = new NamedPipeServerStream(
-                    ControlProtocol.PipeName,
+                await _places.WaitAsync(cancellationToken).ConfigureAwait(false);
+                placed = true;
+
+                pipe = new NamedPipeServerStream(
+                    _pipeName,
                     PipeDirection.InOut,
-                    maxNumberOfServerInstances: 1,
+                    ControlProtocol.MaxClients,
                     PipeTransmissionMode.Byte,
                     PipeOptions.Asynchronous);
 
                 await pipe.WaitForConnectionAsync(cancellationToken).ConfigureAwait(false);
-                await ServeAsync(pipe, cancellationToken).ConfigureAwait(false);
+
+                // The client owns the pipe and the place from here on.
+                _ = ServeClientAsync(pipe, cancellationToken);
+                pipe = null;
+                placed = false;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 return;
-            }
-            catch (OperationCanceledException)
-            {
-                _log?.Invoke("Control channel request timed out.");
             }
             catch (Exception ex)
             {
@@ -75,16 +96,71 @@ public sealed class ControlServer : IAsyncDisposable
                     return;
                 }
             }
+            finally
+            {
+                if (pipe is not null)
+                {
+                    await pipe.DisposeAsync().ConfigureAwait(false);
+                }
+
+                if (placed)
+                {
+                    _places.Release();
+                }
+            }
+        }
+    }
+
+    /// <summary>Answers one client and lets its place go. Never throws.</summary>
+    private async Task ServeClientAsync(NamedPipeServerStream pipe, CancellationToken cancellationToken)
+    {
+        // Off the accept loop before anything else: a handler that works before its first
+        // await would otherwise hold up the next client.
+        await Task.Yield();
+
+        try
+        {
+            await ServeAsync(pipe, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Shutting down.
+        }
+        catch (OperationCanceledException)
+        {
+            _log?.Invoke("Control channel request timed out.");
+        }
+        catch (Exception ex)
+        {
+            // The client gave up and left; only its own answer is lost.
+            _log?.Invoke($"Control channel client failed: {ex.Message}");
+        }
+        finally
+        {
+            try
+            {
+                await pipe.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // The other end is already gone.
+            }
+
+            _places.Release();
         }
     }
 
     private async Task ServeAsync(NamedPipeServerStream pipe, CancellationToken cancellationToken)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(ControlProtocol.RequestTimeout);
-        var token = timeout.Token;
+        // The limit is on sending the request and on taking the answer, never on the work
+        // in between: a search tries every method and a deep test waits for the user, and
+        // one limit over all three used to cut both off after five seconds.
+        string? line;
+        using (var reading = Limited(cancellationToken))
+        {
+            line = await ReadLineBoundedAsync(pipe, ControlProtocol.MaxRequestBytes, reading.Token).ConfigureAwait(false);
+        }
 
-        var line = await ReadLineBoundedAsync(pipe, ControlProtocol.MaxRequestBytes, token).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(line))
         {
             return;
@@ -96,7 +172,11 @@ public sealed class ControlServer : IAsyncDisposable
             var request = JsonSerializer.Deserialize<ControlRequest>(line, ControlProtocol.Json);
             response = request is null
                 ? ControlResponse.Failure("boş istek")
-                : await _handler(request).WaitAsync(token).ConfigureAwait(false);
+                : await _handler(request).WaitAsync(ControlProtocol.CommandTimeout, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -105,7 +185,15 @@ public sealed class ControlServer : IAsyncDisposable
         }
 
         var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(response, ControlProtocol.Json) + "\n");
-        await pipe.WriteAsync(bytes, token).ConfigureAwait(false);
+        using var writing = Limited(cancellationToken);
+        await pipe.WriteAsync(bytes, writing.Token).ConfigureAwait(false);
+    }
+
+    private CancellationTokenSource Limited(CancellationToken cancellationToken)
+    {
+        var limited = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limited.CancelAfter(_requestTimeout);
+        return limited;
     }
 
     private static async Task<string?> ReadLineBoundedAsync(Stream stream, int maxBytes, CancellationToken cancellationToken)
@@ -146,7 +234,7 @@ public sealed class ControlServer : IAsyncDisposable
         // until something touches the pipe.
         try
         {
-            await using var nudge = new NamedPipeClientStream(".", ControlProtocol.PipeName, PipeDirection.InOut);
+            await using var nudge = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut);
             await nudge.ConnectAsync(200).ConfigureAwait(false);
         }
         catch (Exception)
@@ -191,10 +279,17 @@ public static class ControlClient
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(3);
 
     /// <summary>Sends one command. Returns null when no instance is running.</summary>
-    public static async Task<ControlResponse?> SendAsync(
+    public static Task<ControlResponse?> SendAsync(
         ControlRequest request,
         TimeSpan? timeout = null,
         CancellationToken cancellationToken = default)
+        => SendAsync(request, ControlProtocol.PipeName, timeout, cancellationToken);
+
+    internal static async Task<ControlResponse?> SendAsync(
+        ControlRequest request,
+        string pipeName,
+        TimeSpan? timeout,
+        CancellationToken cancellationToken)
     {
         try
         {
@@ -204,7 +299,7 @@ public static class ControlClient
             deadline.CancelAfter(requestTimeout);
             var token = deadline.Token;
 
-            await using var pipe = new NamedPipeClientStream(".", ControlProtocol.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            await using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
             await pipe.ConnectAsync((int)connectTimeout.TotalMilliseconds, token).ConfigureAwait(false);
 
             await using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };

@@ -40,6 +40,11 @@ jobs:
       - name: The version before it sees it
         shell: pwsh
         run: |
+          gh release view $env:FROM --repo $env:GITHUB_REPOSITORY --json tagName --jq .tagName
+          if ($LASTEXITCODE) {
+            $known = (gh release list --repo $env:GITHUB_REPOSITORY --limit 10 --json tagName --jq '.[].tagName') -join ', '
+            throw "There is no release called '$env:FROM'. The last ones are: $known"
+          }
           gh release download $env:FROM --repo $env:GITHUB_REPOSITORY --pattern 'DpiBypass-Setup-*.exe' --dir before
           if ($LASTEXITCODE) { exit 1 }
           Start-Process (Get-ChildItem before).FullName '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
