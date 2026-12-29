@@ -7,12 +7,10 @@ satır en çok 200 karakter. "Neler yapar" listesi yalnızca GitHub sayfasında 
 
 ## Bu sürümde
 
-- Şifreli DNS çalışırken kapanır ve DNS ayarın ilk denemede geri dönmezse uygulama kendiliğinden yeniden deniyor. Önceden internet kapalı kalabiliyordu.
-- Koruma açılamadığında geri dönemeyen DNS ayarı artık unutulmuyor; korumayı kapatmak ya da uygulamadan çıkmak onu yeniden geri almayı deniyor.
-- Ayarların artık daha sağlam: ani elektrik kesintisinde ya da virüs taraması dosyayı tutarken varsayılana dönme riski giderildi.
-- Komut satırından verilen uzun komutlar (yöntem arama, korumayı açma, ping testi) yarıda kesilmiyor, sonucunu yazıyor.
-- Düzenli denetim aralığını değiştirdiğinde yeni aralık bir dakika içinde geçerli oluyor. Önceden eski sürenin dolmasını bekliyordu.
-- Gönderme sınırı testi, torrent gibi çok bağlantı açan programlar çalışırken de yeni bağlantıyı görebiliyor.
+- Bağlantın kopup geri geldiğinde ping düşürme ayarların yeniden uygulanıyor. Önceden uygulama aynı ağı tanıyıp hiçbir şey yapmayabiliyordu.
+- Ağ değişirken yarıda kalan bir ping düşürme işlemi, sonraki işlemlerin hata vermesine artık yol açmıyor.
+- Mobil hotspot denetimi, tek bir kayıp paket yüzünden IPv6 trafiğinin geçmediğini söylemiyor; üç kez deniyor.
+- Ağ kartının özgün ayarlarını tutan kayıt, virüs taraması dosyayı kısa süre tuttuğunda da okunuyor.
 
 ## Neler yapar
 
