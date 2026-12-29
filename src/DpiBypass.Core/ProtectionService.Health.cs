@@ -14,33 +14,43 @@ namespace DpiBypass.Core;
 /// <content>What keeps protection up: the periodic re-check and the watchdog.</content>
 public sealed partial class ProtectionService
 {
+    /// <summary>How often the recheck setting is looked at. Not how often the site is.</summary>
+    private static readonly TimeSpan RecheckPoll = TimeSpan.FromMinutes(1);
+
+    /// <summary>Whether the periodic check is due, by the setting as it is now.</summary>
+    internal static bool RecheckIsDue(int intervalSeconds, TimeSpan sinceLast)
+        => intervalSeconds > 0 && sinceLast >= TimeSpan.FromSeconds(Math.Clamp(intervalSeconds, 60, 21600));
+
     /// <summary>
     /// Re-verifies the chosen recipe on a timer, so an operator changing its rules
     /// while the machine sits idle is noticed rather than waited out.
     /// </summary>
     private async Task RecheckLoopAsync(CancellationToken cancellationToken)
     {
+        var last = Environment.TickCount64;
+
         while (!cancellationToken.IsCancellationRequested)
         {
-            var interval = Settings.RecheckIntervalSeconds;
-
             try
             {
                 // Poll the setting on a fixed cadence so a change takes effect without
                 // a restart, rather than sleeping for the old interval first.
-                await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(interval <= 0 ? 300 : interval, 60, 21600)), cancellationToken)
-                    .ConfigureAwait(false);
+                await Task.Delay(RecheckPoll, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
                 return;
             }
 
-            if (Settings.RecheckIntervalSeconds <= 0 || State is not (ProtectionState.Running or ProtectionState.Degraded))
+            // The delay may wake a few milliseconds early; that must not cost a whole poll.
+            var waited = TimeSpan.FromMilliseconds(Environment.TickCount64 - last + 500);
+            if (!RecheckIsDue(Settings.RecheckIntervalSeconds, waited)
+                || State is not (ProtectionState.Running or ProtectionState.Degraded))
             {
                 continue;
             }
 
+            last = Environment.TickCount64;
             await RecheckAsync(cancellationToken).ConfigureAwait(false);
         }
     }
@@ -267,6 +277,7 @@ public sealed partial class ProtectionService
         ReapplyVodafoneModeIfNeeded(now);
         NoteEncryptedDns(cancellationToken);
         await RestartDnsProxyIfNeededAsync(now, cancellationToken).ConfigureAwait(false);
+        await RetryDnsRestoreIfNeededAsync(now, cancellationToken).ConfigureAwait(false);
         await RestartEngineIfNeededAsync(now, cancellationToken).ConfigureAwait(false);
         await ResumeWhenOnlineAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -500,11 +511,34 @@ public sealed partial class ProtectionService
             DnsRestorePending = null;
             SetState(State, "Şifreli DNS kapandı · adlar ağın kendi sunucularında aranıyor");
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // A stop is under way, and putting DNS back is part of it.
+        }
         catch (Exception ex)
         {
             DnsRestorePending = ex.Message;
             AppLog.Error("DNS ayarları geri yüklenemedi", ex);
         }
+    }
+
+    /// <summary>
+    /// Tries the hand-back again when it failed the first time.
+    /// </summary>
+    /// <remarks>
+    /// With the listener gone and the adapters still pointing at it, nothing on the
+    /// machine resolves a name. Trying once and leaving it there meant no internet until
+    /// the user thought of switching the protection off.
+    /// </remarks>
+    internal async Task RetryDnsRestoreIfNeededAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (DnsRestorePending is null || _dnsProxy is not null || !_dnsProxyRecovery.ShouldAttempt(now))
+        {
+            return;
+        }
+
+        await FallBackToSystemDnsAsync(cancellationToken).ConfigureAwait(false);
+        _dnsProxyRecovery.RecordAttempt(now, DnsRestorePending is null);
     }
 
     /// <summary>Reopens the packet filter after it has released itself.</summary>

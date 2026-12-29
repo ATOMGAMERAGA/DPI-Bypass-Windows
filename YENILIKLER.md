@@ -7,14 +7,12 @@ satır en çok 200 karakter. "Neler yapar" listesi yalnızca GitHub sayfasında 
 
 ## Bu sürümde
 
-- Açtığın anahtar yerinde kalıyor, menüde yalnızca açık olan sayfa işaretli, sayfalar boş görünmeden değişiyor, küçük pencerede başlıklar ezilmiyor.
-- Koruma kapanınca DNS ayarın eskisi gibi "otomatik"e dönüyor. Önceden o günkü modemin adresi sabit kalabiliyordu ve başka ağda siteler açılmayabiliyordu.
-- Koruma açıkken elektrik giderse internet, uygulamayı açmasan da geri geliyor. Koruma beklenmedik şekilde kapanırsa aynı düğmeden yeniden açabiliyorsun.
-- Güncelleme artık ping düşürmeyi kapatmıyor, kapattığın "Windows açılışında başlat"ı da açmıyor. "Açılışta pencere gösterme" ayarı uygulanıyor.
-- Ping ölçümü kendi Minecraft sunucunu da ölçüyor, VALORANT'ın ekrandaki ping'ini daha doğru okuyor. Bir programa koyduğun gönderme sınırı artık çalışıyor.
-- Adres çubuğundan kopyaladığın bağlantı da listeye doğru ekleniyor. Listelerde seçtiğin satır bir saniye sonra kaybolmuyor.
-- Pencere küçük ekranlı dizüstülerde de ekrana sığıyor. Yönetici sorusu (UAC) kapalı bilgisayarlarda da uygulama açılıyor.
-- Şifreli DNS sunucularını kapatan okul ve iş yeri ağlarında internet kesilmiyor; Sosyal Erişim Deneyleri penceresi sadeleşti.
+- Şifreli DNS çalışırken kapanır ve DNS ayarın ilk denemede geri dönmezse uygulama kendiliğinden yeniden deniyor. Önceden internet kapalı kalabiliyordu.
+- Koruma açılamadığında geri dönemeyen DNS ayarı artık unutulmuyor; korumayı kapatmak ya da uygulamadan çıkmak onu yeniden geri almayı deniyor.
+- Ayarların artık daha sağlam: ani elektrik kesintisinde ya da virüs taraması dosyayı tutarken varsayılana dönme riski giderildi.
+- Komut satırından verilen uzun komutlar (yöntem arama, korumayı açma, ping testi) yarıda kesilmiyor, sonucunu yazıyor.
+- Düzenli denetim aralığını değiştirdiğinde yeni aralık bir dakika içinde geçerli oluyor. Önceden eski sürenin dolmasını bekliyordu.
+- Gönderme sınırı testi, torrent gibi çok bağlantı açan programlar çalışırken de yeni bağlantıyı görebiliyor.
 
 ## Neler yapar
 

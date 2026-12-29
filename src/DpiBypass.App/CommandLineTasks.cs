@@ -589,29 +589,22 @@ internal static class CommandLineTasks
 
     private static async Task<bool> SendAsync(string command, string? argument = null)
     {
-        // Searching and re-tuning run real handshakes, so allow for them.
-        // The deep test waits for the user to start a transfer, so it gets the longest
-        // budget of anything here; the others only have to outlast a benchmark.
-        var timeout = command switch
-        {
-            ControlProtocol.Commands.LatencyDeepTest => TimeSpan.FromMinutes(6),
-            ControlProtocol.Commands.Search
-                or ControlProtocol.Commands.Test
-                or ControlProtocol.Commands.LatencyOn
-                or ControlProtocol.Commands.LatencyOff
-                or ControlProtocol.Commands.LatencyQuickTest
-                or ControlProtocol.Commands.LatencyRetest => TimeSpan.FromMinutes(4),
-            _ => TimeSpan.FromSeconds(10),
-        };
-
         var response = await ControlClient
-            .SendAsync(new ControlRequest { Command = command, Argument = argument }, timeout)
+            .SendAsync(
+                new ControlRequest { Command = command, Argument = argument },
+                ControlProtocol.AnswerTimeout(command))
             .ConfigureAwait(false);
 
         if (response is null)
         {
-            WriteConsole(
-                $"{AppPaths.ProductName} çalışmıyor. Önce uygulamayı başlat, sonra bu komutu yeniden çalıştır.");
+            // No answer has two causes, and only one of them is that nothing is running.
+            var alive = await ControlClient
+                .SendAsync(new ControlRequest { Command = ControlProtocol.Commands.Status })
+                .ConfigureAwait(false);
+
+            WriteConsole(alive is null
+                ? $"{AppPaths.ProductName} çalışmıyor. Önce uygulamayı başlat, sonra bu komutu yeniden çalıştır."
+                : $"Komut zamanında bitmedi. {AppPaths.ProductName} çalışıyor; sonucu uygulamanın penceresinden izleyebilirsin.");
             return true;
         }
 

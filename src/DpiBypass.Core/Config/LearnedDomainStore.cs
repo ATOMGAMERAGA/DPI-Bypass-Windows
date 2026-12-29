@@ -135,7 +135,7 @@ public sealed class LearnedDomainStore
                 return;
             }
 
-            var loaded = JsonSerializer.Deserialize<List<string>>(File.ReadAllText(_path), Options);
+            var loaded = JsonSerializer.Deserialize<List<string>>(DurableFile.ReadText(_path), Options);
             if (loaded is null)
             {
                 return;
@@ -162,7 +162,7 @@ public sealed class LearnedDomainStore
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
             var temporary = _path + ".tmp";
-            File.WriteAllText(temporary, JsonSerializer.Serialize(_domains, Options));
+            DurableFile.WriteText(temporary, JsonSerializer.Serialize(_domains, Options));
 
             if (File.Exists(_path))
             {

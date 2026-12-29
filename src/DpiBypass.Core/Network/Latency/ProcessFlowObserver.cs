@@ -288,13 +288,42 @@ public sealed class WinDivertFlowObserver : IProcessFlowObserver
                 return;
             }
 
-            if (address.Event != WinDivertEvent.FlowEstablished || _flows.Count >= MaximumFlows)
+            if (address.Event != WinDivertEvent.FlowEstablished || !MakeRoom(_flows, MaximumFlows))
             {
                 return;
             }
 
             _flows[flow.Key] = flow;
         }
+    }
+
+    /// <summary>
+    /// Whether one more flow may be kept, forgetting the ones that have ended if needed.
+    /// </summary>
+    /// <remarks>
+    /// A torrent or a busy browser opens thousands of connections during one test. Closed
+    /// ones used to stay counted, so the list filled up and the new connection the test
+    /// was waiting for was never seen.
+    /// </remarks>
+    internal static bool MakeRoom(Dictionary<string, ObservedFlow> flows, int maximum)
+    {
+        if (flows.Count < maximum)
+        {
+            return true;
+        }
+
+        // A quarter at a time, oldest first: what has only just ended may still be asked for.
+        foreach (var ended in flows.Values
+            .Where(flow => !flow.IsOpen)
+            .OrderBy(flow => flow.DeletedAt)
+            .Take(Math.Max(1, maximum / 4))
+            .Select(flow => flow.Key)
+            .ToList())
+        {
+            flows.Remove(ended);
+        }
+
+        return flows.Count < maximum;
     }
 
     /// <summary>

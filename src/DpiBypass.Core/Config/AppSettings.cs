@@ -819,7 +819,7 @@ public sealed class ConfigStore
 
         try
         {
-            return JsonSerializer.Deserialize<T>(File.ReadAllText(path), Options);
+            return JsonSerializer.Deserialize<T>(DurableFile.ReadText(path), Options);
         }
         catch (JsonException ex)
         {
@@ -865,7 +865,7 @@ public sealed class ConfigStore
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(temporary, JsonSerializer.Serialize(value, Options));
+            DurableFile.WriteText(temporary, JsonSerializer.Serialize(value, Options));
 
             // A virus scanner or a backup looking at the file holds it for a moment.
             for (var attempt = 0; ; attempt++)

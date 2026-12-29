@@ -940,7 +940,7 @@ public sealed class DnsConfigurator
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_snapshotPath)!);
-            File.WriteAllText(temporary, JsonSerializer.Serialize(adapters, JsonOptions));
+            Config.DurableFile.WriteText(temporary, JsonSerializer.Serialize(adapters, JsonOptions));
 
             // Verify the exact bytes that will become the recovery source. A full disk,
             // an interrupted write or an unexpected serializer result is discovered
@@ -972,7 +972,7 @@ public sealed class DnsConfigurator
 
         try
         {
-            return DeserializeSnapshot(File.ReadAllText(_snapshotPath));
+            return DeserializeSnapshot(Config.DurableFile.ReadText(_snapshotPath));
         }
         catch (Exception)
         {
