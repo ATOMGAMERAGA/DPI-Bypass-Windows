@@ -23,17 +23,18 @@ public enum UpdateStage
 /// <summary>Finds a new version, says what is in it, and installs it only when asked to.</summary>
 public sealed partial class MainViewModel
 {
-    /// <summary>Late enough that a launch has the line and the processor to itself.</summary>
-    private static readonly TimeSpan FirstUpdateCheck = TimeSpan.FromSeconds(20);
-    private static readonly TimeSpan NextUpdateCheck = TimeSpan.FromHours(6);
-    private static readonly TimeSpan UpdateCheckRetry = TimeSpan.FromMinutes(30);
-
     private const string SetupNotStarted = "Kurulum başlatılamadı. Yeniden dene.";
 
     private readonly CancellationTokenSource _updatesClosed = new();
+
+    /// <summary>Ends the wait for the next look early; see <see cref="LookForUpdateSoon"/>.</summary>
+    private readonly SemaphoreSlim _updateWake = new(0);
     private readonly Lazy<UpdateClient> _updates = new(() => new UpdateClient());
     private Version? _runningVersion = typeof(MainViewModel).Assembly.GetName().Version;
     private AppUpdate? _update;
+
+    /// <summary>When the release page last answered. This clock runs on while the computer sleeps.</summary>
+    private long? _updateAnsweredAt;
     private UpdateStage _updateStage;
     private CancellationTokenSource? _updateDownload;
     private string? _updateSetup;
@@ -114,6 +115,8 @@ public sealed partial class MainViewModel
 
     public string UpdatePercentText => $"%{UpdatePercent}";
 
+    public string InstalledVersionText => $"Yüklü sürüm: {_runningVersion}";
+
     /// <summary>What the last check found, for the settings page.</summary>
     public string UpdateCheckLine { get => _updateCheckLine; private set => Set(ref _updateCheckLine, value); }
 
@@ -126,6 +129,7 @@ public sealed partial class MainViewModel
             _service.Settings.CheckForUpdates = value;
             _service.SaveSettings();
             Raise();
+            if (value) LookForUpdateSoon();
         }
     }
 
@@ -166,29 +170,65 @@ public sealed partial class MainViewModel
     {
         try
         {
-            await Task.Delay(FirstUpdateCheck, _updatesClosed.Token).ConfigureAwait(true);
+            await Task.Delay(UpdateSchedule.First, _updatesClosed.Token).ConfigureAwait(true);
             if (!IsUpdateBusy && _updateSetup is null) await Task.Run(UpdateClient.RemoveLeftovers).ConfigureAwait(true);
 
+            var failures = 0;
             while (true)
             {
-                var known = _update?.Version;
-                var done = CheckForUpdates && await CheckForUpdateAsync().ConfigureAwait(true);
-                if (done && HasUpdate && _update!.Version != known && !IsDismissed)
+                if (CheckForUpdates && !IsReadingUpdateProblem)
                 {
-                    OfferUpdate();
-                    if (!IsPresentationActive)
+                    var known = _update?.Version;
+                    if (await CheckForUpdateAsync().ConfigureAwait(true))
                     {
-                        UpdateNotice?.Invoke("Yeni güncelleme geldi", "Neler eklendiğini görmek için buraya tıkla.");
+                        failures = 0;
+                        if (HasUpdate && _update!.Version != known && !IsDismissed)
+                        {
+                            OfferUpdate();
+                            if (!IsPresentationActive)
+                            {
+                                UpdateNotice?.Invoke("Yeni güncelleme geldi", "Neler eklendiğini görmek için buraya tıkla.");
+                            }
+                        }
+                    }
+                    else
+                    {
+                        failures++;
                     }
                 }
 
-                await Task.Delay(done ? NextUpdateCheck : UpdateCheckRetry, _updatesClosed.Token).ConfigureAwait(true);
+                await WaitForNextLookAsync(UpdateSchedule.After(failures)).ConfigureAwait(true);
             }
         }
         catch (OperationCanceledException)
         {
         }
     }
+
+    /// <summary>
+    /// Asks for a look now rather than at the next turn, unless there was an answer just now.
+    /// For the moments somebody is back: the window opens, the computer wakes. Any thread.
+    /// </summary>
+    public void LookForUpdateSoon()
+    {
+        if (_updateWake.CurrentCount == 0) _updateWake.Release();
+    }
+
+    private async Task WaitForNextLookAsync(TimeSpan pause)
+    {
+        var until = Environment.TickCount64 + (long)pause.TotalMilliseconds;
+        while (until - Environment.TickCount64 is > 0 and var left)
+        {
+            var woken = await _updateWake.WaitAsync(TimeSpan.FromMilliseconds(left), _updatesClosed.Token).ConfigureAwait(true);
+            if (woken && UpdateSchedule.IsDue(SinceUpdateAnswer)) return;
+        }
+    }
+
+    private TimeSpan? SinceUpdateAnswer
+        => _updateAnsweredAt is { } at ? TimeSpan.FromMilliseconds(Environment.TickCount64 - at) : null;
+
+    /// <summary>A look clears the last problem away, which must not happen under somebody reading it.</summary>
+    private bool IsReadingUpdateProblem => _updateStage == UpdateStage.Failed && IsUpdatePromptVisible;
 
     private bool IsDismissed => _update is not null && _service.Settings.DismissedUpdate == _update.Version.ToString();
 
@@ -208,11 +248,12 @@ public sealed partial class MainViewModel
             return true;
         }
 
-        UpdateCheckLine = "Denetleniyor…";
+        UpdateCheckLine = "Kontrol ediliyor…";
         try
         {
             var latest = await _updates.Value.LatestAsync(_updatesClosed.Token).ConfigureAwait(true);
-            if (IsUpdateBusy) return true;
+            _updateAnsweredAt = Environment.TickCount64;
+            if (IsUpdateBusy || _updateStage == UpdateStage.Ready) return true;
 
             // Whatever went wrong before went wrong with the last attempt. Left standing, it
             // took the place of what the new version brings.
@@ -229,7 +270,7 @@ public sealed partial class MainViewModel
             else
             {
                 SetUpdateStage(UpdateStage.None);
-                UpdateCheckLine = "En güncel sürümü kullanıyorsun.";
+                UpdateCheckLine = $"En güncel sürümü kullanıyorsun. Son kontrol: {DateTime.Now:HH:mm}";
             }
 
             return true;
@@ -237,7 +278,7 @@ public sealed partial class MainViewModel
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             AppLog.Info($"Güncelleme denetlenemedi: {ex.Message}");
-            UpdateCheckLine = "Şu anda denetlenemedi. İnternet bağlantını kontrol edip yeniden dene.";
+            UpdateCheckLine = "Şu anda kontrol edilemedi. İnternet bağlantını kontrol edip yeniden dene.";
             return false;
         }
     }

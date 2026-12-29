@@ -3442,6 +3442,7 @@ public sealed partial class MainViewModel : ObservableObject
         RefreshPresentation();
         RefreshFromService();
         OfferUpdate();
+        LookForUpdateSoon();
 
         // Everything that was queued rather than posted while the window was away now
         // has somewhere to go.

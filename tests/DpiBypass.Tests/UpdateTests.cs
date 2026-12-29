@@ -81,6 +81,27 @@ public sealed class UpdateTests
         Assert.Null(settings.DismissedUpdate);
     }
 
+    /// <summary>A release has to reach a running app the same hour, and a failed look soon after.</summary>
+    [Fact]
+    public void AReleaseIsNoticedSoon()
+    {
+        Assert.Equal(TimeSpan.FromMinutes(30), UpdateSchedule.After(0));
+        Assert.Equal(TimeSpan.FromMinutes(1), UpdateSchedule.After(1));
+
+        var waits = Enumerable.Range(1, 20).Select(UpdateSchedule.After).ToArray();
+        Assert.Equal(waits.Order(), waits);
+        Assert.Equal(TimeSpan.FromMinutes(10), waits[^1]);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(0, false)]
+    [InlineData(299, false)]
+    [InlineData(300, true)]
+    [InlineData(86_400, true)]
+    public void OpeningTheWindowLooksAgainUnlessItJustDid(int? seconds, bool due)
+        => Assert.Equal(due, UpdateSchedule.IsDue(seconds is { } age ? TimeSpan.FromSeconds(age) : null));
+
     [Fact]
     public async Task TheNewestVersionIsAskedForWithoutSayingWhoIsAsking()
     {

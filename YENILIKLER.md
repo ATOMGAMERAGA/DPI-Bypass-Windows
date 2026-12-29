@@ -8,10 +8,9 @@ satır en çok 200 karakter. "Neler yapar" listesi yalnızca GitHub sayfasında 
 ## Bu sürümde
 
 - Kurulum ekranı baştan tasarlandı: klasik sihirbaz yerine tek tuşla kuran, ilerlemeyi yüzdeyle gösteren koyu bir pencere var.
-- Bağlantın kopup geri geldiğinde ping düşürme ayarların yeniden uygulanıyor. Önceden uygulama aynı ağı tanıyıp hiçbir şey yapmayabiliyordu.
-- Ağ değişirken yarıda kalan bir ping düşürme işlemi, sonraki işlemlerin hata vermesine artık yol açmıyor.
-- Mobil hotspot denetimi, tek bir kayıp paket yüzünden IPv6 trafiğinin geçmediğini söylemiyor; üç kez deniyor.
-- Ağ kartının özgün ayarlarını tutan kayıt, virüs taraması dosyayı kısa süre tuttuğunda da okunuyor.
+- Yeni sürümler çok daha erken haber veriliyor: uygulama artık altı saatte bir değil, yarım saatte bir ve pencereyi her açtığında bakıyor.
+- Ayarların en üstünde "Güncellemeler" bölümü var: yüklü sürümünü görür, "Güncellemeleri kontrol et" ile hemen bakarsın.
+- İnternet yokken yapılamayan güncelleme kontrolü yarım saat yerine bir dakika sonra yeniden deneniyor.
 
 ## Neler yapar
 
