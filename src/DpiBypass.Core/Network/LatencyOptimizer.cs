@@ -572,7 +572,9 @@ public sealed class LatencyOptimizer : IAsyncDisposable
         }
         catch (OperationCanceledException)
         {
-            operation.Dispose();
+            // Forgotten as well as disposed: cancelling it once more is what the next run
+            // does first, and on a disposed source that throws before the run has begun.
+            ClearOperationCancellation(operation);
             return Current;
         }
 
@@ -633,6 +635,10 @@ public sealed class LatencyOptimizer : IAsyncDisposable
         // A crash or an earlier network must be returned to its exact baseline before a
         // fresh baseline is measured. Never overwrite an unrestorable snapshot with
         // values from another adapter.
+        //
+        // From here on no network has its settings in place. Coming back to the one that
+        // had them must not be mistaken for a repeated notification about it.
+        _lastNetworkKey = null;
         if (!await _restorer.RestoreAllAsync(token).ConfigureAwait(false))
         {
             return Publish(new LatencyOptimizationResult

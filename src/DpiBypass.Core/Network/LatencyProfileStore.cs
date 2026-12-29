@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using DpiBypass.Core.Config;
 
 namespace DpiBypass.Core.Network;
 
@@ -359,7 +360,7 @@ public sealed class LatencyProfileStore : ILatencyProfileStore
 
         try
         {
-            var profiles = JsonSerializer.Deserialize<List<LatencyProfile>>(File.ReadAllText(_path), Options);
+            var profiles = JsonSerializer.Deserialize<List<LatencyProfile>>(DurableFile.ReadText(_path), Options);
             return profiles is null
                 ? []
                 : [.. profiles.Where(profile => profile is not null
@@ -382,7 +383,7 @@ public sealed class LatencyProfileStore : ILatencyProfileStore
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
 
             var temporary = _path + ".tmp";
-            File.WriteAllText(temporary, JsonSerializer.Serialize(profiles, Options));
+            DurableFile.WriteText(temporary, JsonSerializer.Serialize(profiles, Options));
 
             if (File.Exists(_path))
             {
