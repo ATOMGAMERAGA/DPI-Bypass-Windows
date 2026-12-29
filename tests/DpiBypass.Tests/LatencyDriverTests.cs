@@ -203,6 +203,7 @@ public sealed class LatencyDriverTests(ITestOutputHelper output)
         Assert.Equal(candidate.DesiredValues, applied.Operational.RegistryValues);
         Assert.True(applied.Operational.LinkUsable);
         Assert.Equal(LatencyRestoreOutcome.Restored, restored);
+        Assert.Equal(restart, log.Any(line => line.Contains("Kart yeniden başlatıldı", StringComparison.Ordinal)));
 
         var after = await controller.DetectAsync(NetworkFingerprint.Capture());
         Assert.Equal(original, after!.AdvancedProperties.First(entry => entry.RegistryKeyword == property.RegistryKeyword).RegistryValues.Single());

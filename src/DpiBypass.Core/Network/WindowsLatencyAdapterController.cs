@@ -923,7 +923,7 @@ public sealed class WindowsLatencyAdapterController : ILatencyAdapterController
                     return
                 }
 
-                Result $outcome $null
+                Result $outcome 'Kart yeniden başlatıldı; özgün değer etkin.'
                 return
             }
 
