@@ -74,11 +74,12 @@ public sealed class SmartQueueDriverTests(ITestOutputHelper output)
         // On a fast line a few connections with a server next door do not add up to a queue.
         var transfers = Enumerable.Range(0, downMbps > 100 ? 32 : 6).Select(_ => Task.Run(() => Transfer(source, carried, stop.Token))).ToArray();
         await Task.Delay(4000);
-        var (before, speedBefore) = await MeasureWithSpeed(probe, carried, 6);
+        // One whole round of the changing line's speeds, as any other piece of it carries more or less.
+        var (before, speedBefore) = await MeasureWithSpeed(probe, carried, changing ? 10.4 : 6);
 
         queue.Suspended = false;
         await Task.Delay(6000);
-        var (after, speedAfter) = await MeasureWithSpeed(probe, carried, 12);
+        var (after, speedAfter) = await MeasureWithSpeed(probe, carried, changing ? 10.4 : 12);
         var view = queue.View;
         await queue.StopAsync();
         await Task.Delay(1000);

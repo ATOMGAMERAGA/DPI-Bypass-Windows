@@ -241,7 +241,8 @@ impl Pace {
             self.sides[IN].see(carried[IN], 0.3, 2);
         } else if extra <= standing {
             // No queue comes back, so nothing says that the speed still moves.
-            self.sides[IN].swing *= 1.0 - 0.004 * step;
+            // Sooner believed of a line of which nothing is known yet.
+            self.sides[IN].swing *= 1.0 - if self.held_for < 50.0 { 0.1 } else { 0.004 } * step;
         }
         self.held_for += step;
         if self.held_for > 50.0 && self.sides[IN].seen == 0.0 {
