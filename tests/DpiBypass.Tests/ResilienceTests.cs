@@ -754,6 +754,35 @@ public sealed class DnsProxyResilienceTests
         Assert.Equal(1, proxy.StaleAnswers);
     }
 
+    /// <summary>A name in use is looked up again before it runs out, so nobody waits for it.</summary>
+    [Fact]
+    public async Task AnAnswerAboutToExpireIsRenewedInTheBackground()
+    {
+        var clock = new FakeClock(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
+        using var resolver = new DohResolver(chain: [DohResolver.Cloudflare], transport: new SwitchableDoh(ExpiringAnswer));
+        await using var proxy = new DnsProxyServer(resolver) { Clock = clock };
+        Task<byte[]?> Ask(ushort id) => proxy
+            .ResolveAsync(DnsMessage.BuildQuery(id, "discord.com", DnsRecordType.A), CancellationToken.None)
+            .WaitAsync(Patience);
+
+        await Ask(1);
+        clock.Advance(TimeSpan.FromSeconds(10));
+        await Ask(2);
+        Assert.Equal(1, resolver.UpstreamQueries);
+
+        // Its thirty seconds are nearly over: answered from the cache, and asked for again.
+        clock.Advance(TimeSpan.FromSeconds(16));
+        Assert.Equal(3, DnsMessage.GetId((await Ask(3))!));
+        Assert.True(SpinWait.SpinUntil(() => resolver.UpstreamQueries == 2, Patience));
+        await Task.Delay(200);
+
+        // Past the first answer's end, and still nothing to wait for.
+        clock.Advance(TimeSpan.FromSeconds(8));
+        await Ask(4);
+        Assert.Equal(3, proxy.CacheHits);
+        Assert.Equal(2, resolver.UpstreamQueries);
+    }
+
     /// <summary>
     /// The window ends. An address a day old is not an answer, it is a guess, and past
     /// the window the honest failure is the better of the two.

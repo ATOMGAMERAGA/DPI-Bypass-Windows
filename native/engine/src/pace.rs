@@ -1,45 +1,24 @@
-//! Finds the speed at which the line's own queue stays empty.
+//! Finds the speed at which the line stays full and its own queue stays short.
 //!
 //! Nobody knows the real speed of a home line, least of all a mobile one, so it is found
-//! by watching the round trip: when it rises while a direction is busy that direction is
-//! eased off, and when it stays down the speed creeps back up.
-//!
-//! The round trip of a phone's connection also rises by itself, without any queue. So the
-//! lowest of several measurements counts, and a limit that costs speed has to prove itself:
-//! it is lifted for a moment, and if the line then carries clearly more, it was wrong.
+//! by watching the round trip. A queue of a few milliseconds is left standing on purpose:
+//! while there is one the line is never idle, so nothing of its speed is given up. Only
+//! what waits beyond that is drained, and slowly enough that a phone's connection, whose
+//! round trip also rises by itself, does not pay for a queue that was never there.
 
-/// Extra delay, in milliseconds, that counts as a queue.
+/// Extra delay, in milliseconds, that counts as a queue when nothing is being held yet.
 pub const HIGH: f64 = 15.0;
-const LOW: f64 = 7.0;
 
-/// Share of its speed a direction keeps while the queue it caused empties.
-const EMPTYING: f64 = 0.6;
+/// The queue that is left standing on a line whose round trip is steady.
+const STANDING: f64 = 5.0;
 
-const FLOOR: f64 = 300_000.0;
-
-/// Measurements looked at together, one second of them. A queue is in every one.
+/// Measurements looked at together. A queue is in every one, jitter is not.
 const WINDOW: usize = 5;
 
-/// The most one step takes from the limit, however little is being carried at that moment.
-const STEP: f64 = 0.7;
+/// The most that is held back while a queue drains.
+const DRAIN: f64 = 0.4;
 
-/// A limit below this share of the best speed seen has to be checked.
-const SUSPECT: f64 = 0.75;
-
-/// How long a check lasts at least, and the time between two of them.
-const CHECK: u64 = 1_200_000;
-const CHECK_AGAIN: u64 = 4_000_000;
-
-/// Limits found wrong before the queue is given up on this line.
-const MISTAKES: u32 = 4;
-
-/// Share of the speed the line was just seen to have that a direction is held to.
-const HOLD: f64 = 0.95;
-
-/// Asking for more is what makes the delay come back for a moment, so on a line that keeps
-/// its speed it is done ever less often: from two seconds after the last time to thirty.
-const SOONEST: u64 = 2_000_000;
-const LATEST: u64 = 30_000_000;
+const FLOOR: f64 = 300_000.0;
 
 /// A direction carrying less than this cannot be what fills the line.
 const BUSY: f64 = 400_000.0;
@@ -49,194 +28,200 @@ pub const IN: usize = 0;
 pub const OUT: usize = 1;
 
 struct Side {
-    /// Bits per second; infinite until this direction has been seen filling the line.
+    /// What the line carries, in bits per second; infinite until this direction has been
+    /// seen filling it.
+    line: f64,
+    /// What this direction is held to right now.
     rate: f64,
-    /// Where the last queue appeared.
-    knee: f64,
-    eased_at: u64,
-    /// How long to stay below the knee before trying for more.
-    patience: u64,
-    /// Until then this direction runs slower still, so that what already waits can leave.
-    emptying_until: u64,
-    first: f64,
-    /// The most this direction has carried, and when that was.
+    /// Measurements in a row that showed room for more.
+    calm: i32,
+    /// What the line was last seen to carry while this direction used all of it.
     best: f64,
-    /// When the last check began, and what it has shown so far.
-    checked_at: u64,
-    checking: Option<f64>,
+    proven: bool,
+    /// When that was last gone back to.
+    trusted_at: u64,
+    /// What was carried lately, newest last.
+    lately: [f64; 3],
 }
 
 pub struct Pace {
     base: f64,
     recent: [f64; WINDOW],
     seen: usize,
+    /// How much one round trip differs from the next by itself.
+    jitter: f64,
+    extra: f64,
     sides: [Side; 2],
-    last: u64,
     /// The extra delay before anything was done, for telling whether it helped.
     before: f64,
-    started: u64,
+    /// Since when there has been more queue than is left standing.
+    high_since: Option<u64>,
+    /// Since when at least half of the first delay has been there without a break.
     unhelped_since: Option<u64>,
-    /// Times something was eased since the delay was last gone.
-    steps: u32,
-    mistakes: u32,
-}
-
-impl Side {
-    /// Lifts a limit that costs speed for a moment. True when it turns out to be wrong.
-    fn check(&mut self, now: u64, carried: f64) -> bool {
-        if let Some(shown) = self.checking {
-            let grew = carried > shown * 1.1;
-            let shown = shown.max(carried);
-            self.checking = Some(shown);
-            // Senders need a moment to notice, so it goes on while the speed still rises.
-            if now < self.checked_at + CHECK || (grew && now < self.checked_at + 4 * CHECK) {
-                return false;
-            }
-            self.checking = None;
-            self.checked_at = now;
-            let wrong = shown > self.rate * 1.3;
-            self.best = shown.max(self.rate);
-            if wrong {
-                (self.rate, self.knee, self.patience) = (shown, shown, SOONEST);
-                self.eased_at = now;
-            }
-            return wrong;
-        }
-
-        self.best = self.best.max(carried);
-        // The first limit rests on one moment, so it is checked whatever it is.
-        let doubtful = self.checked_at == 0 || self.rate < self.best * SUSPECT;
-        if self.rate.is_finite() && doubtful && carried > self.rate * 0.7
-            && now >= self.emptying_until + 1_000_000 && now >= self.checked_at.max(self.eased_at) + CHECK_AGAIN / 2
-            && now >= self.checked_at + CHECK_AGAIN
-        {
-            (self.checking, self.checked_at) = (Some(carried), now);
-        }
-        false
-    }
+    last: u64,
 }
 
 impl Pace {
     /// `carried` is what each direction carried, in bits per second, when the queue was
     /// noticed; `before` the round trip at that time and `base` the one on a quiet line.
     pub fn new(now: u64, base: f64, before: f64, carried: [f64; 2]) -> Self {
+        let extra = (before - base).max(0.0);
         let mut pace = Self {
             base,
             recent: [before; WINDOW],
             seen: 0,
-            sides: carried.map(|carried| Side { rate: f64::INFINITY, knee: f64::INFINITY, eased_at: 0, patience: SOONEST, emptying_until: 0, first: f64::INFINITY,
-                best: carried, checked_at: 0, checking: None }),
+            jitter: 0.0,
+            extra,
+            sides: carried.map(|carried| Side { line: f64::INFINITY, rate: f64::INFINITY, calm: 0, best: carried, proven: false, trusted_at: 0, lately: [carried; 3] }),
+            before: extra,
+            high_since: Some(now),
+            unhelped_since: Some(now),
             last: now,
-            before: (before - base).max(0.0),
-            started: now,
-            unhelped_since: None,
-            steps: 0,
-            mistakes: 0,
         };
-        pace.ease(now, pace.before, carried);
+        // One round trip covers both directions, so the likelier one is held first and the
+        // other joins only when that did not help. Home lines usually send at an eighth of
+        // the speed they receive at, or less.
+        let likelier = if carried[OUT] * 8.0 > carried[IN] { OUT } else { IN };
+        pace.sides[likelier].line = carried[likelier].max(FLOOR);
+        // Told of hardly any delay, it starts from a speed that was found earlier.
+        pace.sides[likelier].proven = extra < HIGH + 2.0;
+        pace.apply(extra);
         pace
     }
 
     pub fn rate(&self, side: usize) -> f64 {
-        let side = &self.sides[side];
-        if side.checking.is_some() {
-            return f64::INFINITY;
-        }
-        if self.last < side.emptying_until { (side.rate * EMPTYING).max(FLOOR) } else { side.rate }
+        self.sides[side].rate
     }
 
     /// Slowing down has been tried and the delay stayed: something else fills the line.
     pub fn helpless(&self, now: u64) -> bool {
-        self.mistakes >= MISTAKES || self.unhelped_since.is_some_and(|since| now.saturating_sub(since) > 6_000_000)
+        self.unhelped_since.is_some_and(|since| now.saturating_sub(since) > 8_000_000)
     }
 
-    /// One measured round trip, with what each direction carried since the last one.
+    /// The queue that is left alone. More of it where the round trip is uneven, as less
+    /// could not be told from the line's own ups and downs.
+    fn standing(&self) -> f64 {
+        // On a slow line a single packet takes longer than that.
+        let slowest = self.sides.iter().map(|side| side.line).fold(f64::INFINITY, f64::min);
+        STANDING.max(20e6 / slowest) + self.jitter.min(20.0)
+    }
+
+    /// One measured round trip, with what each direction carried since the last one. For
+    /// what is received that is everything that arrived, also what was dropped after.
     pub fn sample(&mut self, now: u64, round_trip: f64, carried: [f64; 2]) {
+        let step = ((now - self.last) as f64 / 200_000.0).min(5.0);
+        self.last = now;
+        let [older, previous] = [2, 1].map(|ago| self.recent[(self.seen + WINDOW - ago) % WINDOW]);
         self.recent[self.seen % WINDOW] = round_trip;
         self.seen += 1;
         // The quiet round trip drifts up very slowly, in case the route itself changed.
-        self.base = if round_trip < self.base { round_trip } else { self.base + (round_trip - self.base) * 0.001 };
-
-        let extra = self.recent.iter().copied().fold(f64::INFINITY, f64::min) - self.base;
-        let step = (now - self.last) as f64 / 200_000.0;
-        self.last = now;
-
-        for (side, &carried) in self.sides.iter_mut().zip(&carried) {
-            self.mistakes += side.check(now, carried) as u32;
+        self.base = if round_trip < self.base { round_trip } else { self.base + (round_trip - self.base) * 0.0005 };
+        // Only what stands out on both sides: a queue comes and goes, it does not spike.
+        // One that stands out by this much is a lost answer.
+        let spike = previous - round_trip.max(older);
+        if spike < 1000.0 {
+            self.jitter += (spike.clamp(0.0, 40.0) * 3.0 - self.jitter) * 0.04;
         }
-        if self.sides.iter().any(|side| side.checking.is_some()) {
-            // What is measured now belongs to the check, not to the limit.
+
+        // The lowest of several, and of fewer where one says enough: on a steady line, and
+        // when each is higher than the one before.
+        let latest = [4, 3, 2, 1].map(|ago| self.recent[(self.seen + 4 * WINDOW - ago) % WINDOW]);
+        let climbing = self.seen >= 4 && latest.windows(2).all(|pair| pair[0] < pair[1]);
+        let window = if self.jitter < 2.0 || climbing { 2 } else { WINDOW };
+        let was = self.extra;
+        self.extra = (0..window.min(self.seen)).map(|i| self.recent[(self.seen - 1 - i) % WINDOW])
+            .fold(f64::INFINITY, f64::min) - self.base;
+        let (extra, standing) = (self.extra, self.standing());
+
+        let since = self.high_since.unwrap_or(now);
+        self.high_since = (extra > standing).then_some(since);
+
+        if extra <= HIGH.max(self.before * 0.5) + standing {
             self.unhelped_since = None;
-            return;
-        }
-
-        if extra > HIGH {
-            self.ease(now, extra, carried);
-        } else if extra < LOW {
-            self.steps = 0;
-            for (side, &carried) in self.sides.iter_mut().zip(&carried) {
-                // Only a direction that uses what it has may ask for more.
-                if side.rate.is_finite() && now >= side.emptying_until && carried > side.rate * 0.7 {
-                    let calm = now - side.eased_at;
-                    let gain = if side.rate < side.knee * 0.9 {
-                        0.04
-                    } else if calm > side.patience {
-                        // Gently at first; a line that really is faster now shows it by
-                        // still being calm, and is then followed quickly.
-                        (0.01 + 0.02 * (calm - side.patience) as f64 / 1e6).min(0.08)
-                    } else if side.rate < side.knee * 0.98 {
-                        0.003
-                    } else {
-                        0.0
-                    };
-                    side.rate *= 1.0 + gain * step.min(5.0);
-                }
-            }
-        }
-
-        let tried = now - self.started > 3_000_000
-            && self.sides.iter().any(|side| side.rate.is_finite() && side.rate < side.first * 0.7);
-        let idle = carried.iter().all(|&carried| carried < BUSY);
-        if extra > HIGH && extra > self.before * 0.5 && (tried || idle) {
-            self.unhelped_since.get_or_insert(now);
         } else {
-            self.unhelped_since = None;
+            self.unhelped_since.get_or_insert(now);
         }
-    }
 
-    fn ease(&mut self, now: u64, extra: f64, carried: [f64; 2]) {
-        // One round trip covers both directions, so the likelier one is eased first and
-        // the other joins only when that did not help.
-        let known = self.sides.iter().all(|side| side.knee.is_finite());
-        let pressure = |i: usize| match (known, i) {
-            (true, _) => carried[i] / self.sides[i].knee,
-            // Home lines usually send at an eighth of the speed they receive at, or less.
-            (false, OUT) => carried[i] * 8.0,
-            _ => carried[i],
-        };
-        let likelier = if pressure(OUT) > pressure(IN) { OUT } else { IN };
-        let everyone = self.steps >= 2;
+        // The queue should be shrinking by now; if not, the other direction is in it too.
+        let stuck = extra > standing + HIGH && now - since > 1_500_000 && extra > was - 2.0;
+        // The line delivers less than it was allowed to: the queue is on that side.
+        let inbound = &self.sides[IN];
+        let filled = inbound.line.is_finite() && carried[IN] > inbound.rate * 0.6 && carried[IN] < inbound.rate * 0.97;
         for (i, side) in self.sides.iter_mut().enumerate() {
-            // Whatever was already queued has to leave before the last step can show.
-            let settling = side.eased_at != 0 && now < side.eased_at.max(side.emptying_until) + 400_000;
-            if settling || carried[i] < BUSY.min(side.rate * 0.5) || !(everyone || i == likelier) {
+            side.lately.rotate_left(1);
+            side.lately[2] = carried[i];
+            let most = side.lately.iter().copied().fold(0.0, f64::max);
+            if side.line.is_infinite() {
+                if stuck && most > BUSY {
+                    side.line = most;
+                }
                 continue;
             }
-            // Little may be carried because little is asked for, so one step is never large.
-            let speed = side.rate.min(carried[i].max(if side.rate.is_finite() { side.rate * STEP } else { 0.0 }));
-            let steady = side.knee.is_infinite() || (speed / side.knee - 1.0).abs() < 0.12;
-            side.patience = if steady { (side.patience * 2).min(LATEST) } else { SOONEST };
-            side.knee = speed;
-            // The first time the speed is known well: the line was full and carried just that.
-            // Needing it again right away means the guess was wrong, so the step is larger.
-            let again = self.steps > 0 && extra > 4.0 * HIGH;
-            side.rate = (speed * if again { 0.75 } else { HOLD }).max(FLOOR);
-            side.eased_at = now;
-            side.emptying_until = now + (extra.min(1000.0) * 1000.0 / (1.0 - EMPTYING)) as u64;
-            if side.first.is_infinite() {
-                side.first = speed;
+
+            let using = carried[i] > side.rate * 0.85;
+            if extra > standing {
+                // The first speed rests on one moment, in which little may have been asked
+                // for. It counts as found once the queue has gone and come back.
+                side.proven |= side.calm > 0;
+                side.calm = 0;
+                if extra > standing + HIGH && now - side.trusted_at < 2_000_000 && (i == OUT || filled) {
+                    side.best = side.best.min(side.line.max(side.best * 0.7));
+                    side.trusted_at = 0;
+                }
+                let least = side.lately.iter().copied().fold(f64::INFINITY, f64::min);
+                if using && i == IN && (carried[i] / side.rate - 1.0).abs() > 0.03 {
+                    // With a queue in front of it the line delivers exactly what it can.
+                    side.line += (carried[i] - side.line) * 0.3;
+                } else if using && i == OUT && extra > was + 2.0 && !filled {
+                    // What leaves faster than the line takes it shows in how fast the
+                    // queue grows.
+                    let takes = carried[i] / (1.0 + (extra - was) / (200.0 * step.max(0.25)));
+                    side.line += (takes.min(side.line) - side.line) * 0.5;
+                } else if using && extra > was - 1.0 && !(i == OUT && filled) {
+                    side.line *= 1.0 - if i == IN { 0.003 } else { 0.01 } * step;
+                } else if !using && extra > standing + HIGH + 2.0 * self.jitter.min(20.0) && extra > was - 2.0
+                    && most < side.rate * 0.85 && least > most * 0.8 && most > BUSY
+                {
+                    // It carries far less than it may, evenly, and still a queue stands:
+                    // the line is slower now. Or the program asks for no more, so what it
+                    // was before is kept in mind.
+                    side.line = most.max(side.line * 0.75);
+                }
+            } else if using && round_trip - self.base <= standing + 3.0 * self.jitter {
+                // Room for more: gently next to the speed that is known, and ever faster
+                // when the queue still does not come back.
+                side.calm += 1;
+                // What is sent cannot be seen arriving, so there a step too far shows late.
+                let (fastest, first) = if i == IN { (0.25, 1.0) } else { (0.06, 0.15) };
+                let gain = if side.proven { (0.006 * 1.6f64.powi(side.calm.min(20))).min(fastest) } else { first };
+                side.line *= 1.0 + gain * step * (1.0 - extra.max(0.0) / standing).max(0.1);
+                // Never far ahead of what really comes through.
+                side.line = side.line.min(most * if side.proven { 1.5 } else { 2.0 });
+                if side.line < side.best * 0.8 {
+                    // Lowered for something that has passed. Were it to come straight back,
+                    // the line really is slower.
+                    side.line = side.best * 0.8;
+                    side.trusted_at = now;
+                }
             }
-            self.steps += 1;
+            side.line = side.line.max(FLOOR);
+            // Believed only slowly to have become slower: a phone's connection has moments
+            // that look like it, and a program that asks for less does too.
+            if carried[i].min(side.line) > side.best {
+                side.best = carried[i].min(side.line);
+            } else if extra > standing && now - since > 3_000_000 {
+                side.best += (side.line - side.best) * 0.05 * step;
+            }
+        }
+        self.apply(extra);
+    }
+
+    fn apply(&mut self, extra: f64) {
+        // A queue of a given length leaves in about as many times that as is said here.
+        let patience = if self.jitter < 2.0 { 300.0 } else { 1500.0 };
+        let drain = ((extra - self.standing()) / patience).clamp(0.0, DRAIN);
+        for side in &mut self.sides {
+            side.rate = (side.line * (1.0 - drain)).max(FLOOR);
         }
     }
 }

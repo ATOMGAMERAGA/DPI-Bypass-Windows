@@ -187,8 +187,11 @@ public sealed class HotspotTtlFix : IHotspotTtlFix
                     ex);
             }
 
-            _handle.SetParam(WinDivertParam.QueueLength, 4096);
+            // Everything this computer sends passes here. A full queue drops packets, and
+            // the default of 4 MB is a few dozen milliseconds of a fast upload.
+            _handle.SetParam(WinDivertParam.QueueLength, 16384);
             _handle.SetParam(WinDivertParam.QueueTime, 2000);
+            _handle.SetParam(WinDivertParam.QueueSize, 32 * 1024 * 1024);
 
             _stopping = new CancellationTokenSource();
             Settings = settings;

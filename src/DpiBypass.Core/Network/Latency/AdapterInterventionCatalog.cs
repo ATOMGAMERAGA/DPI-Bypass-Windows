@@ -294,19 +294,6 @@ public static class AdapterInterventionCatalog
         // arbitrarily limited to Ethernet.
         AddKeyword(candidates, adapter, context, InterruptModerationKeyword, "0");
 
-        // Only when the stack says the coalescing is actually running: turning off a
-        // feature the driver has already declined to use costs minutes and proves
-        // nothing. A driver that does not report the state at all is still tested.
-        if (adapter.RscIPv4Operational != false)
-        {
-            AddKeyword(candidates, adapter, context, RscIPv4Keyword, "0");
-        }
-
-        if (adapter.RscIPv6Operational != false)
-        {
-            AddKeyword(candidates, adapter, context, RscIPv6Keyword, "0");
-        }
-
         AddKeyword(candidates, adapter, context, EeeKeyword, "0");
 
         if (context.IsWireless && adapter.WlanMediaStreamingEnabled == false && context.AllowPowerCost)
@@ -334,6 +321,21 @@ public static class AdapterInterventionCatalog
             && adapter.RssEnabled != true)
         {
             AddKeyword(candidates, adapter, context, RssKeyword, "1");
+        }
+
+        // Coalescing is what lets a fast download through without filling a processor core.
+        // Turning it off buys a millisecond at most and costs speed, and lowering the ping
+        // may not cost any. It stays in the list for a run that measures speed as well, and
+        // for putting back what earlier versions wrote. Only when the stack says it is
+        // actually running; a driver that does not report the state is still tested.
+        if (context.IncludeThroughputSensitive && adapter.RscIPv4Operational != false)
+        {
+            AddKeyword(candidates, adapter, context, RscIPv4Keyword, "0");
+        }
+
+        if (context.IncludeThroughputSensitive && adapter.RscIPv6Operational != false)
+        {
+            AddKeyword(candidates, adapter, context, RscIPv6Keyword, "0");
         }
 
         // LSO only ever touches bulk sending, so it is never offered for an idle-latency

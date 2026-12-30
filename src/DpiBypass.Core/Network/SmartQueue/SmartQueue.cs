@@ -304,7 +304,6 @@ public sealed class SmartQueue : IAsyncDisposable
         if (_quiet.Count > 0
             && (Fills(download, known.Download) || Fills(upload, known.Upload)))
         {
-            // The queue starts a tenth below what it is told, which is where this ended up.
             Hold(line, new LineStart(_quiet.Min(), _quiet.Min() + RaisedMs + 1, Told(download, known.Download), Told(upload, known.Upload)), now);
             return BusyStep;
         }
@@ -349,7 +348,7 @@ public sealed class SmartQueue : IAsyncDisposable
         static bool IsFull(double speed, double best, double busy) => speed > busy && speed >= best * Full;
         static bool Exceeds(double speed, double limit) => limit > 0 && speed > limit * 1.3;
         static bool Fills(double speed, double limit) => limit > 0 && speed > limit * 0.6;
-        static double Told(double speed, double limit) => limit > 0 ? limit / 0.9 : speed;
+        static double Told(double speed, double limit) => limit > 0 ? limit : speed;
     }
 
     /// <summary>

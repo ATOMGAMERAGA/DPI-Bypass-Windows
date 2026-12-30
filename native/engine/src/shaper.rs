@@ -12,13 +12,16 @@ use std::collections::VecDeque;
 
 const FLOWS: usize = 1024;
 const QUANTUM: i32 = 1514;
-const TARGET: f64 = 5_000.0;
+const TARGET: f64 = 25_000.0;
 const INTERVAL: u64 = 100_000;
 
 /// Packets each connection may always have waiting. What this computer sends may wait
 /// longer: the queue is its own, and a drop there only has the same packet sent again.
 const FEWEST_IN: usize = 8;
 const FEWEST_OUT: usize = 16;
+
+/// Received packets of a connection that get through for each one dropped, at least.
+const SPARE: u32 = 100;
 
 /// How far the clock may run behind before the lost time is given up. Threads wake about
 /// once a millisecond, so anything much shorter would lose speed.
@@ -44,6 +47,8 @@ struct Flow<T> {
     drops: u32,
     last_drops: u32,
     dropping: bool,
+    /// Packets that got through since the last drop.
+    through: u32,
 }
 
 pub struct Line<T> {
@@ -66,7 +71,7 @@ impl<T> Line<T> {
     pub fn new(charge_drops: bool) -> Self {
         let flow = |_| Flow {
             queue: VecDeque::new(), bytes: 0, credit: 0, listed: false,
-            above_at: 0, drop_at: 0, drops: 0, last_drops: 0, dropping: false,
+            above_at: 0, drop_at: 0, drops: 0, last_drops: 0, dropping: false, through: 0,
         };
         Self {
             flows: (0..FLOWS).map(flow).collect(),
@@ -94,6 +99,9 @@ impl<T> Line<T> {
         let flow = &mut self.flows[index];
         flow.bytes += bytes.len();
         self.waiting += bytes.len();
+        if self.charge_drops {
+            self.sent += bytes.len() as u64;
+        }
         flow.queue.push_back(Item { bytes, tag, at: now });
         if !flow.listed {
             flow.listed = true;
@@ -125,8 +133,11 @@ impl<T> Line<T> {
             }
             match self.codel(index, now) {
                 Some(item) => {
+                    self.flows[index].through += 1;
                     self.flows[index].credit -= item.bytes.len() as i32;
-                    self.sent += item.bytes.len() as u64;
+                    if !self.charge_drops {
+                        self.sent += item.bytes.len() as u64;
+                    }
                     self.charge(item.bytes.len(), now);
                     return Some(item);
                 }
@@ -191,7 +202,9 @@ impl<T> Line<T> {
             flow.above_at = now + INTERVAL;
             return (Some(item), false);
         }
-        let late = now >= flow.above_at;
+        // A packet dropped after it arrived used the line for nothing. One now and then
+        // slows down a sender that listens, and more would not impress one that does not.
+        let late = now >= flow.above_at && !(self.charge_drops && flow.through < SPARE);
         (Some(item), late)
     }
 
@@ -202,6 +215,7 @@ impl<T> Line<T> {
                 self.flows[index].dropping = false;
             }
             while self.flows[index].dropping && now >= self.flows[index].drop_at {
+                self.flows[index].through = 0;
                 self.drop(item?, now);
                 self.flows[index].drops += 1;
                 (item, late) = self.head(index, now);
@@ -213,6 +227,7 @@ impl<T> Line<T> {
                 }
             }
         } else if late {
+            self.flows[index].through = 0;
             self.drop(item?, now);
             (item, _) = self.head(index, now);
             let flow = &mut self.flows[index];
@@ -229,7 +244,6 @@ impl<T> Line<T> {
     fn drop(&mut self, item: Item<T>, now: u64) {
         self.dropped += 1;
         if self.charge_drops {
-            self.sent += item.bytes.len() as u64;
             self.charge(item.bytes.len(), now);
         }
     }

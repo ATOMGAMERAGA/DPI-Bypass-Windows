@@ -73,7 +73,7 @@ public sealed class SmartQueueTests
         (line.DownloadBps, line.WhenHeld) = (50e6, 24);
         await line.Run(queue, 1.5);
         Assert.Equal(2, line.Held.Count);
-        Assert.InRange(line.Held[1].Start.DownloadBps * 0.9, 44e6, 46e6);
+        Assert.InRange(line.Held[1].Start.DownloadBps, 44e6, 46e6);
         Assert.Equal(180, queue.View.BusyBeforeMs);
     }
 

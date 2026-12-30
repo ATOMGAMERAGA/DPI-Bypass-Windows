@@ -117,9 +117,13 @@ public sealed class AdapterInterventionCatalogTests
         {
             Scope = LatencyTrafficScope.Tcp,
             ApplicationScope = LatencyTrafficScope.Tcp,
+            IncludeThroughputSensitive = true,
         });
 
         Assert.Contains(tcp, candidate => candidate.PropertyName == "*RscIPv4");
+
+        // Off costs download speed, so a run that only looks at the ping never offers it.
+        Assert.Empty(adapter.BuildSafeCandidates(new LatencyCandidateContext { Scope = LatencyTrafficScope.Tcp, IncludeThroughputSensitive = false }));
     }
 
     /// <summary>
@@ -188,7 +192,7 @@ public sealed class AdapterInterventionCatalogTests
         var adapter = Capability(Property("*RscIPv4", "1", "0", "1")) with { RscIPv4Operational = false };
 
         Assert.DoesNotContain(
-            adapter.BuildSafeCandidates(new LatencyCandidateContext { Scope = LatencyTrafficScope.Tcp }),
+            adapter.BuildSafeCandidates(new LatencyCandidateContext { Scope = LatencyTrafficScope.Tcp, IncludeThroughputSensitive = true }),
             candidate => candidate.PropertyName == "*RscIPv4");
     }
 
