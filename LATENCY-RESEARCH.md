@@ -464,9 +464,9 @@ hattın %92'sinde, sonraki %95'inde tutuyordu; bugünkü modemde küçük bir s�
 | 6 yükleme, önceki ayar | 2 | 6-9 ms | 372-376 ms | 6-9 ms | 400-405 → 24-32 ms | %98 |
 | 6 yükleme, %95 ayarı | 8 | 2-28 ms | 368-399 ms | 2-24 ms | 391-418 → 15-61 ms | %94-98 |
 | 6 indirme, önceki ayar | 2 | 6-9 ms | 52-59 ms | 6-9 ms | 56-62 → 26-27 ms | %89 |
-| 6 yükleme, bugünkü | 2 | 3-7 ms | 371-378 ms | 9-14 ms | 398-401 → 19-26 ms | %98-100 |
+| 6 yükleme, bugünkü | 4 | 3-12 ms | 371-396 ms | 9-16 ms | 398-403 → 19-30 ms | %94-100, üç koşuda en az %98 |
 | 6 indirme, %95 ayarı | 8 | 2-15 ms | 47-70 ms | 2-17 ms | 50-73 → 17-34 ms | %89-95, ortanca %91 |
-| 6 indirme, bugünkü | 2 | 3-8 ms | 50-55 ms | 18-19 ms | 53-63 → 34-36 ms | %99 |
+| 6 indirme, bugünkü | 4 | 3-11 ms | 50-65 ms | 18-22 ms | 53-70 → 34-51 ms | %99 |
 
 Benzetimdeki kazanç gerçek aktarımlarda ancak bir kısmıyla görülür.
 
