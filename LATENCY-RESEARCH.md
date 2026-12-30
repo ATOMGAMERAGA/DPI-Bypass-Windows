@@ -444,6 +444,28 @@ böylece yanlış alarm hızın ancak yüzde birkaçına mal olur. Program az ve
 için düşen hız hattın yavaşlaması sayılmaz: önceki hız akılda tutulur ve oraya
 hemen dönülür.
 
+**Kendi ping'i yükselen hat.** 5G'de ve Wi-Fi'da RTT, hat dolunca kuyruk olmasa da
+yükselir. Bunu kuyruktan ayırmak için tutulan hız payından, o ana kadar ne kadar sıranın
+boşalmış olması gerektiği hesaplanır. Yeterinden fazlası (bir buçuk katı) boşaltıldığı halde gecikme
+azalmadıysa o kısım kuyruk değildir: tabana eklenir (en çok 80 ms) ve hız baştaki
+değerine döner. Önceki sürüm bunu kuyruk sanıp hızı kıstıkça kısıyordu.
+
+**Hızı sürekli değişen hat.** Kuyruk varken ulaşan miktar bir ölçümden diğerine ne
+kadar değişiyorsa hat o kadar "huzursuz" sayılır. Böyle bir hatta sınır, görülen en iyi
+hızın %80'inin altına inmez, kuyruk kaybolunca doğrudan o hıza dönülür ve 10 ms kadar daha
+uzun bir sıraya izin verilir. Bedeli, böyle hatlarda ping'in daha az düşmesidir.
+
+Hızlı hatlarda benzetim (dört ayrı rastgele dizi, her satırda 32 aktarım; 1 ya da 6 bağlantı, CUBIC ve BBR):
+
+| Hat | Korunan hız, önceki sürüm | Bugünkü | Eklenen gecikme (kapalı → önceki → bugünkü) |
+| --- | --- | --- | --- |
+| 300 Mbit/s | %99,7 | %99,7 | 68 → 8 → 9 ms |
+| 300 Mbit/s, ping'i dolunca 35 ms yükselen | %48 | %98 | 68 → 0 → 5 ms |
+| 150-300 Mbit/s arasında değişen | %95 | %99,9 | 58 → 14 → 38 ms |
+| Aynısı, ping'i de yükselen ve oynayan | %65 | %98 | 58 → 0 → 31 ms |
+| 100-300 Mbit/s arasında sert değişen | %92 | %99,9 | 48 → 9 → 31 ms |
+| Aynı biçimde değişen yükleme (17-50 Mbit/s) | %88 | %99,7 | 57 → 4 → 37 ms |
+
 **İndirme yönü.** Kuyruk karşı tarafta, operatörün cihazındadır; buna rağmen
 yerelde yönetilebilir. TCP ve QUIC gönderenleri kayıp gördükçe yavaşlar, bu
 yüzden gelen akışı kısa süre hattın hızının altında tutmak operatördeki kuyruğu

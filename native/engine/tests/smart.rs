@@ -123,8 +123,9 @@ fn a_busy_direction_is_held_back_and_nothing_waiting_is_lost_at_the_end() {
     let (result, sent) = run(START, packets, |shared| {
         std::thread::sleep(Duration::from_millis(60));
         early = SENT.lock().unwrap().iter().map(|p| p.1.len()).sum();
-        // What the line carried, and 60% of that while its queue empties.
-        assert_eq!(shared.limit[0].load(SeqCst), 4_800_000);
+        // What the line carried, and 84% of that while its queue empties: a line is taken
+        // for one whose speed changes until it has shown otherwise.
+        assert_eq!(shared.limit[0].load(SeqCst), 6_720_000);
         assert_eq!(shared.limit[1].load(SeqCst), 0);
     });
     assert_eq!(result, 0);

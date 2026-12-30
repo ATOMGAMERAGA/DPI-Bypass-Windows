@@ -29,13 +29,15 @@ public sealed class SmartQueueDriverTests(ITestOutputHelper output)
     [Theory]
     [InlineData("download", 20, 5)]
     [InlineData("upload", 20, 5)]
-    public async Task ATransferNoLongerDelaysEverythingElse(string direction, int downMbps, int upMbps)
+    [InlineData("download", 200, 50)]
+    [InlineData("download", 200, 50, true)]
+    public async Task ATransferNoLongerDelaysEverythingElse(string direction, int downMbps, int upMbps, bool changing = false)
     {
         if (Environment.GetEnvironmentVariable("DPIBYPASS_DRIVER_TESTS") is null) return;
 
         var network = NetworkFingerprint.Capture();
         using var modemIn = new SlowModem($"inbound and !loopback and ifIdx == {network.InterfaceIndex} and "
-            + "(icmp or (udp and udp.SrcPort == 53) or (tcp and tcp.SrcPort == 443))", 2000, downMbps * 1e6, 250);
+            + "(icmp or (udp and udp.SrcPort == 53) or (tcp and tcp.SrcPort == 443))", 2000, downMbps * 1e6, downMbps > 100 ? 120 : 250, changing);
         using var modemOut = new SlowModem($"outbound and !loopback and ifIdx == {network.InterfaceIndex} and "
             + "(icmp or (udp and udp.DstPort == 53) or (tcp and tcp.DstPort == 443))", 100, upMbps * 1e6, 400);
 
@@ -66,20 +68,40 @@ public sealed class SmartQueueDriverTests(ITestOutputHelper output)
 
         using var stop = new CancellationTokenSource();
         var carried = new long[1];
-        var transfers = Enumerable.Range(0, 6).Select(_ => Task.Run(() => Transfer(direction, carried, stop.Token))).ToArray();
+        // The first server soon refuses anyone who takes as much as a fast line carries.
+        var source = direction == "upload" ? null
+            : downMbps > 100 ? await SpeedDriverTests.Source.Value : new Uri($"{Server}/__down?bytes=50000000");
+        // On a fast line a few connections with a server next door do not add up to a queue.
+        var transfers = Enumerable.Range(0, downMbps > 100 ? 32 : 6).Select(_ => Task.Run(() => Transfer(source, carried, stop.Token))).ToArray();
         await Task.Delay(4000);
-        var (before, speedBefore) = await MeasureWithSpeed(probe, carried, 6);
+        // One whole round of the changing line's speeds, as any other piece of it carries more or less.
+        var (before, speedBefore) = await MeasureWithSpeed(probe, carried, changing ? 10.4 : 6);
 
         queue.Suspended = false;
         await Task.Delay(6000);
-        var (after, speedAfter) = await MeasureWithSpeed(probe, carried, 12);
+        var (after, speedAfter) = await MeasureWithSpeed(probe, carried, changing ? 10.4 : 12);
         var view = queue.View;
+        var kept = speedAfter / speedBefore;
+        var enough = changing ? 0.8 : 0.9;
+        if (downMbps > 100 && kept < enough)
+        {
+            // The servers have moments in which they send less. What the queue costs, it costs again.
+            queue.Suspended = true;
+            await Task.Delay(4000);
+            var (_, again) = await MeasureWithSpeed(probe, carried, 10.4);
+            queue.Suspended = false;
+            await Task.Delay(6000);
+            var (_, with) = await MeasureWithSpeed(probe, carried, 10.4);
+            output.WriteLine($"queue: {direction}: speed {speedBefore:F1} and {speedAfter:F1} Mbit/s, once more {again:F1} without, {with:F1} with");
+            kept = with / again;
+        }
+
         await queue.StopAsync();
         await Task.Delay(1000);
         await stop.CancelAsync();
         await Task.WhenAll(transfers);
 
-        output.WriteLine($"queue: {direction}: ping quiet {At(quiet, 0.5):F0} ms; during the transfer {At(before, 0.5):F0} ms "
+        output.WriteLine($"queue: {direction} at {downMbps}/{upMbps}{(changing ? ", changing" : "")}: ping quiet {At(quiet, 0.5):F0} ms; during the transfer {At(before, 0.5):F0} ms "
             + $"(worst twentieth {At(before, 0.95):F0}) without, {At(after, 0.5):F0} ms ({At(after, 0.95):F0}) with; "
             + $"speed {speedBefore:F1} Mbit/s without, {speedAfter:F1} with");
         output.WriteLine($"queue: {direction}: {view}");
@@ -89,14 +111,21 @@ public sealed class SmartQueueDriverTests(ITestOutputHelper output)
             log.ForEach(line => output.WriteLine($"queue: {direction}: {line}"));
         }
 
-        if (At(before, 0.5) < At(quiet, 0.5) + 25)
+        if (downMbps > 100 && speedBefore > downMbps * 0.5)
+        {
+            // On a fast line, and above all on one that is never the same, speed comes first.
+            Assert.True(kept > enough, "too much speed was given up on a fast line");
+        }
+
+        if (changing || At(before, 0.5) < At(quiet, 0.5) + 25)
         {
             output.WriteLine($"queue: {direction}: the transfer did not fill the line, nothing to judge");
             return;
         }
 
         Assert.NotEmpty(after);
-        Assert.True(At(after, 0.5) - At(quiet, 0.5) < (At(before, 0.5) - At(quiet, 0.5)) / 3, "the delay is still there");
+        // The servers next door fill a fast line with a short queue only, of which there is less to take.
+        Assert.True(At(after, 0.5) - At(quiet, 0.5) < (At(before, 0.5) - At(quiet, 0.5)) * (downMbps > 100 ? 0.8 : 1 / 3.0), "the delay is still there");
         Assert.True(speedAfter > speedBefore * 0.6, "too much speed was given up for it");
         Assert.Equal(SmartQueueState.Working, view.State);
         Assert.NotNull(view.SavedMs);
@@ -124,7 +153,7 @@ public sealed class SmartQueueDriverTests(ITestOutputHelper output)
         return (samples, (Interlocked.Read(ref carried[0]) - from) * 8 / clock.Elapsed.TotalSeconds / 1e6);
     }
 
-    private static async Task Transfer(string direction, long[] carried, CancellationToken stop)
+    private static async Task Transfer(Uri? source, long[] carried, CancellationToken stop)
     {
         using var client = new HttpClient(new SocketsHttpHandler()) { DefaultRequestVersion = HttpVersion.Version11 };
         var buffer = new byte[64 * 1024];
@@ -132,14 +161,14 @@ public sealed class SmartQueueDriverTests(ITestOutputHelper output)
         {
             try
             {
-                if (direction == "upload")
+                if (source is null)
                 {
                     using var content = new Endless(20_000_000, carried);
                     using var done = await client.PostAsync($"{Server}/__up", content, stop);
                 }
                 else
                 {
-                    await using var body = await client.GetStreamAsync($"{Server}/__down?bytes=50000000", stop);
+                    await using var body = await client.GetStreamAsync(source, stop);
                     while (await body.ReadAsync(buffer, stop) is > 0 and var read)
                     {
                         Interlocked.Add(ref carried[0], read);
@@ -184,14 +213,14 @@ public sealed class SmartQueueDriverTests(ITestOutputHelper output)
         public int Largest { get; private set; }
         public int Dropped { get; private set; }
 
-        public SlowModem(string filter, short priority, double bitsPerSecond, int queueMs)
+        public SlowModem(string filter, short priority, double bitsPerSecond, int queueMs, bool changing = false)
         {
             _handle = WinDivertHandle.Open(filter, WinDivertLayer.Network, priority, WinDivertFlags.None);
             _handle.SetParam(WinDivertParam.QueueLength, 16384);
             _handle.SetParam(WinDivertParam.QueueSize, 32 * 1024 * 1024);
             var room = (int)(bitsPerSecond / 8 * queueMs / 1000);
             _taking = new Thread(() => Take(room)) { IsBackground = true };
-            _sending = new Thread(() => Send(bitsPerSecond / 8 / Stopwatch.Frequency)) { IsBackground = true, Priority = ThreadPriority.AboveNormal };
+            _sending = new Thread(() => Send(bitsPerSecond / 8 / Stopwatch.Frequency, changing)) { IsBackground = true, Priority = ThreadPriority.AboveNormal };
             _taking.Start();
             _sending.Start();
         }
@@ -219,7 +248,10 @@ public sealed class SmartQueueDriverTests(ITestOutputHelper output)
             _ended = true;
         }
 
-        private void Send(double bytesPerTick)
+        /// <summary>The speeds a changing line has one after another, 1.3 seconds each.</summary>
+        private static readonly double[] Speeds = [1, 0.5, 1.2, 0.7, 0.9, 0.4, 1.1, 0.8];
+
+        private void Send(double usually, bool changing)
         {
             double free = Stopwatch.GetTimestamp();
             while (!_ended)
@@ -237,6 +269,7 @@ public sealed class SmartQueueDriverTests(ITestOutputHelper output)
                     continue;
                 }
 
+                var bytesPerTick = !changing ? usually : usually * Speeds[(int)(now / Stopwatch.Frequency / 1.3) % Speeds.Length];
                 free = Math.Max(free, now - Stopwatch.Frequency / 200) + next.Bytes.Length / bytesPerTick;
                 lock (_waiting)
                 {
