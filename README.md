@@ -502,8 +502,9 @@ eşitlemesi hattı doldurduğunda modem bekleyen her şeyi tek sıraya dizer. Oy
 paketiniz o sıranın sonuna girer ve genelde 100-300 ms bekler. "Lag" diye
 hissedilen şey çoğunlukla budur.
 
-**Nasıl düzeltir.** Büyük aktarımların paketleri, hattın hızının hemen altında
-bir hızla geçirilir. Böylece sıra modemde değil bilgisayarda oluşur; orada her
+**Nasıl düzeltir.** Büyük aktarımların paketleri, hattın taşıdığı hızda geçirilir ve
+modemde yalnız birkaç milisaniyelik bir sıra bırakılır: hat hiç boş kalmaz, yani hızı
+kullanılır. Gerisi modemde değil bilgisayarda bekler; orada her
 bağlantının kendi sırası vardır, seyrek konuşan (oyun, ses) öne geçer ve uzun
 süre bekleyen aktarıma "yavaşla" denir (adil kuyruk + CoDel, RFC 8290).
 
@@ -516,9 +517,9 @@ süre bekleyen aktarıma "yavaşla" denir (adil kuyruk + CoDel, RFC 8290).
 - **Hattınızın hızını sormaz.** Saniyede beş ping ölçer; yükselirse aktarımı
   yavaşlatır, düşük kalırsa hızlandırır. Mobil hat gibi hızı değişen bağlantıları
   bu yüzden izleyebilir.
-- **Sınırın doğru olduğunu denetler.** Telefon internetinde ping kendiliğinden de
-  oynar. Hız kaybettiren bir sınır birkaç saniyede bir kısa süre kaldırılıp denenir;
-  hat daha hızlı çıkarsa sınır açılır, bu dört kez olursa hat bırakılır.
+- **Telefon internetinde hızı korur.** Orada ping kendiliğinden de oynar. Ne kadar
+  oynadığı ölçülür, ancak bunun üstündeki bekleme sıra sayılır ve sıra yavaş yavaş
+  boşaltılır.
 - **Yaramıyorsa bırakır.** Hattı evdeki başka bir cihaz dolduruyorsa bu
   bilgisayarı yavaşlatmak işe yaramaz. Bu anlaşıldığında kuyruk kapanır ve kart
   nedeni söyler.
@@ -530,13 +531,13 @@ süre bekleyen aktarıma "yavaşla" denir (adil kuyruk + CoDel, RFC 8290).
 Hat henüz hiç dolmadıysa ikisi de boştur.
 
 **Yapamadığı.** Hat boşken ping'inizi sunucunun uzaklığı ve operatörün yolu
-belirler; bunu hiçbir program düşüremez ve kart bunu yazar. Aktarımlar tam hızın
-biraz altında kalır. Yalnız bu bilgisayarın trafiği yönetilir.
+belirler; bunu hiçbir program düşüremez ve kart bunu yazar. Hattın hızını da
+aşamaz. Yalnız bu bilgisayarın trafiği yönetilir.
 
 **Ölçülen.** Gerçek Windows ve gerçek aktarımlarla, 20/5 Mbit/s'lik bir modem
-taklidinin arkasında, sekiz koşuda: yükleme sürerken ping 368-399 ms'den 2-24 ms'ye,
-indirme sürerken 47-70 ms'den 2-17 ms'ye indi; her seferinde hattın sakin hâlinin en
-fazla 3 ms üstüne. Yükleme hızının %94-98'i, indirme hızının %89-95'i korundu.
+taklidinin arkasında, dört koşuda: yükleme sürerken ping 371-396 ms'den 9-16 ms'ye,
+indirme sürerken 50-65 ms'den 18-22 ms'ye indi (hat boşken 3-12 ms). İndirme hızının
+%99'u, yükleme hızının üç koşuda en az %98'i, birinde %94'ü korundu.
 Aktarımın ilk bir iki saniyesinde ping yine yükselebilir. Gerçek bir operatör
 hattında henüz ölçülmedi. Ayrıntı: [LATENCY-RESEARCH.md, 4.5](LATENCY-RESEARCH.md).
 
@@ -765,8 +766,6 @@ söylemek sekiz ayarı deneyip bir şey bulamamaktan daha faydalıdır.
 Sürücü gerçekten destekliyorsa denenenler (hepsi standart NDIS registry
 keyword'üyle eşleşir, yerelleştirilmiş görünen ad **hiç okunmaz**):
 
-- `*RscIPv4` / `*RscIPv6` → 0 (yalnız TCP hedefinde, yalnız RSC gerçekten
-  çalışıyorsa)
 - Wi-Fi'da Native WLAN **media streaming mode** → açık (yalnız prizde ve
   mevcut değer kapalıysa)
 - etkin güç planının Wi-Fi **AC güç tasarrufu** → maksimum performans (yalnız

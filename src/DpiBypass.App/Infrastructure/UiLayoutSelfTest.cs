@@ -746,8 +746,7 @@ internal static class UiLayoutSelfTest
             .Where(control => control is System.Windows.Controls.ComboBox or System.Windows.Controls.TextBox))
             Require(AutomationProperties.GetName(box).Length > 0 || box.TemplatedParent is not null, "A field of the experiments has no name.");
         SaveWhole((FrameworkElement)((ScrollViewer)form.Content).Content, $"social-{theme}-open");
-        form.Close();
-        Pump(400, () => { });
+        CloseAndWait(form);
         Require(!Application.Current.Windows.OfType<SocialAccessWindow>().Any(), "The experiments' window does not close when it is asked to.");
     }
 
@@ -1004,6 +1003,22 @@ internal static class UiLayoutSelfTest
         {
             CompositionTarget.Rendering -= OnFrame;
         }
+    }
+
+    /// <summary>
+    /// Waits for the window to go, not for a fixed time: it goes once the thread has nothing
+    /// more urgent to do, which on a busy machine can take longer than any short guess.
+    /// </summary>
+    private static void CloseAndWait(Window window)
+    {
+        var frame = new System.Windows.Threading.DispatcherFrame();
+        var limit = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Send) { Interval = TimeSpan.FromSeconds(5) };
+        limit.Tick += (_, _) => frame.Continue = false;
+        window.Closed += (_, _) => frame.Continue = false;
+        limit.Start();
+        window.Close();
+        System.Windows.Threading.Dispatcher.PushFrame(frame);
+        limit.Stop();
     }
 
     /// <summary>Every shortcut on the main screen opens the page it names.</summary>

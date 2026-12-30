@@ -121,7 +121,11 @@ keyword'lerdir ve anlamları ancak yerelleştirilmiş `DisplayValue` okunarak
 tahmin edilebilir. Bu proje yerelleştirilmiş metin okumaz, dolayısıyla
 seviyelere dokunmaz.
 
-### 3.2 `*RscIPv4` / `*RscIPv6` → 0 — **uygulandı**
+### 3.2 `*RscIPv4` / `*RscIPv6` → 0 — **artık denenmiyor**
+
+İndirme hızına ve işlemciye mal olduğu için ping düşürme bunu artık kapatmaz; tanım,
+önceki sürümlerin yazdığı değeri geri alabilmek için durur. Eski kayıtlar
+`CurrentMethodologyVersion = 6` ile geçersizdir ve yeniden ölçülür.
 
 R7: *"This approach can affect latency with benefits mostly seen in throughput
 gains. … ensure that RSC is on (this is the default setting), unless you have
@@ -422,28 +426,28 @@ bir paket yolunun gönderilemeyeceğiydi. Karar şu nedenlerle değişti:
   `SmartQueueDriverTests`'te.
 
 **Nasıl çalışır.** `shaper.rs`: yön başına DRR++ adil kuyruk ve akış başına CoDel
-(R28, R29), hattın hızının altında tutulan bir saat. Gelen yönde düşürülen paket
-de saatten düşer, çünkü hattı zaten kullanmıştır. `pace.rs`: hız bilinmez, RTT ile
-bulunur. Sakin hattaki RTT'nin 15 ms üstü "kuyruk var" sayılır; yön, birikenin
-boşalması için kısa süre %60'a, sonra taşıdığı hızın %95'ine alınır (yetmezse
-%75'ine). 7 ms altı kalındıkça hız geri açılır; hattın sınırı aynı yerde bulundukça
-sınır daha seyrek (2 sn'den 30 sn'ye) yoklanır, çünkü her yoklama hem hız hem ping
-harcar. `smart.rs`: sürücüden toplu
+(R28, R29) ve bir hız saati. Gelen yönde düşürülen paket
+de saatten düşer, çünkü hattı zaten kullanmıştır; bu yüzden gelen yönde bağlantı başına
+100 pakette birden fazlası düşürülmez. `pace.rs`: modemde bilerek 5 ms'lik bir sıra
+bırakılır. Sıra varken hat hiç boş kalmaz, yani hızından bir şey verilmez; gelen
+yönde o sırada ulaşan miktar da hattın hızının kendisidir. Yalnız bu sırayı aşan
+bekleme boşaltılır (hız en çok %40 kısılarak, sıra kısaldıkça daha az). RTT sıranın
+altındaysa hız önce binde birkaç, sıra dönmedikçe giderek hızlanan adımlarla açılır.
+`smart.rs`: sürücüden toplu
 alma ve sırası gelince gönderme.
 
-**Telefon hattı.** Mobil bağlantının RTT'si kuyruk yokken de 15 ms'den çok oynar.
-İlk sürüm bunu kuyruk sanıp sınırı üst üste düşürüyordu; simülasyonda 40 Mbit/s'lik
-hat 0,3 Mbit/s'e indi. Şimdi son bir saniyenin **en düşük** RTT'sine bakılır (gerçek
-kuyruk hepsinde görünür), bir adım sınırı en çok %30 düşürür ve hız kaybettiren
-sınır birkaç saniyede bir 1,2 sn kaldırılıp denenir. Hat o sırada %30'dan fazla hız
-gösterirse sınır yanlıştı ve açılır; dördüncü yanlışta hat bırakılır. Son
-dakikalarda gördüğü hızın %40'ından azını taşıyan hat hiç tutulmaz. Aynı
-simülasyonda hızın %70'inden fazlası korunur (`a_phones_*` testleri).
+**Telefon hattı.** Mobil bağlantının RTT'si kuyruk yokken de 15 ms'den çok oynar. Tek
+başına sivrilen ölçümlerden bu oynama hesaplanır (hat boşken görülenin izin verdiği kadar; yoksa
+kuyruğun kendi iniş çıkışı oynama sanılır), bırakılan sıraya eklenir ve son
+bir saniyenin **en düşük** RTT'sine bakılır. Oynama arttıkça boşaltma da yavaşlar (en çok beş kat),
+böylece yanlış alarm hızın ancak yüzde birkaçına mal olur. Program az veri istediği
+için düşen hız hattın yavaşlaması sayılmaz: önceki hız akılda tutulur ve oraya
+hemen dönülür.
 
 **İndirme yönü.** Kuyruk karşı tarafta, operatörün cihazındadır; buna rağmen
 yerelde yönetilebilir. TCP ve QUIC gönderenleri kayıp gördükçe yavaşlar, bu
-yüzden gelen akışı hattın hızının biraz altında tutmak operatördeki kuyruğu
-boşaltır (R31, `ingress` kipi). Bunun bedeli birkaç yüzde hızdır. Karşı taraf
+yüzden gelen akışı kısa süre hattın hızının altında tutmak operatördeki kuyruğu
+boşaltır (R31, `ingress` kipi). Karşı taraf
 hiç yavaşlamıyorsa (saldırı, başka cihaz) işe yaramaz ve kuyruk bırakılır.
 
 **Ölçüm aracının kendisi.** 1.1.1.1, 8.8.8.8 ve 9.9.9.9'dan en yakın olanına ICMP;
@@ -453,14 +457,16 @@ bir, doluyken saniyede beş.
 **Gerçek Windows'ta ölçüm.** GitHub'ın Windows makinesinde, gerçek sürücü ve
 Cloudflare'e gerçek aktarımlarla; makinenin hattı çok hızlı olduğu için önüne
 20/5 Mbit/s hızında, tek uzun kuyruklu bir modem taklidi konarak. Önceki ayar kuyruğu
-hattın %92'sinde tutuyor ve hep aynı sıklıkta yokluyordu:
+hattın %92'sinde, sonraki %95'inde tutuyordu; bugünkü modemde küçük bir sıra bırakır:
 
 | Aktarım | Koşu | Sakin | Doluyken, kuyruksuz | Doluyken, akıllı kuyrukla | En kötü yirmide bir | Korunan hız |
 | --- | --- | --- | --- | --- | --- | --- |
 | 6 yükleme, önceki ayar | 2 | 6-9 ms | 372-376 ms | 6-9 ms | 400-405 → 24-32 ms | %98 |
-| 6 yükleme, bugünkü | 8 | 2-28 ms | 368-399 ms | 2-24 ms | 391-418 → 15-61 ms | %94-98 |
+| 6 yükleme, %95 ayarı | 8 | 2-28 ms | 368-399 ms | 2-24 ms | 391-418 → 15-61 ms | %94-98 |
 | 6 indirme, önceki ayar | 2 | 6-9 ms | 52-59 ms | 6-9 ms | 56-62 → 26-27 ms | %89 |
-| 6 indirme, bugünkü | 8 | 2-15 ms | 47-70 ms | 2-17 ms | 50-73 → 17-34 ms | %89-95, ortanca %91 |
+| 6 yükleme, bugünkü | 4 | 3-12 ms | 371-396 ms | 9-16 ms | 398-403 → 19-30 ms | %94-100, üç koşuda en az %98 |
+| 6 indirme, %95 ayarı | 8 | 2-15 ms | 47-70 ms | 2-17 ms | 50-73 → 17-34 ms | %89-95, ortanca %91 |
+| 6 indirme, bugünkü | 4 | 3-11 ms | 50-65 ms | 18-22 ms | 53-70 → 34-51 ms | %99 |
 
 Benzetimdeki kazanç gerçek aktarımlarda ancak bir kısmıyla görülür.
 
@@ -468,17 +474,18 @@ Benzetimdeki kazanç gerçek aktarımlarda ancak bir kısmıyla görülür.
 yükselme bu rakamlarda yoktur. Gerçek bir operatör hattında ölçülmedi.
 
 **Benzetim** (`cargo test --release --test line -- --nocapture`; CUBIC gibi davranan
-aktarımlar, bir satırda BBR gibi davrananlar, ve tek uzun kuyruklu bir modem; gerçek bir hat değildir):
+aktarımlar, BBR gibi davrananlar (ProbeRTT dahil), ve tek uzun kuyruklu bir modem; gerçek bir hat değildir):
 
 | Hat | Eklenen gecikme (median) | En kötü yirmide bir | Kullanılan hız |
 | --- | --- | --- | --- |
-| 8 Mbit/s, 1 indirme | 284 → 0 ms | 298 → 14 ms | %98 → %96 |
-| 16 Mbit/s, 4 indirme | 236 → 0 ms | 248 → 2 ms | %99 → %97 |
-| 50 Mbit/s, 8 indirme | 194 → 0 ms | 199 → 0 ms | %100 → %98 |
-| 100 Mbit/s, 4 indirme | 142 → 0 ms | 149 → 8 ms | %100 → %98 |
-| 1 Mbit/s, 2 yükleme | 541 → 0 ms | 568 → 0 ms | %82 → %80 |
-| 20 Mbit/s, 6 indirme, BBR ile gönderen sunucular | 249 → 1 ms | 250 → 13 ms | %99 → %90 |
-| 20-40 Mbit/s arasında değişen mobil hat | 272 → 0 ms | 299 → 18 ms | %99 → %87 |
+| 8 Mbit/s, 1 indirme | 284 → 10 ms | 298 → 21 ms | %98 → %97 |
+| 16 Mbit/s, 4 indirme | 236 → 10 ms | 248 → 23 ms | %99 → %99 |
+| 50 Mbit/s, 8 indirme | 194 → 10 ms | 199 → 22 ms | %100 → %99 |
+| 100 Mbit/s, 4 indirme | 142 → 8 ms | 149 → 20 ms | %100 → %100 |
+| 1 Mbit/s, 2 yükleme | 541 → 12 ms | 568 → 36 ms | %82 → %82 |
+| 20 Mbit/s, 6 indirme, BBR ile gönderen sunucular | 63 → 11 ms | 95 → 28 ms | %99 → %99 |
+| Telefon, 40 Mbit/s, 4 indirme | 189 → 18 ms | 199 → 33 ms | %100 → %98 |
+| 20-40 Mbit/s arasında değişen mobil hat | 272 → 15 ms | 299 → 98 ms | %99 → %95 |
 | Başka bir cihaz dolduruyor | 199 → 199 ms | — | bırakılır |
 
 ### 4.6 WinDivert FLOW katmanı — **yalnız pasif keşif için eklendi (R22)**

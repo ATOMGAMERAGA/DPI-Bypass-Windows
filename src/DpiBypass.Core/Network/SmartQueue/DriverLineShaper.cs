@@ -5,7 +5,8 @@ using DpiBypass.Core.Vodafone;
 namespace DpiBypass.Core.Network.SmartQueue;
 
 /// <summary>What was seen when the line's queue was noticed.</summary>
-internal readonly record struct LineStart(double QuietMs, double BusyMs, double DownloadBps, double UploadBps);
+/// <param name="UnevenMs">How far a quiet ping usually lies above the lowest one.</param>
+internal readonly record struct LineStart(double QuietMs, double BusyMs, double DownloadBps, double UploadBps, double UnevenMs = 0);
 
 /// <summary>Holds the bulk traffic of one adapter just below the speed of the line.</summary>
 internal interface ILineShaper : IDisposable
@@ -38,13 +39,14 @@ internal sealed unsafe class DriverLineShaper : ILineShaper
     internal const short FilterPriority = 400;
 
     /// <summary>Slots of the shared block, which mirrors <c>Shared</c> in smart.rs.</summary>
-    private const int RoundTrip = 0, RoundTrips = 1, Limit = 2, Carried = 4, Packets = 6, Dropped = 7, Largest = 8, Helpless = 10, Slots = 11;
+    private const int RoundTrip = 0, RoundTrips = 1, Limit = 2, Carried = 4, Packets = 6, Dropped = 7, Largest = 8, Helpless = 10, Jitter = 11, Slots = 12;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Start
     {
         public double QuietMs;
         public double BusyMs;
+        public double UnevenMs;
         public double Download;
         public double Upload;
         public uint Mtu;
@@ -83,6 +85,7 @@ internal sealed unsafe class DriverLineShaper : ILineShaper
         {
             QuietMs = start.QuietMs,
             BusyMs = start.BusyMs,
+            UnevenMs = start.UnevenMs,
             Download = start.DownloadBps,
             Upload = start.UploadBps,
             Mtu = (uint)Math.Clamp(mtu, 576, 9000),
@@ -136,7 +139,7 @@ internal sealed unsafe class DriverLineShaper : ILineShaper
     public override string ToString()
         => $"packets {_shared[Packets]}, dropped {_shared[Dropped]}, largest {_shared[Largest]}/{_shared[Largest + 1]}, "
             + $"carried {_shared[Carried] / 1e6:F1}/{_shared[Carried + 1] / 1e6:F1} Mbit/s, "
-            + $"limit {_shared[Limit] / 1e6:F1}/{_shared[Limit + 1] / 1e6:F1} Mbit/s";
+            + $"limit {_shared[Limit] / 1e6:F1}/{_shared[Limit + 1] / 1e6:F1} Mbit/s, uneven by {_shared[Jitter] / 1e3:F1} ms";
 
     public void Dispose()
     {

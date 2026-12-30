@@ -19,6 +19,8 @@ const SHUTDOWN_BOTH: u32 = 3;
 pub struct Start {
     pub quiet_ms: f64,
     pub busy_ms: f64,
+    /// How far a quiet round trip usually lies above the lowest.
+    pub uneven_ms: f64,
     /// Bits per second, received and sent.
     pub carried: [f64; 2],
     pub mtu: u32,
@@ -40,6 +42,8 @@ pub struct Shared {
     pub largest: [AtomicI64; 2],
     /// One once easing off has turned out not to help.
     pub helpless: AtomicI64,
+    /// How uneven the round trip is found to be by itself, in microseconds.
+    pub jitter: AtomicI64,
 }
 
 struct State {
@@ -151,7 +155,7 @@ unsafe fn receive(driver: &Driver, handle: isize, start: &Start, shared: &Shared
 }
 
 unsafe fn forward(driver: &Driver, handle: isize, start: &Start, shared: &Shared, queue: &Queue) -> i32 {
-    let mut pace = Pace::new(queue.now(), start.quiet_ms, start.busy_ms, start.carried);
+    let mut pace = Pace::new(queue.now(), start.quiet_ms, start.busy_ms, start.uneven_ms, start.carried);
     let mut seen = shared.round_trips.load(Relaxed);
     let mut from = (queue.now(), [0u64; 2]);
     let (mut packets, mut addresses) = (Vec::with_capacity(BUFFER), Vec::with_capacity(BATCH));
@@ -178,6 +182,7 @@ unsafe fn forward(driver: &Driver, handle: isize, start: &Start, shared: &Shared
                 slot.store(carried as i64, Relaxed);
             }
             shared.dropped.store((state.lines[0].dropped + state.lines[1].dropped) as i64, Relaxed);
+            shared.jitter.store((pace.jitter() * 1000.0) as i64, Relaxed);
             shared.helpless.store(pace.helpless(now) as i64, Relaxed);
         }
 

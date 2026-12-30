@@ -7,6 +7,11 @@ satır en çok 200 karakter. "Neler yapar" listesi yalnızca GitHub sayfasında 
 
 ## Bu sürümde
 
+- Ping düşürme baştan yazıldı: hattını boş bırakmadan ping'i indiriyor. İndirme hızından artık neredeyse hiç almıyor.
+- Telefondan alınan internette ve Vodafone modunda ping düşürme artık hızı koruyarak çalışıyor.
+- Ping için ağ kartının indirmeyi hızlandıran özelliği artık kapatılmıyor.
+- "İnternet hızlandırma" programlarının bozduğu Windows hız ayarlarından daha fazlası bulunuyor ve tek düğmeyle düzeltiliyor.
+- Sık girdiğin sitelerin adresi süresi dolmadan yenileniyor; sayfalar beklemeden açılıyor.
 - Güncelleme penceresi baştan tasarlandı: yenilikler daha rahat okunuyor, indirme yüzdesi büyükçe görünüyor.
 - Güncelleme kurulurken çıkan pencere de aynı yeni görünüme kavuştu.
 

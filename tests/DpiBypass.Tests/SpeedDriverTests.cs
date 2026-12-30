@@ -73,11 +73,20 @@ public sealed class SpeedDriverTests(ITestOutputHelper output)
             Assert.Equal(ReceiveWindowState.Normal, await WindowsReceiveWindow.RepairAsync(Say));
             var repaired = await DownloadAsync(1, 3);
 
+            foreach (var setting in new[] { "rss", "rsc" })
+            {
+                await NetshGlobal($"{setting}=disabled");
+                Assert.Equal(ReceiveWindowState.Limited, WindowsReceiveWindow.Read(Say));
+                Assert.Equal(ReceiveWindowState.Normal, await WindowsReceiveWindow.RepairAsync(Say));
+            }
+
             output.WriteLine($"engine: speed: one download {normal:F0} Mbit/s, with Windows' limit {limited:F0}, after the repair {repaired:F0}");
         }
         finally
         {
             await Netsh("normal");
+            await NetshGlobal("rss=enabled");
+            await NetshGlobal("rsc=enabled");
         }
     }
 
@@ -98,8 +107,10 @@ public sealed class SpeedDriverTests(ITestOutputHelper output)
 
     private void Say(string line) => output.WriteLine($"engine: speed: {line}");
 
-    private static Task Netsh(string level)
-        => ProcessRunner.RunAsync("netsh.exe", ["interface", "tcp", "set", "global", $"autotuninglevel={level}"]);
+    private static Task Netsh(string level) => NetshGlobal($"autotuninglevel={level}");
+
+    private static Task NetshGlobal(string setting)
+        => ProcessRunner.RunAsync("netsh.exe", ["interface", "tcp", "set", "global", setting]);
 
     private static double Middle(List<double> speeds) => speeds.Order().ElementAt(speeds.Count / 2);
 

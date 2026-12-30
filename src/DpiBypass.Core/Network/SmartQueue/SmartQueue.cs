@@ -49,6 +49,9 @@ public sealed class SmartQueue : IAsyncDisposable
     private static readonly TimeSpan QuietStep = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan BusyStep = TimeSpan.FromMilliseconds(200);
     private static readonly TimeSpan QuietMeasureEvery = TimeSpan.FromMinutes(1);
+    /// <summary>Taken one after another, to see how even the ping is by itself.</summary>
+    private const int FirstMeasurements = 5;
+
     private static readonly TimeSpan LetGoAfter = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan Settling = TimeSpan.FromSeconds(3);
 
@@ -258,7 +261,7 @@ public sealed class SmartQueue : IAsyncDisposable
             _recent.Clear();
             // Not straight after a transfer, while what it queued may still be draining.
             var settled = _busyAt == TimeSpan.MinValue || now - _busyAt > TimeSpan.FromSeconds(2);
-            if (settled && (_quietAt == TimeSpan.MinValue || now - _quietAt > QuietMeasureEvery))
+            if (settled && (_quietAt == TimeSpan.MinValue || now - _quietAt > QuietMeasureEvery || (_failures == 0 && _quiet.Count < FirstMeasurements)))
             {
                 await MeasureQuietAsync(line, now, cancellationToken).ConfigureAwait(false);
             }
@@ -304,8 +307,7 @@ public sealed class SmartQueue : IAsyncDisposable
         if (_quiet.Count > 0
             && (Fills(download, known.Download) || Fills(upload, known.Upload)))
         {
-            // The queue starts a tenth below what it is told, which is where this ended up.
-            Hold(line, new LineStart(_quiet.Min(), _quiet.Min() + RaisedMs + 1, Told(download, known.Download), Told(upload, known.Upload)), now);
+            Hold(line, new LineStart(_quiet.Min(), _quiet.Min() + RaisedMs + 1, Told(download, known.Download), Told(upload, known.Upload), Uneven()), now);
             return BusyStep;
         }
 
@@ -343,13 +345,13 @@ public sealed class SmartQueue : IAsyncDisposable
         }
 
         _before = Median(_recent);
-        Hold(line, new LineStart(quiet, _before.Value, download, upload), now);
+        Hold(line, new LineStart(quiet, _before.Value, download, upload, Uneven()), now);
         return BusyStep;
 
         static bool IsFull(double speed, double best, double busy) => speed > busy && speed >= best * Full;
         static bool Exceeds(double speed, double limit) => limit > 0 && speed > limit * 1.3;
         static bool Fills(double speed, double limit) => limit > 0 && speed > limit * 0.6;
-        static double Told(double speed, double limit) => limit > 0 ? limit / 0.9 : speed;
+        static double Told(double speed, double limit) => limit > 0 ? limit : speed;
     }
 
     /// <summary>
@@ -467,6 +469,9 @@ public sealed class SmartQueue : IAsyncDisposable
             samples.Dequeue();
         }
     }
+
+    /// <summary>What the ping does without any queue; a phone's when there is too little to tell.</summary>
+    private double Uneven() => _quiet.Count >= 3 ? Median(_quiet) - _quiet.Min() : 6;
 
     private static double Median(Queue<double> samples) => samples.Order().ElementAt(samples.Count / 2);
 }

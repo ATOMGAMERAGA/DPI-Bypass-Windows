@@ -59,6 +59,9 @@ public sealed class DnsProxyServer : IAsyncDisposable
     private readonly DohResolver _resolver;
     private readonly ConcurrentDictionary<string, CacheEntry> _cache = new();
     private readonly Lock _cacheGate = new();
+
+    /// <summary>Names being looked up again before their answer runs out.</summary>
+    private readonly ConcurrentDictionary<string, byte> _refreshing = new();
     private readonly CancellationTokenSource _stopping = new();
     private readonly List<Task> _workers = [];
     private readonly SemaphoreSlim _capacity = new(MaxConcurrentQueries, MaxConcurrentQueries);
@@ -595,6 +598,11 @@ public sealed class DnsProxyServer : IAsyncDisposable
         if (hasCached && cached!.Expires > Clock.GetUtcNow())
         {
             Interlocked.Increment(ref _cacheHits);
+            if (cached.IsNearlyOver(Clock.GetUtcNow()) && _refreshing.TryAdd(key, 0))
+            {
+                Refresh(query.ToArray(), key);
+            }
+
             return Serve(cached, id, Clock.GetUtcNow());
         }
 
@@ -624,6 +632,13 @@ public sealed class DnsProxyServer : IAsyncDisposable
             return BuildServerFailure(query);
         }
 
+        Store(key, response, epoch);
+        DnsMessage.SetId(response, id);
+        return response;
+    }
+
+    private void Store(string key, byte[] response, long epoch)
+    {
         if (DnsMessage.GetResponseCode(response) == 0 && _resolver.Epoch == epoch)
         {
             var ttl = DnsMessage.GetMinimumTtl(response);
@@ -639,10 +654,34 @@ public sealed class DnsProxyServer : IAsyncDisposable
             Interlocked.Increment(ref _crossNetworkDrops);
             _log?.Invoke("DNS answer arrived after a network change; not cached for the new link.");
         }
-
-        DnsMessage.SetId(response, id);
-        return response;
     }
+
+    /// <summary>
+    /// Asks again for a name that is in use, shortly before its answer runs out, so that
+    /// the next page does not have to wait for it.
+    /// </summary>
+    private void Refresh(byte[] query, string key) => _ = Task.Run(async () =>
+    {
+        try
+        {
+            var epoch = _resolver.Epoch;
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token);
+            limit.CancelAfter(TimeSpan.FromSeconds(5));
+            if (await _resolver.QueryAsync(query, limit.Token).ConfigureAwait(false) is { } response
+                && DnsMessage.IsResponseForQuery(query, response))
+            {
+                Store(key, response, epoch);
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            // Closing down, or too slow: the ordinary lookup will do it.
+        }
+        finally
+        {
+            _refreshing.TryRemove(key, out _);
+        }
+    });
 
     /// <summary>
     /// The best answer the cache can give for a query, or null when it has none.
@@ -801,6 +840,10 @@ public sealed class DnsProxyServer : IAsyncDisposable
         public DateTimeOffset StoredAt { get; } = storedAt;
 
         public DateTimeOffset LastAccess => new(Interlocked.Read(ref _lastAccess), TimeSpan.Zero);
+
+        /// <summary>In the last tenth of its life, or the last few seconds of a short one.</summary>
+        public bool IsNearlyOver(DateTimeOffset now)
+            => Expires - now < TimeSpan.FromSeconds(Math.Max(5, (Expires - StoredAt).TotalSeconds / 10));
 
         public void Touch(DateTimeOffset now) => Interlocked.Exchange(ref _lastAccess, now.UtcTicks);
     }

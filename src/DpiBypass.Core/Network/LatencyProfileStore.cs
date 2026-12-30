@@ -171,7 +171,8 @@ public sealed record LatencyProfile
     // Version 5 keeps WLAN streaming clients alive during measurement and accepts
     // resolvable 1 ms gains without a baseline-relative floor for low-cost changes.
     // Earlier rejections must not suppress the first real test after this fix.
-    public const int CurrentMethodologyVersion = 5;
+    // Version 6 no longer turns receive coalescing off, which cost download speed.
+    public const int CurrentMethodologyVersion = 6;
 
     /// <summary>Beyond this a profile is re-measured rather than trusted.</summary>
     public static readonly TimeSpan MaximumAge = TimeSpan.FromDays(30);
