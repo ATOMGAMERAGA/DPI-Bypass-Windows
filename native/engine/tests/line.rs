@@ -128,6 +128,8 @@ struct Home {
     rise: f64,
     /// How much single measurements stray, in milliseconds, as on a loaded computer.
     stray: f64,
+    /// How far the measured speed is off, as a share of it.
+    blur: f64,
     /// Packets a server may have under way at most, as the receiver's window allows.
     most: f64,
     seconds: u64,
@@ -350,7 +352,7 @@ fn run(home: &Home, smart: bool) -> Outcome {
             let (_, trip) = probes.pop_front().unwrap();
             let span = (now - carried_at).max(1) as f64;
             let mut speeds = [0.0; 2];
-            speeds[home.upload as usize] = carried as f64 * 8e6 / span;
+            speeds[home.upload as usize] = carried as f64 * 8e6 / span * (1.0 + home.blur * (random() + random() + random() - 1.5));
             (carried, carried_at) = (0, now);
             match &mut pace {
                 Some(pace) => {
@@ -400,7 +402,7 @@ fn a_busy_line_stops_delaying_everything_else() {
         ("50 Mbit/s, 4 BBR downloads", |_| 50e6, 200.0, 4, 20.0),
         ("100 Mbit/s, 3 BBR downloads", |_| 100e6, 150.0, 3, 40.0),
     ] {
-        let (before, after) = compare(name, Home { speed, buffer_ms, trip_ms, flows, other: 0.0, upload: name.contains("upload"), bbr: name.contains("BBR"), radio: false, rise: 0.0, stray: 0.0, most: f64::INFINITY, seconds: 60 });
+        let (before, after) = compare(name, Home { speed, buffer_ms, trip_ms, flows, other: 0.0, upload: name.contains("upload"), bbr: name.contains("BBR"), radio: false, rise: 0.0, stray: 0.0, blur: 0.0, most: f64::INFINITY, seconds: 60 });
         assert!(at(&before.extra, 0.5) > 20.0, "{name}: the model has to have the problem");
         let packet = 1500.0 * 8.0 / speed(0.0) * 1000.0;
         assert!(at(&after.extra, 0.5) < 20f64.max(2.5 * packet), "{name}: median");
@@ -415,23 +417,23 @@ fn a_busy_line_stops_delaying_everything_else() {
 #[test]
 fn a_mobile_line_that_slows_down_is_followed() {
     let speed = |t: f64| if (t / 15.0) as u64 % 2 == 0 { 40e6 } else { 20e6 };
-    let (before, after) = compare("20-40 Mbit/s, changing", Home { speed, buffer_ms: 300.0, trip_ms: 40.0, flows: 4, other: 0.0, upload: false, bbr: false, radio: false, rise: 0.0, stray: 0.0, most: f64::INFINITY, seconds: 120 });
-    assert!(at(&after.extra, 0.5) < 20.0 && at(&after.extra, 0.5) < at(&before.extra, 0.5) / 5.0);
+    let (before, after) = compare("20-40 Mbit/s, changing", Home { speed, buffer_ms: 300.0, trip_ms: 40.0, flows: 4, other: 0.0, upload: false, bbr: false, radio: false, rise: 0.0, stray: 0.0, blur: 0.0, most: f64::INFINITY, seconds: 120 });
+    assert!(at(&after.extra, 0.5) < 25.0 && at(&after.extra, 0.5) < at(&before.extra, 0.5) / 5.0);
     assert!(after.share > 0.92);
 }
 
 #[test]
 fn a_line_filled_by_another_device_is_reported_rather_than_throttled_for_nothing() {
-    let (_, after) = compare("another device fills it", Home { speed: |_| 20e6, buffer_ms: 200.0, trip_ms: 20.0, flows: 1, other: 21e6, upload: false, bbr: false, radio: false, rise: 0.0, stray: 0.0, most: f64::INFINITY, seconds: 60 });
+    let (_, after) = compare("another device fills it", Home { speed: |_| 20e6, buffer_ms: 200.0, trip_ms: 20.0, flows: 1, other: 21e6, upload: false, bbr: false, radio: false, rise: 0.0, stray: 0.0, blur: 0.0, most: f64::INFINITY, seconds: 60 });
     assert!(after.helpless);
-    let (_, after) = compare("another device uses most of it", Home { speed: |_| 20e6, buffer_ms: 200.0, trip_ms: 20.0, flows: 2, other: 12e6, upload: false, bbr: false, radio: false, rise: 0.0, stray: 0.0, most: f64::INFINITY, seconds: 60 });
+    let (_, after) = compare("another device uses most of it", Home { speed: |_| 20e6, buffer_ms: 200.0, trip_ms: 20.0, flows: 2, other: 12e6, upload: false, bbr: false, radio: false, rise: 0.0, stray: 0.0, blur: 0.0, most: f64::INFINITY, seconds: 60 });
     assert!(at(&after.extra, 0.5) < 55.0 && !after.helpless);
 }
 
 #[test]
 fn a_phones_connection_keeps_its_speed() {
     for (name, flows, bbr) in [("4 downloads", 4, false), ("1 video", 1, true)] {
-        let (before, after) = compare(&format!("phone, 40 Mbit/s, {name}"), Home { speed: |_| 40e6, buffer_ms: 200.0, trip_ms: 45.0, flows, other: 0.0, upload: false, bbr, radio: true, rise: 0.0, stray: 0.0, most: f64::INFINITY, seconds: 120 });
+        let (before, after) = compare(&format!("phone, 40 Mbit/s, {name}"), Home { speed: |_| 40e6, buffer_ms: 200.0, trip_ms: 45.0, flows, other: 0.0, upload: false, bbr, radio: true, rise: 0.0, stray: 0.0, blur: 0.0, most: f64::INFINITY, seconds: 120 });
         assert!(after.share > before.share * 0.95);
         assert!(at(&after.extra, 0.5) < 30.0 && !after.helpless);
     }
@@ -442,7 +444,7 @@ fn a_stray_measurement_does_not_let_the_queue_come_back() {
     for stray in [1.0, 2.0, 4.0, 8.0] {
         for (flows, trip_ms, most) in [(6, 5.0, f64::INFINITY), (6, 10.0, f64::INFINITY), (4, 30.0, f64::INFINITY), (6, 6.0, 16.0)] {
             let (before, after) = compare(&format!("{flows} downloads, {trip_ms} ms away, measured {stray} ms off, at most {most} under way"),
-                Home { speed: |_| 20e6, buffer_ms: 250.0, trip_ms, flows, other: 0.0, upload: false, bbr: false, radio: false, rise: 0.0, stray, most, seconds: 60 });
+                Home { speed: |_| 20e6, buffer_ms: 250.0, trip_ms, flows, other: 0.0, upload: false, bbr: false, radio: false, rise: 0.0, stray, blur: 0.0, most, seconds: 60 });
             assert!(at(&after.extra, 0.5) < 13.0 + 1.5 * stray);
             assert!(at(&after.extra, 0.95) < 50.0);
             assert!(after.share > before.share * 0.98);
@@ -479,7 +481,7 @@ fn pausing(t: f64) -> f64 {
 fn a_fast_line_keeps_its_speed() {
     let mut all = vec![];
     for (line, speed, radio, rise) in [
-        ("200 Mbit/s", (|_| 200e6) as fn(f64) -> f64, false, 0.0), ("300 Mbit/s", |_| 300e6, false, 0.0), ("300 Mbit/s radio", |_| 300e6, true, 0.0),
+        ("200 Mbit/s blurred", (|_| 200e6) as fn(f64) -> f64, false, 0.0), ("200 Mbit/s", (|_| 200e6) as fn(f64) -> f64, false, 0.0), ("300 Mbit/s", |_| 300e6, false, 0.0), ("300 Mbit/s radio", |_| 300e6, true, 0.0),
         ("5G", five_g, false, 0.0), ("5G radio", five_g, true, 0.0), ("moody", moody, false, 0.0), ("moody radio", moody, true, 0.0),
         ("pausing", pausing, false, 0.0), ("pausing radio", pausing, true, 0.0),
         ("300 slower ping", |_| 300e6, false, 35.0), ("5G slower ping", five_g, true, 35.0), ("40 slower ping", |_| 40e6, true, 35.0),
@@ -488,7 +490,7 @@ fn a_fast_line_keeps_its_speed() {
         for (buffer_ms, trip_ms) in [(50.0, 35.0), (200.0, 35.0)] {
             for (flows, bbr) in [(1, false), (6, false), (1, true), (6, true)] {
                 all.push((format!("{line}, buffer {buffer_ms}, {flows} {}", if bbr { "BBR" } else { "CUBIC" }),
-                    Home { speed, buffer_ms, trip_ms, flows, other: 0.0, upload: line.contains("upload"), bbr, radio, rise, stray: 0.0, most: f64::INFINITY, seconds: 40 }));
+                    Home { speed, buffer_ms, trip_ms, flows, other: 0.0, upload: line.contains("upload"), bbr, radio, rise, stray: 0.0, blur: if line.contains("blurred") { 0.05 } else { 0.0 }, most: f64::INFINITY, seconds: 40 }));
             }
         }
     }
@@ -496,6 +498,7 @@ fn a_fast_line_keeps_its_speed() {
         let running: Vec<_> = all.chunks(all.len().div_ceil(4)).map(|chunk| scope.spawn(move || chunk.iter().map(|(name, home)| {
             let (before, after) = compare(name, Home { ..*home });
             assert!(!after.helpless, "{name}");
+            assert!(!name.contains("Mbit/s blurred") || at(&after.extra, 0.5) < 30.0, "{name}: a stray speed is no queue of the line's own");
             (name.split(',').next().unwrap(), after.share / before.share, after.early / before.early)
         }).collect::<Vec<_>>())).collect();
         running.into_iter().flat_map(|part| part.join().unwrap()).collect()

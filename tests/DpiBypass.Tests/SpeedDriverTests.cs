@@ -17,7 +17,7 @@ public sealed class SpeedDriverTests(ITestOutputHelper output)
     /// Discord's setup, at the address its download page sends to. Large enough for few
     /// requests to do; servers made for measuring refuse after a few seconds at this speed.
     /// </summary>
-    private static readonly Lazy<Task<Uri>> Source = new(async () =>
+    internal static readonly Lazy<Task<Uri>> Source = new(async () =>
     {
         using var client = new HttpClient();
         using var response = await client.GetAsync(DownloadThroughputProbe.DiscordInstaller, HttpCompletionOption.ResponseHeadersRead);

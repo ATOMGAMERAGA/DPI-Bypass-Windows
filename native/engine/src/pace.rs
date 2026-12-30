@@ -27,7 +27,7 @@ const BUSY: f64 = 400_000.0;
 const ANSWERS: f64 = 0.03;
 
 /// More than this is a queue, whoever it belongs to.
-const BUSIEST: f64 = 60.0;
+const BUSIEST: f64 = 80.0;
 
 /// The two directions, as the arrays here are indexed.
 pub const IN: usize = 0;
@@ -50,6 +50,9 @@ struct Side {
     swing: f64,
     /// What it was when it was last seen.
     seen: f64,
+    /// Measurements taken together for the next look at it.
+    sum: f64,
+    summed: usize,
     /// When that was last gone back to.
     trusted_at: u64,
     /// What was carried lately, newest last.
@@ -65,7 +68,15 @@ impl Side {
     }
 
     /// Notes the speed of the line at a moment in which it shows.
-    fn see(&mut self, speed: f64, weight: f64) {
+    fn see(&mut self, speed: f64, weight: f64, together: usize) {
+        // One measurement ends a little late, the next begins that much later: several
+        // together even that out.
+        self.sum += speed;
+        self.summed += 1;
+        if self.summed < together {
+            return;
+        }
+        let speed = std::mem::take(&mut self.sum) / std::mem::take(&mut self.summed) as f64;
         if self.seen > 0.0 {
             self.swing += ((speed / self.seen - 1.0).abs().min(0.5) - self.swing) * weight;
         }
@@ -124,7 +135,7 @@ impl Pace {
             trial: None,
             held_for: 0.0,
             extra,
-            sides: carried.map(|carried| Side { line: f64::INFINITY, rate: f64::INFINITY, calm: 0, best: carried, proven: false, knee: 0.0, swing: 0.0, seen: 0.0, trusted_at: 0, lately: [carried; 3] }),
+            sides: carried.map(|carried| Side { line: f64::INFINITY, rate: f64::INFINITY, calm: 0, best: carried, proven: false, knee: 0.0, swing: 0.0, seen: 0.0, sum: 0.0, summed: 0, trusted_at: 0, lately: [carried; 3] }),
             before: extra,
             high_since: Some(now),
             unhelped_since: Some(now),
@@ -227,7 +238,7 @@ impl Pace {
         let filled = inbound.line.is_finite() && carried[IN] > inbound.rate * 0.6 && carried[IN] < inbound.rate * 0.97;
         // With a queue in front of it, what arrives is the speed of the line at that moment.
         if extra > standing && filled {
-            self.sides[IN].see(carried[IN], 0.2);
+            self.sides[IN].see(carried[IN], 0.3, 2);
         } else if extra <= standing {
             // No queue comes back, so nothing says that the speed still moves.
             self.sides[IN].swing *= 1.0 - 0.004 * step;
@@ -258,7 +269,7 @@ impl Pace {
                 if side.calm > 0 {
                     if i == OUT && side.proven {
                         // Only the speeds at which the queue comes back show it here.
-                        side.see(side.line, 0.3);
+                        side.see(side.line, 0.3, 1);
                     }
                     side.proven = true;
                     // On the receiving side the line itself shows whether it was full.
@@ -327,7 +338,7 @@ impl Pace {
             return;
         }
         let extra = self.extra;
-        let trial = self.trial.get_or_insert(Trial { extra, carried, drained: [0.0; 2] });
+        let trial = self.trial.get_or_insert(Trial { extra, carried: [0.0; 2], drained: [0.0; 2] });
         if extra < trial.extra * 0.7 {
             // That was a queue. What is left may still not be one.
             (trial.extra, trial.drained) = (extra, [0.0; 2]);
@@ -335,7 +346,9 @@ impl Pace {
         let mut gone = f64::INFINITY;
         for i in [IN, OUT] {
             if self.sides[i].line.is_finite() {
-                trial.carried[i] = trial.carried[i].max(carried[i]);
+                // Single measurements stray, and the highest of many would be the highest stray.
+                let usual = (self.sides[i].lately[1] + self.sides[i].lately[2] + carried[i]) / 3.0;
+                trial.carried[i] = trial.carried[i].max(usual);
                 trial.drained[i] += (1.0 - carried[i] / trial.carried[i].max(1.0)) * 200.0 * step;
                 gone = gone.min(trial.drained[i]);
             } else if carried[i] > BUSY.max(carried[1 - i] * ANSWERS) {
@@ -343,7 +356,7 @@ impl Pace {
             }
         }
         // A short delay takes more to tell from a queue that comes and goes.
-        if gone < trial.extra * 2.0 + 40.0 {
+        if gone < trial.extra * 1.5 + 40.0 {
             return;
         }
         if extra < trial.extra * 1.3 + 3.0 && self.busy + extra < BUSIEST {
