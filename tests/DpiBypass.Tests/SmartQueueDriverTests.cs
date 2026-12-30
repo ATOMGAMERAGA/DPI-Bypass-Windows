@@ -29,13 +29,15 @@ public sealed class SmartQueueDriverTests(ITestOutputHelper output)
     [Theory]
     [InlineData("download", 20, 5)]
     [InlineData("upload", 20, 5)]
-    public async Task ATransferNoLongerDelaysEverythingElse(string direction, int downMbps, int upMbps)
+    [InlineData("download", 200, 50)]
+    [InlineData("download", 200, 50, true)]
+    public async Task ATransferNoLongerDelaysEverythingElse(string direction, int downMbps, int upMbps, bool changing = false)
     {
         if (Environment.GetEnvironmentVariable("DPIBYPASS_DRIVER_TESTS") is null) return;
 
         var network = NetworkFingerprint.Capture();
         using var modemIn = new SlowModem($"inbound and !loopback and ifIdx == {network.InterfaceIndex} and "
-            + "(icmp or (udp and udp.SrcPort == 53) or (tcp and tcp.SrcPort == 443))", 2000, downMbps * 1e6, 250);
+            + "(icmp or (udp and udp.SrcPort == 53) or (tcp and tcp.SrcPort == 443))", 2000, downMbps * 1e6, downMbps > 100 ? 120 : 250, changing);
         using var modemOut = new SlowModem($"outbound and !loopback and ifIdx == {network.InterfaceIndex} and "
             + "(icmp or (udp and udp.DstPort == 53) or (tcp and tcp.DstPort == 443))", 100, upMbps * 1e6, 400);
 
@@ -79,7 +81,7 @@ public sealed class SmartQueueDriverTests(ITestOutputHelper output)
         await stop.CancelAsync();
         await Task.WhenAll(transfers);
 
-        output.WriteLine($"queue: {direction}: ping quiet {At(quiet, 0.5):F0} ms; during the transfer {At(before, 0.5):F0} ms "
+        output.WriteLine($"queue: {direction} at {downMbps}/{upMbps}{(changing ? ", changing" : "")}: ping quiet {At(quiet, 0.5):F0} ms; during the transfer {At(before, 0.5):F0} ms "
             + $"(worst twentieth {At(before, 0.95):F0}) without, {At(after, 0.5):F0} ms ({At(after, 0.95):F0}) with; "
             + $"speed {speedBefore:F1} Mbit/s without, {speedAfter:F1} with");
         output.WriteLine($"queue: {direction}: {view}");
@@ -89,7 +91,13 @@ public sealed class SmartQueueDriverTests(ITestOutputHelper output)
             log.ForEach(line => output.WriteLine($"queue: {direction}: {line}"));
         }
 
-        if (At(before, 0.5) < At(quiet, 0.5) + 25)
+        if (downMbps > 100 && speedBefore > downMbps * 0.5)
+        {
+            // On a fast line, and above all on one that is never the same, speed comes first.
+            Assert.True(speedAfter > speedBefore * (changing ? 0.8 : 0.9), "too much speed was given up on a fast line");
+        }
+
+        if (changing || At(before, 0.5) < At(quiet, 0.5) + 25)
         {
             output.WriteLine($"queue: {direction}: the transfer did not fill the line, nothing to judge");
             return;
@@ -184,14 +192,14 @@ public sealed class SmartQueueDriverTests(ITestOutputHelper output)
         public int Largest { get; private set; }
         public int Dropped { get; private set; }
 
-        public SlowModem(string filter, short priority, double bitsPerSecond, int queueMs)
+        public SlowModem(string filter, short priority, double bitsPerSecond, int queueMs, bool changing = false)
         {
             _handle = WinDivertHandle.Open(filter, WinDivertLayer.Network, priority, WinDivertFlags.None);
             _handle.SetParam(WinDivertParam.QueueLength, 16384);
             _handle.SetParam(WinDivertParam.QueueSize, 32 * 1024 * 1024);
             var room = (int)(bitsPerSecond / 8 * queueMs / 1000);
             _taking = new Thread(() => Take(room)) { IsBackground = true };
-            _sending = new Thread(() => Send(bitsPerSecond / 8 / Stopwatch.Frequency)) { IsBackground = true, Priority = ThreadPriority.AboveNormal };
+            _sending = new Thread(() => Send(bitsPerSecond / 8 / Stopwatch.Frequency, changing)) { IsBackground = true, Priority = ThreadPriority.AboveNormal };
             _taking.Start();
             _sending.Start();
         }
@@ -219,7 +227,10 @@ public sealed class SmartQueueDriverTests(ITestOutputHelper output)
             _ended = true;
         }
 
-        private void Send(double bytesPerTick)
+        /// <summary>The speeds a changing line has one after another, 1.3 seconds each.</summary>
+        private static readonly double[] Speeds = [1, 0.5, 1.2, 0.7, 0.9, 0.4, 1.1, 0.8];
+
+        private void Send(double usually, bool changing)
         {
             double free = Stopwatch.GetTimestamp();
             while (!_ended)
@@ -237,6 +248,7 @@ public sealed class SmartQueueDriverTests(ITestOutputHelper output)
                     continue;
                 }
 
+                var bytesPerTick = !changing ? usually : usually * Speeds[(int)(now / Stopwatch.Frequency / 1.3) % Speeds.Length];
                 free = Math.Max(free, now - Stopwatch.Frequency / 200) + next.Bytes.Length / bytesPerTick;
                 lock (_waiting)
                 {

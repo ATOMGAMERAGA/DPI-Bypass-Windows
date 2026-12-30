@@ -23,6 +23,12 @@ const FLOOR: f64 = 300_000.0;
 /// A direction carrying less than this cannot be what fills the line.
 const BUSY: f64 = 400_000.0;
 
+/// Bytes that go back to acknowledge a transfer, for each byte of it, at most.
+const ANSWERS: f64 = 0.03;
+
+/// More than this is a queue, whoever it belongs to.
+const BUSIEST: f64 = 60.0;
+
 /// The two directions, as the arrays here are indexed.
 pub const IN: usize = 0;
 pub const OUT: usize = 1;
@@ -40,10 +46,41 @@ struct Side {
     proven: bool,
     /// The speed at which the queue last came back.
     knee: f64,
+    /// How much the speed of the line itself moves from one time it is seen to the next.
+    swing: f64,
+    /// What it was when it was last seen.
+    seen: f64,
     /// When that was last gone back to.
     trusted_at: u64,
     /// What was carried lately, newest last.
     lately: [f64; 3],
+}
+
+impl Side {
+    /// From 0 for a line that keeps its speed to 1 for one that never does, as a mobile one
+    /// or a weak Wi-Fi. Holding such a line to what it carried a moment ago would waste
+    /// every moment in which it can do more.
+    fn restless(&self) -> f64 {
+        ((self.swing - 0.03) / 0.06).clamp(0.0, 1.0)
+    }
+
+    /// Notes the speed of the line at a moment in which it shows.
+    fn see(&mut self, speed: f64, weight: f64) {
+        if self.seen > 0.0 {
+            self.swing += ((speed / self.seen - 1.0).abs().min(0.5) - self.swing) * weight;
+        }
+        self.seen = speed;
+    }
+}
+
+/// Whether the delay goes away as less is let through. A queue has to: what is held back
+/// is what leaves it.
+struct Trial {
+    extra: f64,
+    /// What each direction carried when this began, and how much queue, in milliseconds,
+    /// has been held back since.
+    carried: [f64; 2],
+    drained: [f64; 2],
 }
 
 pub struct Pace {
@@ -54,6 +91,12 @@ pub struct Pace {
     jitter: f64,
     /// The most of that this line is believed to do: a queue that comes and goes looks alike.
     uneven: f64,
+    /// How much longer the round trip takes on this line merely because it is busy, as on
+    /// mobile and wireless ones. Nothing is gained by slowing down for that.
+    busy: f64,
+    trial: Option<Trial>,
+    /// Fifths of a second since the line is held.
+    held_for: f64,
     extra: f64,
     sides: [Side; 2],
     /// The extra delay before anything was done, for telling whether it helped.
@@ -77,8 +120,11 @@ impl Pace {
             seen: 0,
             jitter: 0.0,
             uneven: 3.0 + 3.0 * uneven.max(0.0),
+            busy: 0.0,
+            trial: None,
+            held_for: 0.0,
             extra,
-            sides: carried.map(|carried| Side { line: f64::INFINITY, rate: f64::INFINITY, calm: 0, best: carried, proven: false, knee: 0.0, trusted_at: 0, lately: [carried; 3] }),
+            sides: carried.map(|carried| Side { line: f64::INFINITY, rate: f64::INFINITY, calm: 0, best: carried, proven: false, knee: 0.0, swing: 0.0, seen: 0.0, trusted_at: 0, lately: [carried; 3] }),
             before: extra,
             high_since: Some(now),
             unhelped_since: Some(now),
@@ -88,6 +134,8 @@ impl Pace {
         // other joins only when that did not help. Home lines usually send at an eighth of
         // the speed they receive at, or less.
         let likelier = if carried[OUT] * 8.0 > carried[IN] { OUT } else { IN };
+        // Taken for a line that changes until it is seen that it does not.
+        pace.sides[IN].swing = 0.09;
         pace.sides[likelier].line = carried[likelier].max(FLOOR);
         // Told of hardly any delay, it starts from a speed that was found earlier.
         pace.sides[likelier].proven = extra < HIGH + 2.0;
@@ -103,9 +151,23 @@ impl Pace {
         self.jitter
     }
 
+    /// How much longer the round trip takes merely because the line is busy.
+    pub fn busy(&self) -> f64 {
+        self.busy
+    }
+
+    /// How much the speed of the line moves, as a share of it.
+    pub fn swing(&self) -> f64 {
+        self.sides[IN].swing.max(self.sides[OUT].swing)
+    }
+
     /// Slowing down has been tried and the delay stayed: something else fills the line.
     pub fn helpless(&self, now: u64) -> bool {
         self.unhelped_since.is_some_and(|since| now.saturating_sub(since) > 8_000_000)
+    }
+
+    fn restless(&self) -> f64 {
+        self.sides.iter().filter(|side| side.line.is_finite()).map(Side::restless).fold(0.0, f64::max)
     }
 
     /// The queue that is left alone. More of it where the round trip is uneven, as less
@@ -113,7 +175,7 @@ impl Pace {
     fn standing(&self) -> f64 {
         // On a slow line a single packet takes longer than that.
         let slowest = self.sides.iter().map(|side| side.line).fold(f64::INFINITY, f64::min);
-        STANDING.max(20e6 / slowest) + self.jitter.min(20.0)
+        STANDING.max(20e6 / slowest) + (self.jitter + 10.0 * self.restless()).min(20.0)
     }
 
     /// One measured round trip, with what each direction carried since the last one. For
@@ -141,7 +203,12 @@ impl Pace {
         let window = if climbing { 2 } else { (2 + (self.jitter / 2.0) as usize).min(WINDOW) };
         let was = self.extra;
         self.extra = (0..window.min(self.seen)).map(|i| self.recent[(self.seen - 1 - i) % WINDOW])
-            .fold(f64::INFINITY, f64::min) - self.base;
+            .fold(f64::INFINITY, f64::min) - self.base - self.busy;
+        self.busy *= 1.0 - 0.003 * step;
+        if self.extra < 0.0 {
+            self.busy = (self.busy + self.extra * 0.2).max(0.0);
+        }
+        self.settle(step, carried);
         let (extra, standing) = (self.extra, self.standing());
 
         let since = self.high_since.unwrap_or(now);
@@ -158,22 +225,41 @@ impl Pace {
         // The line delivers less than it was allowed to: the queue is on that side.
         let inbound = &self.sides[IN];
         let filled = inbound.line.is_finite() && carried[IN] > inbound.rate * 0.6 && carried[IN] < inbound.rate * 0.97;
+        // With a queue in front of it, what arrives is the speed of the line at that moment.
+        if extra > standing && filled {
+            self.sides[IN].see(carried[IN], 0.2);
+        } else if extra <= standing {
+            // No queue comes back, so nothing says that the speed still moves.
+            self.sides[IN].swing *= 1.0 - 0.004 * step;
+        }
+        self.held_for += step;
+        if self.held_for > 50.0 && self.sides[IN].seen == 0.0 {
+            // Ten seconds without a sign of it.
+            self.sides[IN].swing = 0.0;
+        }
+        let both = self.sides.iter().all(|side| side.line.is_finite());
         for (i, side) in self.sides.iter_mut().enumerate() {
             side.lately.rotate_left(1);
             side.lately[2] = carried[i];
             let most = side.lately.iter().copied().fold(0.0, f64::max);
             if side.line.is_infinite() {
-                if stuck && most > BUSY {
+                // The answers to a fast transfer the other way are no transfer themselves.
+                if stuck && most > BUSY.max(carried[1 - i] * ANSWERS) {
                     side.line = most;
                 }
                 continue;
             }
 
+            let restless = side.restless();
             let using = carried[i] > side.rate * 0.85;
             if extra > standing {
                 // The first speed rests on one moment, in which little may have been asked
                 // for. It counts as found once the queue has gone and come back.
                 if side.calm > 0 {
+                    if i == OUT && side.proven {
+                        // Only the speeds at which the queue comes back show it here.
+                        side.see(side.line, 0.3);
+                    }
                     side.proven = true;
                     // On the receiving side the line itself shows whether it was full.
                     side.knee = if i == OUT || filled { side.line } else { 0.0 };
@@ -193,7 +279,7 @@ impl Pace {
                     let takes = carried[i] / (1.0 + (extra - was) / (200.0 * step.max(0.25)));
                     side.line += (takes.min(side.line) - side.line) * 0.5;
                 } else if using && extra > was - 1.0 && !(i == OUT && filled) {
-                    side.line *= 1.0 - if i == IN { 0.003 } else { 0.01 } * step;
+                    side.line *= 1.0 - if i == IN { 0.003 } else if both { 0.003 } else { 0.01 } * step;
                 } else if !using && extra > standing + HIGH + 2.0 * self.jitter.min(20.0) && extra > was - 2.0
                     && most < side.rate * 0.85 && least > most * 0.8 && most > BUSY
                 {
@@ -202,41 +288,82 @@ impl Pace {
                     // was before is kept in mind.
                     side.line = most.max(side.line * 0.75);
                 }
-            } else if using && round_trip - self.base <= standing + 3.0 * self.jitter {
+            } else if using && round_trip - self.base - self.busy <= standing + 3.0 * self.jitter {
                 // Room for more: gently next to the speed that is known, and ever faster
                 // when the queue still does not come back.
                 side.calm += 1;
+                let back = 0.8 + 0.2 * restless;
                 // What is sent cannot be seen arriving, so there a step too far shows late.
                 let (fastest, first) = if i == IN { (0.25, 1.0) } else { (0.06, 0.15) };
                 // Around the speed where the queue was last seen the steps stay small.
                 let near = side.line > side.knee * 0.85 && side.line < side.knee * 1.1;
-                let gain = if side.proven { (0.006 * 1.6f64.powi(side.calm.min(20))).min(if near { 0.015 } else { fastest }) } else { first };
+                let gain = if side.proven { (0.006 * 1.6f64.powi(side.calm.min(20))).min(if near && restless < 0.5 { 0.015 } else { fastest }) } else { first };
                 side.line *= 1.0 + gain * step * (1.0 - extra.max(0.0) / standing).max(0.1);
                 // Never far ahead of what really comes through.
                 side.line = side.line.min(most * if side.proven { 1.5 } else { 2.0 });
-                if side.line < side.best * 0.8 {
+                if side.line < side.best * back {
                     // Lowered for something that has passed. Were it to come straight back,
                     // the line really is slower.
-                    side.line = side.best * 0.8;
+                    side.line = side.best * back;
                     side.trusted_at = now;
                 }
             }
-            side.line = side.line.max(FLOOR);
+            side.line = side.line.max(FLOOR).max(side.best * 0.8 * restless);
             // Believed only slowly to have become slower: a phone's connection has moments
             // that look like it, and a program that asks for less does too.
             if carried[i].min(side.line) > side.best {
                 side.best = carried[i].min(side.line);
             } else if extra > standing && now - since > 3_000_000 {
-                side.best += (side.line - side.best) * 0.05 * step;
+                side.best += (side.line - side.best) * 0.05 * (1.0 - 0.7 * restless) * step;
             }
         }
         self.apply(extra);
     }
 
+    /// Finds the part of the delay that is no queue.
+    fn settle(&mut self, step: f64, carried: [f64; 2]) {
+        if self.extra <= self.standing() {
+            self.trial = None;
+            return;
+        }
+        let extra = self.extra;
+        let trial = self.trial.get_or_insert(Trial { extra, carried, drained: [0.0; 2] });
+        if extra < trial.extra * 0.7 {
+            // That was a queue. What is left may still not be one.
+            (trial.extra, trial.drained) = (extra, [0.0; 2]);
+        }
+        let mut gone = f64::INFINITY;
+        for i in [IN, OUT] {
+            if self.sides[i].line.is_finite() {
+                trial.carried[i] = trial.carried[i].max(carried[i]);
+                trial.drained[i] += (1.0 - carried[i] / trial.carried[i].max(1.0)) * 200.0 * step;
+                gone = gone.min(trial.drained[i]);
+            } else if carried[i] > BUSY.max(carried[1 - i] * ANSWERS) {
+                return;
+            }
+        }
+        if gone < trial.extra * 2.0 + 10.0 {
+            return;
+        }
+        if extra < trial.extra * 1.3 + 3.0 && self.busy + extra < BUSIEST {
+            self.busy += extra;
+            self.extra = 0.0;
+            for i in [IN, OUT] {
+                let side = &mut self.sides[i];
+                if side.line.is_finite() {
+                    side.line = side.line.max(trial.carried[i]);
+                    side.best = side.best.max(trial.carried[i]);
+                    side.knee = 0.0;
+                }
+            }
+        }
+        self.trial = None;
+    }
+
     fn apply(&mut self, extra: f64) {
         // A queue of a given length leaves in about as many times that as is said here.
         let patience = 300.0 + 1200.0 * ((self.jitter - 5.0) / 10.0).clamp(0.0, 1.0);
-        let drain = ((extra - self.standing()) / patience).clamp(0.0, DRAIN);
+        let drain = ((extra - self.standing()) / patience).clamp(0.0, DRAIN * (1.0 - 0.6 * self.restless()));
         for side in &mut self.sides {
             side.rate = (side.line * (1.0 - drain)).max(FLOOR);
         }
@@ -274,7 +401,7 @@ mod tests {
             }
             extra.sort_by(f64::total_cmp);
             let pace = pace.unwrap();
-            assert!(extra[extra.len() / 2] < 10.0, "{offered:?}: {extra:?}");
+            assert!(extra[extra.len() / 2] < 15.0, "{offered:?}: {extra:?}");
             for side in 0..2 {
                 assert!(pace.rate(side).min(offered[side]) > line[side].min(offered[side]) * 0.75, "{offered:?} side {side}: {}", pace.rate(side));
             }

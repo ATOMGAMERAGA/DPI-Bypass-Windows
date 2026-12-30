@@ -39,7 +39,7 @@ internal sealed unsafe class DriverLineShaper : ILineShaper
     internal const short FilterPriority = 400;
 
     /// <summary>Slots of the shared block, which mirrors <c>Shared</c> in smart.rs.</summary>
-    private const int RoundTrip = 0, RoundTrips = 1, Limit = 2, Carried = 4, Packets = 6, Dropped = 7, Largest = 8, Helpless = 10, Jitter = 11, Slots = 12;
+    private const int RoundTrip = 0, RoundTrips = 1, Limit = 2, Carried = 4, Packets = 6, Dropped = 7, Largest = 8, Helpless = 10, Jitter = 11, Busy = 12, Swing = 13, Slots = 14;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Start
@@ -139,7 +139,8 @@ internal sealed unsafe class DriverLineShaper : ILineShaper
     public override string ToString()
         => $"packets {_shared[Packets]}, dropped {_shared[Dropped]}, largest {_shared[Largest]}/{_shared[Largest + 1]}, "
             + $"carried {_shared[Carried] / 1e6:F1}/{_shared[Carried + 1] / 1e6:F1} Mbit/s, "
-            + $"limit {_shared[Limit] / 1e6:F1}/{_shared[Limit + 1] / 1e6:F1} Mbit/s, uneven by {_shared[Jitter] / 1e3:F1} ms";
+            + $"limit {_shared[Limit] / 1e6:F1}/{_shared[Limit + 1] / 1e6:F1} Mbit/s, uneven by {_shared[Jitter] / 1e3:F1} ms, "
+            + $"slower by itself when busy {_shared[Busy] / 1e3:F1} ms, speed moves {_shared[Swing] / 10.0:F1}%";
 
     public void Dispose()
     {

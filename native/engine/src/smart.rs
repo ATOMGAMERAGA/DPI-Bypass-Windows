@@ -44,6 +44,10 @@ pub struct Shared {
     pub helpless: AtomicI64,
     /// How uneven the round trip is found to be by itself, in microseconds.
     pub jitter: AtomicI64,
+    /// How much longer it gets merely because the line is busy, in microseconds.
+    pub busy: AtomicI64,
+    /// How much the speed of the line moves, in thousandths.
+    pub swing: AtomicI64,
 }
 
 struct State {
@@ -183,6 +187,8 @@ unsafe fn forward(driver: &Driver, handle: isize, start: &Start, shared: &Shared
             }
             shared.dropped.store((state.lines[0].dropped + state.lines[1].dropped) as i64, Relaxed);
             shared.jitter.store((pace.jitter() * 1000.0) as i64, Relaxed);
+            shared.busy.store((pace.busy() * 1000.0) as i64, Relaxed);
+            shared.swing.store((pace.swing() * 1000.0) as i64, Relaxed);
             shared.helpless.store(pace.helpless(now) as i64, Relaxed);
         }
 
