@@ -1449,29 +1449,171 @@
         </Style.Triggers>
     </Style>
 
+    <!-- One size for every stage, so that the card does not jump when the download starts. -->
     <Style x:Key="UpdateCardStyle" TargetType="Border" BasedOn="{StaticResource CardStyle}">
         <Setter Property="Background" Value="{DynamicResource AppElevatedBackgroundBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource AppHeroBorderBrush}" />
         <Setter Property="CornerRadius" Value="{StaticResource Radius.Surface}" />
-        <Setter Property="Padding" Value="28,26,28,24" />
-        <Setter Property="Margin" Value="24" />
-        <Setter Property="Width" Value="520" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Margin" Value="20" />
+        <Setter Property="Width" Value="700" />
+        <Setter Property="MinHeight" Value="430" />
+        <Setter Property="MaxHeight" Value="580" />
         <Setter Property="HorizontalAlignment" Value="Center" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="infra:Motion.Reveal" Value="18" />
     </Style>
 
+    <Style x:Key="UpdateStageStyle" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource AppStageBrush}" />
+        <Setter Property="CornerRadius" Value="{StaticResource Radius.SurfaceStart}" />
+    </Style>
+
+    <Style x:Key="UpdateStreakStyle" TargetType="Border">
+        <Setter Property="Height" Value="4" />
+        <Setter Property="CornerRadius" Value="2" />
+        <Setter Property="Background" Value="{DynamicResource AppStageStreakBrush}" />
+    </Style>
+
+    <!-- They run while something is on its way and stand still otherwise: a question that
+         is left open costs nothing. -->
+    <Style x:Key="UpdateStreaksStyle" TargetType="Canvas">
+        <Setter Property="Width" Value="232" />
+        <Setter Property="Height" Value="176" />
+        <Setter Property="Margin" Value="0,0,0,84" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsUpdateDownloading}" Value="True">
+                <Setter Property="infra:Motion.Stream" Value="232" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- How it went, on the corner of the shield. Nothing while there is nothing to say. -->
+    <Style x:Key="UpdateMarkStyle" TargetType="Border">
+        <Setter Property="Width" Value="40" />
+        <Setter Property="Height" Value="40" />
+        <Setter Property="CornerRadius" Value="20" />
+        <Setter Property="BorderThickness" Value="4" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AppStageEdgeBrush}" />
+        <Setter Property="HorizontalAlignment" Value="Right" />
+        <Setter Property="VerticalAlignment" Value="Bottom" />
+        <Setter Property="Visibility" Value="Collapsed" />
+        <Setter Property="infra:Motion.Reveal" Value="6" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding CurrentUpdateStage}" Value="Ready">
+                <Setter Property="Visibility" Value="Visible" />
+                <Setter Property="Background" Value="{DynamicResource AppSuccessBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding CurrentUpdateStage}" Value="Installing">
+                <Setter Property="Visibility" Value="Visible" />
+                <Setter Property="Background" Value="{DynamicResource AppAccentBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding CurrentUpdateStage}" Value="Failed">
+                <Setter Property="Visibility" Value="Visible" />
+                <Setter Property="Background" Value="{DynamicResource AppDangerBrush}" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="UpdateMarkIconStyle" TargetType="infra:FluentIcon">
+        <Setter Property="Symbol" Value="Checkmark" />
+        <Setter Property="Size" Value="{StaticResource IconSize.Body}" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Foreground" Value="{DynamicResource AppOnAccentTextBrush}" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding CurrentUpdateStage}" Value="Installing">
+                <Setter Property="Symbol" Value="Shield" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding CurrentUpdateStage}" Value="Failed">
+                <Setter Property="Symbol" Value="Dismiss" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- From the top when there is a list to read, and in the middle when there are two lines. -->
+    <Style x:Key="UpdateWordsStyle" TargetType="Grid">
+        <Setter Property="Margin" Value="32,28,32,24" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding ShowsUpdateNotes}" Value="True">
+                <Setter Property="Margin" Value="32,28,22,18" />
+                <Setter Property="VerticalAlignment" Value="Stretch" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="UpdateHeadingStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="{StaticResource Type.Headline}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="Foreground" Value="{DynamicResource AppTextPrimaryBrush}" />
+        <Style.Triggers>
+            <!-- The figure above it is what is large then. -->
+            <DataTrigger Binding="{Binding IsUpdateDownloading}" Value="True">
+                <Setter Property="FontSize" Value="{StaticResource Type.Subtitle}" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="UpdateMessageStyle" TargetType="Border">
+        <Setter Property="Margin" Value="0,14,0,0" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding HasUpdateProblem}" Value="True">
+                <Setter Property="Margin" Value="0,18,0,0" />
+                <Setter Property="Padding" Value="16,12" />
+                <Setter Property="CornerRadius" Value="{StaticResource Radius.Card}" />
+                <Setter Property="Background" Value="{DynamicResource AppDangerSoftBrush}" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="UpdateMessageTextStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyStyle}">
+        <Setter Property="Foreground" Value="{DynamicResource AppTextSecondaryBrush}" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding HasUpdateProblem}" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource AppTextPrimaryBrush}" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="UpdateAnswersStyle" TargetType="Border">
+        <Setter Property="Padding" Value="24,16" />
+        <Setter Property="BorderThickness" Value="{StaticResource Border.RowDivider}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AppDividerBrush}" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsUpdateInstalling}" Value="True">
+                <Setter Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="UpdateAcceptButtonStyle" TargetType="Button" BasedOn="{StaticResource PrimaryActionButtonStyle}">
+        <Setter Property="MinWidth" Value="170" />
+        <Setter Property="MinHeight" Value="40" />
+        <Setter Property="infra:ActionButton.Symbol" Value="ArrowDownload" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding CurrentUpdateStage}" Value="Ready">
+                <Setter Property="infra:ActionButton.Symbol" Value="Checkmark" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding CurrentUpdateStage}" Value="Failed">
+                <Setter Property="infra:ActionButton.Symbol" Value="ArrowClockwise" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
     <Style x:Key="UpdateProgressStyle" TargetType="ProgressBar">
-        <Setter Property="Height" Value="6" />
+        <Setter Property="Height" Value="8" />
         <Setter Property="Maximum" Value="1" />
         <Setter Property="Background" Value="{DynamicResource AppToggleOffBrush}" />
-        <Setter Property="Foreground" Value="{DynamicResource AppAccentBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AppBrandBrush}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ProgressBar">
                     <Grid>
-                        <Border x:Name="PART_Track" Background="{TemplateBinding Background}" CornerRadius="3" />
-                        <Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}" CornerRadius="3" HorizontalAlignment="Left" />
+                        <Border x:Name="PART_Track" Background="{TemplateBinding Background}" CornerRadius="4" />
+                        <Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}" CornerRadius="4" HorizontalAlignment="Left" />
                     </Grid>
                 </ControlTemplate>
             </Setter.Value>

@@ -9,13 +9,15 @@ pub struct Canvas<'a> {
 }
 
 impl Canvas<'_> {
+    /// Positions are pixels; fractions of one are drawn as such, so slow movement is even.
     #[cfg_attr(not(windows), allow(dead_code))]
-    pub fn clear(&mut self, colour: Colour) {
-        self.pixels.fill(colour);
+    pub fn bar(&mut self, left: f32, top: f32, width: f32, height: f32, radius: f32, colour: Colour) {
+        self.shape(left, top, width, height, radius, |_| (colour, 1.0));
     }
 
-    /// Positions are pixels; fractions of one are drawn as such, so slow movement is even.
-    pub fn bar(&mut self, left: f32, top: f32, width: f32, height: f32, radius: f32, colour: Colour) {
+    /// The same, with a colour and a strength for every place along it, from nought to one.
+    #[allow(clippy::too_many_arguments)]
+    pub fn shape(&mut self, left: f32, top: f32, width: f32, height: f32, radius: f32, colour: impl Fn(f32) -> (Colour, f32)) {
         if width <= 0.0 || height <= 0.0 || self.width == 0 {
             return;
         }
@@ -33,7 +35,8 @@ impl Canvas<'_> {
                 let cover = (0.5 - outside).clamp(0.0, 1.0);
                 if cover > 0.0 {
                     let pixel = &mut self.pixels[y * self.width + x];
-                    *pixel = mix(*pixel, colour, cover);
+                    let (colour, strength) = colour(((x as f32 + 0.5 - left) / width).clamp(0.0, 1.0));
+                    *pixel = mix(*pixel, colour, cover * strength);
                 }
             }
         }
@@ -73,6 +76,15 @@ mod tests {
         draw(15.0, 100.0);
         assert!(draw(25.0, 5.0).iter().all(|p| *p == 0));
         assert!(draw(2.0, 0.0).iter().all(|p| *p == 0));
+    }
+
+    #[test]
+    fn a_shape_takes_its_colour_from_the_place_along_it() {
+        let mut pixels = vec![0; 20];
+        Canvas { pixels: &mut pixels, width: 20 }.shape(0.0, 0.0, 20.0, 1.0, 0.0, |at| (if at < 0.5 { 0xFF0000 } else { 0x0000FF }, 1.0));
+        assert_eq!((pixels[2], pixels[17]), (0xFF0000, 0x0000FF));
+        Canvas { pixels: &mut pixels, width: 20 }.shape(0.0, 0.0, 20.0, 1.0, 0.0, |_| (0xFFFFFF, 0.0));
+        assert_eq!(pixels[2], 0xFF0000);
     }
 
     #[test]

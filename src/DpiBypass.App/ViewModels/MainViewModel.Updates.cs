@@ -49,6 +49,12 @@ public sealed partial class MainViewModel
     /// <summary>Starts Setup. Null in a copy that Setup did not install.</summary>
     public Func<string, AppUpdate, Task<UpdateStart>>? InstallUpdate { get; set; }
 
+    /// <summary>For what looks different at every stage.</summary>
+    public UpdateStage CurrentUpdateStage => _updateStage;
+
+    /// <summary>The message is about something that went wrong.</summary>
+    public bool HasUpdateProblem => _updateStage is UpdateStage.Ready or UpdateStage.Failed && _updateProblem.Length > 0;
+
     public bool HasUpdate => _updateStage != UpdateStage.None;
 
     public bool IsUpdatePromptVisible => _isUpdatePromptOpen && HasUpdate && !IsWelcomeVisible;
@@ -74,9 +80,11 @@ public sealed partial class MainViewModel
         _ => "Yeni güncelleme geldi",
     };
 
-    public string UpdateSummary => _update is null
+    public string UpdateNewVersion => _update is null ? string.Empty : $"Sürüm {_update.Version}";
+
+    public string UpdateOldVersion => _update is null
         ? string.Empty
-        : $"Sürüm {_runningVersion} → {_update.Version} · {Megabytes(_update.Size)} MB";
+        : $"Sende {_runningVersion} var · {Megabytes(_update.Size)} MB";
 
     public string UpdateMessage => _updateStage switch
     {
@@ -401,6 +409,8 @@ public sealed partial class MainViewModel
     private void SetUpdateStage(UpdateStage stage)
     {
         _updateStage = stage;
+        Raise(nameof(CurrentUpdateStage));
+        Raise(nameof(HasUpdateProblem));
         Raise(nameof(HasUpdate));
         Raise(nameof(IsUpdatePromptVisible));
         Raise(nameof(IsUpdateDownloading));
@@ -409,7 +419,8 @@ public sealed partial class MainViewModel
         Raise(nameof(ShowsUpdateNotes));
         Raise(nameof(UpdateNotes));
         Raise(nameof(UpdateHeading));
-        Raise(nameof(UpdateSummary));
+        Raise(nameof(UpdateNewVersion));
+        Raise(nameof(UpdateOldVersion));
         Raise(nameof(UpdateMessage));
         Raise(nameof(UpdateAction));
         Raise(nameof(UpdateButtonCaption));

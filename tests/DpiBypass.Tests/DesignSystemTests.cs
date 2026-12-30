@@ -228,6 +228,9 @@ public sealed class DesignSystemTests
     [InlineData("AppWarningBrush", "AppHeroBackgroundBrush")]
     [InlineData("AppDangerBrush", "AppHeroBackgroundBrush")]
     [InlineData("AppWarningBrush", "AppWarningSoftBrush")]
+    [InlineData("AppTextPrimaryBrush", "AppDangerSoftBrush")]
+    [InlineData("AppStageTextBrush", "AppStageEdgeBrush")]
+    [InlineData("AppStageMutedTextBrush", "AppStageEdgeBrush")]
     public void TextIsReadableOnEveryFillItSitsOn(string text, string fill)
     {
         foreach (var palette in new[] { LightXaml, DarkXaml })

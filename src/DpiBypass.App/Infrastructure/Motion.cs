@@ -235,6 +235,29 @@ public static class Motion
         spinner.Update();
     });
 
+    /// <summary>
+    /// Runs sideways over this distance and starts over, for as long as it is not nought.
+    /// What it draws has to repeat after that distance. Like <see cref="SpinProperty"/>, it
+    /// stands still while nobody can see it.
+    /// </summary>
+    public static readonly DependencyProperty StreamProperty = Register("Stream", 0d, (element, distance) =>
+    {
+        if (element.GetValue(StreamerProperty) is not Streamer streamer)
+        {
+            if (distance == 0)
+            {
+                return;
+            }
+
+            element.SetValue(StreamerProperty, streamer = new Streamer(element));
+        }
+
+        streamer.Update();
+    });
+
+    private static readonly DependencyProperty StreamerProperty = DependencyProperty.RegisterAttached(
+        "Streamer", typeof(Streamer), typeof(Motion));
+
     private static readonly DependencyProperty SpinnerProperty = DependencyProperty.RegisterAttached(
         "Spinner", typeof(Spinner), typeof(Motion));
 
@@ -273,6 +296,8 @@ public static class Motion
     public static void SetDraw(DependencyObject element, bool value) => element.SetValue(DrawProperty, value);
     public static bool GetSpin(DependencyObject element) => (bool)element.GetValue(SpinProperty);
     public static void SetSpin(DependencyObject element, bool value) => element.SetValue(SpinProperty, value);
+    public static double GetStream(DependencyObject element) => (double)element.GetValue(StreamProperty);
+    public static void SetStream(DependencyObject element, double value) => element.SetValue(StreamProperty, value);
 
     /// <summary>Scrolls a page to a place, and marks what was asked for once it is there.</summary>
     public static void GoTo(ScrollViewer page, FrameworkElement target)
@@ -475,6 +500,33 @@ public static class Motion
         }));
 
     private sealed record Transforms(ScaleTransform Scale, RotateTransform Turn, TranslateTransform Move);
+
+    private sealed class Streamer
+    {
+        private readonly FrameworkElement _element;
+        private bool _running;
+
+        public Streamer(FrameworkElement element)
+        {
+            _element = element;
+            element.IsVisibleChanged += (_, _) => Update();
+            element.Loaded += (_, _) => Update();
+            element.Unloaded += (_, _) => Update();
+            // For the life of the window, like the card this is for.
+            EnabledChanged += Update;
+        }
+
+        public void Update()
+        {
+            var distance = GetStream(_element);
+            var wanted = distance != 0 && Moves(_element);
+            if (wanted == _running) return;
+            _running = wanted;
+            Own(_element).Move.BeginAnimation(TranslateTransform.XProperty, wanted
+                ? new DoubleAnimation(0, distance, Length("Motion.Stream")) { RepeatBehavior = RepeatBehavior.Forever }
+                : null);
+        }
+    }
 
     private sealed class Spinner
     {

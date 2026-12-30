@@ -336,15 +336,16 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      # Three of them in the log as well, small, the way ui-live.yml does it.
+      # Three of them in the log as well, and two of the question about an update, small, the way ui-live.yml does it.
       - name: Print the pictures
         if: always()
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Drawing
           $all = @(Get-ChildItem artifacts/setup-screen -Filter *.png -ErrorAction SilentlyContinue | Sort-Object Name)
+          $question = @(Get-ChildItem artifacts/ui-selftest -Include update-Available-Dark-1080.png, update-Downloading-Light-760.png -Recurse -ErrorAction SilentlyContinue)
           $during = @($all | Where-Object Name -like '2-*')
-          foreach ($file in @($all | Where-Object Name -notlike '2-*') + @($during | Select-Object -Skip ([int][Math]::Floor($during.Count * 0.7)) -First 1)) {
+          foreach ($file in @($all | Where-Object Name -notlike '2-*') + @($during | Select-Object -Skip ([int][Math]::Floor($during.Count * 0.7)) -First 1) + $question) {
             $picture = [System.Drawing.Image]::FromFile($file.FullName)
             $jpeg = "$env:RUNNER_TEMP/$($file.BaseName).jpg"
             $picture.Save($jpeg, [System.Drawing.Imaging.ImageFormat]::Jpeg)

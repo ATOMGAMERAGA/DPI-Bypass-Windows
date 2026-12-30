@@ -7,8 +7,8 @@ satır en çok 200 karakter. "Neler yapar" listesi yalnızca GitHub sayfasında 
 
 ## Bu sürümde
 
-- Ping düşürme açıkken internetin çok yavaşlaması düzeltildi. Sorun telefondan alınan internette ve Vodafone modunda görülebiliyordu.
-- Uygulama koyduğu hız sınırının doğru olduğunu artık düzenli denetliyor; interneti gereksiz yavaşlatıyorsa sınırı kaldırıyor.
+- Güncelleme penceresi baştan tasarlandı: yenilikler daha rahat okunuyor, indirme yüzdesi büyükçe görünüyor.
+- Güncelleme kurulurken çıkan pencere de aynı yeni görünüme kavuştu.
 
 ## Neler yapar
 

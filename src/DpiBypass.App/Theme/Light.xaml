@@ -68,4 +68,23 @@
         <GradientStop Offset="1" Color="#398AF5" />
     </LinearGradientBrush>
 
+    <!-- The dark stage beside a question about an update. The same in both palettes: it is
+         the setup window's own picture, and the shield is drawn for it. -->
+    <LinearGradientBrush x:Key="AppStageBrush" StartPoint="0,0" EndPoint="0.6,1">
+        <GradientStop Offset="0" Color="#0D1526" />
+        <GradientStop Offset="1" Color="#162544" />
+    </LinearGradientBrush>
+    <RadialGradientBrush x:Key="AppStageGlowBrush" GradientOrigin="0.42,0.36" Center="0.5,0.4" RadiusX="0.95" RadiusY="0.52">
+        <GradientStop Offset="0" Color="#8C2B8FC4" />
+        <GradientStop Offset="0.45" Color="#592F62C8" />
+        <GradientStop Offset="1" Color="#002F62C8" />
+    </RadialGradientBrush>
+    <LinearGradientBrush x:Key="AppStageStreakBrush" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Offset="0" Color="#0025CBEF" />
+        <GradientStop Offset="1" Color="#994E9BFF" />
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="AppStageEdgeBrush" Color="#14213C" />
+    <SolidColorBrush x:Key="AppStageTextBrush" Color="#F2F5FA" />
+    <SolidColorBrush x:Key="AppStageMutedTextBrush" Color="#A9B6CF" />
+
 </ResourceDictionary>
