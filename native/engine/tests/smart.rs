@@ -111,7 +111,7 @@ fn run(start: Start, packets: Vec<(Vec<u8>, u32)>, during: impl FnOnce(&Shared))
     (result, std::mem::take(&mut SENT.lock().unwrap()))
 }
 
-const START: Start = Start { quiet_ms: 20.0, busy_ms: 200.0, carried: [8e6, 0.0], mtu: 1500, reserved: 0 };
+const START: Start = Start { quiet_ms: 20.0, busy_ms: 200.0, uneven_ms: 0.0, carried: [8e6, 0.0], mtu: 1500, reserved: 0 };
 
 #[test]
 fn a_busy_direction_is_held_back_and_nothing_waiting_is_lost_at_the_end() {

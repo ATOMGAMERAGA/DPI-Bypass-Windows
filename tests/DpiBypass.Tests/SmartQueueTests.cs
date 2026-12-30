@@ -20,7 +20,8 @@ public sealed class SmartQueueTests
         Assert.Empty(line.Held);
         Assert.Equal(SmartQueueState.Waiting, queue.View.State);
         Assert.Equal(20, queue.View.QuietMs);
-        Assert.InRange(line.Measured, 9, 12);
+        // Five to begin with, then one a minute.
+        Assert.InRange(line.Measured, 13, 16);
         Assert.InRange(line.Steps, 590, 610);
     }
 

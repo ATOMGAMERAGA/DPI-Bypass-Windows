@@ -38,6 +38,8 @@ struct Side {
     /// What the line was last seen to carry while this direction used all of it.
     best: f64,
     proven: bool,
+    /// The speed at which the queue last came back.
+    knee: f64,
     /// When that was last gone back to.
     trusted_at: u64,
     /// What was carried lately, newest last.
@@ -50,6 +52,8 @@ pub struct Pace {
     seen: usize,
     /// How much one round trip differs from the next by itself.
     jitter: f64,
+    /// The most of that this line is believed to do: a queue that comes and goes looks alike.
+    uneven: f64,
     extra: f64,
     sides: [Side; 2],
     /// The extra delay before anything was done, for telling whether it helped.
@@ -63,16 +67,18 @@ pub struct Pace {
 
 impl Pace {
     /// `carried` is what each direction carried, in bits per second, when the queue was
-    /// noticed; `before` the round trip at that time and `base` the one on a quiet line.
-    pub fn new(now: u64, base: f64, before: f64, carried: [f64; 2]) -> Self {
+    /// noticed; `before` the round trip at that time, `base` the one on a quiet line and
+    /// `uneven` how far that one usually lies above its lowest.
+    pub fn new(now: u64, base: f64, before: f64, uneven: f64, carried: [f64; 2]) -> Self {
         let extra = (before - base).max(0.0);
         let mut pace = Self {
             base,
             recent: [before; WINDOW],
             seen: 0,
             jitter: 0.0,
+            uneven: 3.0 + 3.0 * uneven.max(0.0),
             extra,
-            sides: carried.map(|carried| Side { line: f64::INFINITY, rate: f64::INFINITY, calm: 0, best: carried, proven: false, trusted_at: 0, lately: [carried; 3] }),
+            sides: carried.map(|carried| Side { line: f64::INFINITY, rate: f64::INFINITY, calm: 0, best: carried, proven: false, knee: 0.0, trusted_at: 0, lately: [carried; 3] }),
             before: extra,
             high_since: Some(now),
             unhelped_since: Some(now),
@@ -91,6 +97,10 @@ impl Pace {
 
     pub fn rate(&self, side: usize) -> f64 {
         self.sides[side].rate
+    }
+
+    pub fn jitter(&self) -> f64 {
+        self.jitter
     }
 
     /// Slowing down has been tried and the delay stayed: something else fills the line.
@@ -121,6 +131,7 @@ impl Pace {
         let spike = previous - round_trip.max(older);
         if spike < 1000.0 {
             self.jitter += (spike.clamp(0.0, 40.0) * 3.0 - self.jitter) * 0.04;
+            self.jitter = self.jitter.min(self.uneven);
         }
 
         // The lowest of several, and of fewer where one says enough: on a steady line, and
@@ -162,7 +173,11 @@ impl Pace {
             if extra > standing {
                 // The first speed rests on one moment, in which little may have been asked
                 // for. It counts as found once the queue has gone and come back.
-                side.proven |= side.calm > 0;
+                if side.calm > 0 {
+                    side.proven = true;
+                    // On the receiving side the line itself shows whether it was full.
+                    side.knee = if i == OUT || filled { side.line } else { 0.0 };
+                }
                 side.calm = 0;
                 if extra > standing + HIGH && now - side.trusted_at < 2_000_000 && (i == OUT || filled) {
                     side.best = side.best.min(side.line.max(side.best * 0.7));
@@ -193,7 +208,9 @@ impl Pace {
                 side.calm += 1;
                 // What is sent cannot be seen arriving, so there a step too far shows late.
                 let (fastest, first) = if i == IN { (0.25, 1.0) } else { (0.06, 0.15) };
-                let gain = if side.proven { (0.006 * 1.6f64.powi(side.calm.min(20))).min(fastest) } else { first };
+                // Around the speed where the queue was last seen the steps stay small.
+                let near = side.line > side.knee * 0.85 && side.line < side.knee * 1.1;
+                let gain = if side.proven { (0.006 * 1.6f64.powi(side.calm.min(20))).min(if near { 0.015 } else { fastest }) } else { first };
                 side.line *= 1.0 + gain * step * (1.0 - extra.max(0.0) / standing).max(0.1);
                 // Never far ahead of what really comes through.
                 side.line = side.line.min(most * if side.proven { 1.5 } else { 2.0 });
@@ -248,7 +265,7 @@ mod tests {
                 let trip = 20.0 + queued[0] + queued[1];
                 match &mut pace {
                     Some(pace) => pace.sample(now, trip, carried),
-                    None => pace = Some(Pace::new(now, 20.0, trip, carried)),
+                    None => pace = Some(Pace::new(now, 20.0, trip, 0.0, carried)),
                 }
                 if i > 200 {
                     extra.push(trip - 20.0);
@@ -306,7 +323,7 @@ mod tests {
                     helpless |= pace.helpless(now);
                     if !helpless { lowest = lowest.min(pace.rate(IN)); }
                 }
-                None if trip > 60.0 && carried > 1e6 => pace = Some(Pace::new(now, 45.0, trip, [carried, 0.0])),
+                None if trip > 60.0 && carried > 1e6 => pace = Some(Pace::new(now, 45.0, trip, 8.0, [carried, 0.0])),
                 None => {}
             }
             wanted += ask.min(line);
