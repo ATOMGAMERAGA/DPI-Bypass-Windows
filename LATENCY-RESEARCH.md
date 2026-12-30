@@ -438,7 +438,7 @@ alma ve sırası gelince gönderme.
 
 **Telefon hattı.** Mobil bağlantının RTT'si kuyruk yokken de 15 ms'den çok oynar. Tek
 başına sivrilen ölçümlerden bu oynama hesaplanır, bırakılan sıraya eklenir ve son
-bir saniyenin **en düşük** RTT'sine bakılır. Oynayan hatta boşaltma beş kat yavaştır,
+bir saniyenin **en düşük** RTT'sine bakılır. Oynama arttıkça boşaltma da yavaşlar (en çok beş kat),
 böylece yanlış alarm hızın ancak yüzde birkaçına mal olur. Program az veri istediği
 için düşen hız hattın yavaşlaması sayılmaz: önceki hız akılda tutulur ve oraya
 hemen dönülür.

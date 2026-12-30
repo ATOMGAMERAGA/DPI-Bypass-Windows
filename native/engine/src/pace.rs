@@ -127,7 +127,7 @@ impl Pace {
         // when each is higher than the one before.
         let latest = [4, 3, 2, 1].map(|ago| self.recent[(self.seen + 4 * WINDOW - ago) % WINDOW]);
         let climbing = self.seen >= 4 && latest.windows(2).all(|pair| pair[0] < pair[1]);
-        let window = if self.jitter < 2.0 || climbing { 2 } else { WINDOW };
+        let window = if climbing { 2 } else { (2 + (self.jitter / 2.0) as usize).min(WINDOW) };
         let was = self.extra;
         self.extra = (0..window.min(self.seen)).map(|i| self.recent[(self.seen - 1 - i) % WINDOW])
             .fold(f64::INFINITY, f64::min) - self.base;
@@ -218,7 +218,7 @@ impl Pace {
 
     fn apply(&mut self, extra: f64) {
         // A queue of a given length leaves in about as many times that as is said here.
-        let patience = if self.jitter < 2.0 { 300.0 } else { 1500.0 };
+        let patience = 300.0 + 1200.0 * ((self.jitter - 5.0) / 10.0).clamp(0.0, 1.0);
         let drain = ((extra - self.standing()) / patience).clamp(0.0, DRAIN);
         for side in &mut self.sides {
             side.rate = (side.line * (1.0 - drain)).max(FLOOR);
