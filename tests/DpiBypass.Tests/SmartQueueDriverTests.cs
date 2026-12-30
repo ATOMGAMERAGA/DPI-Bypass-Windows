@@ -68,7 +68,8 @@ public sealed class SmartQueueDriverTests(ITestOutputHelper output)
 
         using var stop = new CancellationTokenSource();
         var carried = new long[1];
-        var transfers = Enumerable.Range(0, 6).Select(_ => Task.Run(() => Transfer(direction, carried, stop.Token))).ToArray();
+        // On a fast line a few connections with a server next door do not add up to a queue.
+        var transfers = Enumerable.Range(0, downMbps > 100 ? 32 : 6).Select(_ => Task.Run(() => Transfer(direction, carried, stop.Token))).ToArray();
         await Task.Delay(4000);
         var (before, speedBefore) = await MeasureWithSpeed(probe, carried, 6);
 

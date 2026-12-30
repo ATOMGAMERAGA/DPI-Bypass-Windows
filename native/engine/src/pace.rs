@@ -342,7 +342,8 @@ impl Pace {
                 return;
             }
         }
-        if gone < trial.extra * 2.0 + 10.0 {
+        // A short delay takes more to tell from a queue that comes and goes.
+        if gone < trial.extra * 2.0 + 40.0 {
             return;
         }
         if extra < trial.extra * 1.3 + 3.0 && self.busy + extra < BUSIEST {
