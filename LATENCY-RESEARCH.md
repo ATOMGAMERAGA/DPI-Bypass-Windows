@@ -437,7 +437,8 @@ altındaysa hız önce binde birkaç, sıra dönmedikçe giderek hızlanan adım
 alma ve sırası gelince gönderme.
 
 **Telefon hattı.** Mobil bağlantının RTT'si kuyruk yokken de 15 ms'den çok oynar. Tek
-başına sivrilen ölçümlerden bu oynama hesaplanır, bırakılan sıraya eklenir ve son
+başına sivrilen ölçümlerden bu oynama hesaplanır (hat boşken görülenin izin verdiği kadar; yoksa
+kuyruğun kendi iniş çıkışı oynama sanılır), bırakılan sıraya eklenir ve son
 bir saniyenin **en düşük** RTT'sine bakılır. Oynama arttıkça boşaltma da yavaşlar (en çok beş kat),
 böylece yanlış alarm hızın ancak yüzde birkaçına mal olur. Program az veri istediği
 için düşen hız hattın yavaşlaması sayılmaz: önceki hız akılda tutulur ve oraya
@@ -463,9 +464,9 @@ hattın %92'sinde, sonraki %95'inde tutuyordu; bugünkü modemde küçük bir s�
 | 6 yükleme, önceki ayar | 2 | 6-9 ms | 372-376 ms | 6-9 ms | 400-405 → 24-32 ms | %98 |
 | 6 yükleme, %95 ayarı | 8 | 2-28 ms | 368-399 ms | 2-24 ms | 391-418 → 15-61 ms | %94-98 |
 | 6 indirme, önceki ayar | 2 | 6-9 ms | 52-59 ms | 6-9 ms | 56-62 → 26-27 ms | %89 |
-| 6 yükleme, bugünkü | 2 | 2-5 ms | 358-381 ms | 8-11 ms | 398-404 → 22-58 ms | %100 |
+| 6 yükleme, bugünkü | 2 | 3-7 ms | 371-378 ms | 9-14 ms | 398-401 → 19-26 ms | %98-100 |
 | 6 indirme, %95 ayarı | 8 | 2-15 ms | 47-70 ms | 2-17 ms | 50-73 → 17-34 ms | %89-95, ortanca %91 |
-| 6 indirme, bugünkü | 2 | 2-5 ms | 47-51 ms | 12-13 ms | 50-53 → 31-37 ms | %98,5 |
+| 6 indirme, bugünkü | 2 | 3-8 ms | 50-55 ms | 18-19 ms | 53-63 → 34-36 ms | %99 |
 
 Benzetimdeki kazanç gerçek aktarımlarda ancak bir kısmıyla görülür.
 
@@ -477,14 +478,14 @@ aktarımlar, BBR gibi davrananlar (ProbeRTT dahil), ve tek uzun kuyruklu bir mod
 
 | Hat | Eklenen gecikme (median) | En kötü yirmide bir | Kullanılan hız |
 | --- | --- | --- | --- |
-| 8 Mbit/s, 1 indirme | 284 → 9 ms | 298 → 21 ms | %98 → %97 |
-| 16 Mbit/s, 4 indirme | 236 → 10 ms | 248 → 24 ms | %99 → %98 |
-| 50 Mbit/s, 8 indirme | 194 → 10 ms | 199 → 23 ms | %100 → %99 |
-| 100 Mbit/s, 4 indirme | 142 → 9 ms | 149 → 21 ms | %100 → %100 |
-| 1 Mbit/s, 2 yükleme | 541 → 24 ms | 568 → 93 ms | %82 → %82 |
-| 20 Mbit/s, 6 indirme, BBR ile gönderen sunucular | 63 → 15 ms | 95 → 35 ms | %99 → %99 |
-| Telefon, 40 Mbit/s, 4 indirme | 189 → 27 ms | 199 → 57 ms | %100 → %99 |
-| 20-40 Mbit/s arasında değişen mobil hat | 272 → 13 ms | 299 → 96 ms | %99 → %95 |
+| 8 Mbit/s, 1 indirme | 284 → 10 ms | 298 → 21 ms | %98 → %97 |
+| 16 Mbit/s, 4 indirme | 236 → 10 ms | 248 → 23 ms | %99 → %99 |
+| 50 Mbit/s, 8 indirme | 194 → 10 ms | 199 → 22 ms | %100 → %99 |
+| 100 Mbit/s, 4 indirme | 142 → 8 ms | 149 → 20 ms | %100 → %100 |
+| 1 Mbit/s, 2 yükleme | 541 → 12 ms | 568 → 36 ms | %82 → %82 |
+| 20 Mbit/s, 6 indirme, BBR ile gönderen sunucular | 63 → 11 ms | 95 → 28 ms | %99 → %99 |
+| Telefon, 40 Mbit/s, 4 indirme | 189 → 18 ms | 199 → 33 ms | %100 → %98 |
+| 20-40 Mbit/s arasında değişen mobil hat | 272 → 15 ms | 299 → 98 ms | %99 → %95 |
 | Başka bir cihaz dolduruyor | 199 → 199 ms | — | bırakılır |
 
 ### 4.6 WinDivert FLOW katmanı — **yalnız pasif keşif için eklendi (R22)**
