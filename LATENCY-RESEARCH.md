@@ -456,14 +456,16 @@ bir, doluyken saniyede beş.
 **Gerçek Windows'ta ölçüm.** GitHub'ın Windows makinesinde, gerçek sürücü ve
 Cloudflare'e gerçek aktarımlarla; makinenin hattı çok hızlı olduğu için önüne
 20/5 Mbit/s hızında, tek uzun kuyruklu bir modem taklidi konarak. Önceki ayar kuyruğu
-hattın %92'sinde tutuyor ve hep aynı sıklıkta yokluyordu:
+hattın %92'sinde, sonraki %95'inde tutuyordu; bugünkü modemde küçük bir sıra bırakır:
 
 | Aktarım | Koşu | Sakin | Doluyken, kuyruksuz | Doluyken, akıllı kuyrukla | En kötü yirmide bir | Korunan hız |
 | --- | --- | --- | --- | --- | --- | --- |
 | 6 yükleme, önceki ayar | 2 | 6-9 ms | 372-376 ms | 6-9 ms | 400-405 → 24-32 ms | %98 |
-| 6 yükleme, bugünkü | 8 | 2-28 ms | 368-399 ms | 2-24 ms | 391-418 → 15-61 ms | %94-98 |
+| 6 yükleme, %95 ayarı | 8 | 2-28 ms | 368-399 ms | 2-24 ms | 391-418 → 15-61 ms | %94-98 |
 | 6 indirme, önceki ayar | 2 | 6-9 ms | 52-59 ms | 6-9 ms | 56-62 → 26-27 ms | %89 |
-| 6 indirme, bugünkü | 8 | 2-15 ms | 47-70 ms | 2-17 ms | 50-73 → 17-34 ms | %89-95, ortanca %91 |
+| 6 yükleme, bugünkü | 2 | 2-5 ms | 358-381 ms | 8-11 ms | 398-404 → 22-58 ms | %100 |
+| 6 indirme, %95 ayarı | 8 | 2-15 ms | 47-70 ms | 2-17 ms | 50-73 → 17-34 ms | %89-95, ortanca %91 |
+| 6 indirme, bugünkü | 2 | 2-5 ms | 47-51 ms | 12-13 ms | 50-53 → 31-37 ms | %98,5 |
 
 Benzetimdeki kazanç gerçek aktarımlarda ancak bir kısmıyla görülür.
 

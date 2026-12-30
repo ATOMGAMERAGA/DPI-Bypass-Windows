@@ -535,9 +535,9 @@ belirler; bunu hiçbir program düşüremez ve kart bunu yazar. Hattın hızın�
 aşamaz. Yalnız bu bilgisayarın trafiği yönetilir.
 
 **Ölçülen.** Gerçek Windows ve gerçek aktarımlarla, 20/5 Mbit/s'lik bir modem
-taklidinin arkasında, sekiz koşuda: yükleme sürerken ping 368-399 ms'den 2-24 ms'ye,
-indirme sürerken 47-70 ms'den 2-17 ms'ye indi; her seferinde hattın sakin hâlinin en
-fazla 3 ms üstüne. Yükleme hızının %94-98'i, indirme hızının %89-95'i korundu.
+taklidinin arkasında, iki koşuda: yükleme sürerken ping 358-381 ms'den 8-11 ms'ye,
+indirme sürerken 47-51 ms'den 12-13 ms'ye indi (hat boşken 2-5 ms). Yükleme hızının
+tamamı, indirme hızının %98,5'i korundu.
 Aktarımın ilk bir iki saniyesinde ping yine yükselebilir. Gerçek bir operatör
 hattında henüz ölçülmedi. Ayrıntı: [LATENCY-RESEARCH.md, 4.5](LATENCY-RESEARCH.md).
 
