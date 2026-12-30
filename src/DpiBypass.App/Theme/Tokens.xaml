@@ -74,6 +74,8 @@
     <CornerRadius x:Key="Radius.Tile">8</CornerRadius>
     <CornerRadius x:Key="Radius.Card">12</CornerRadius>
     <CornerRadius x:Key="Radius.Surface">16</CornerRadius>
+    <!-- What fills the left side of such a surface, inside its hairline. -->
+    <CornerRadius x:Key="Radius.SurfaceStart">15,0,0,15</CornerRadius>
 
     <!--
       There is deliberately no Radius.Pill here any more.
@@ -134,6 +136,7 @@
     <sys:Double x:Key="Type.Headline">26</sys:Double>
     <sys:Double x:Key="Type.Display">30</sys:Double>
     <sys:Double x:Key="Type.DisplayLarge">40</sys:Double>
+    <sys:Double x:Key="Type.Figure">56</sys:Double>
 
     <!-- ======== Motion ========
          Starting points for this app, not universal constants: micro-interactions in
@@ -162,6 +165,9 @@
     <!-- One full turn of the progress ring. Long enough not to read as frantic on a
          connection that takes a couple of seconds. -->
     <Duration x:Key="Motion.RingSpin">0:0:1.4</Duration>
+
+    <!-- The streaks behind the shield, once across, for as long as a download runs. -->
+    <Duration x:Key="Motion.Stream">0:0:2.4</Duration>
 
     <CubicEase x:Key="Motion.EaseOut" EasingMode="EaseOut" />
     <CubicEase x:Key="Motion.EaseIn" EasingMode="EaseIn" />
