@@ -1,4 +1,4 @@
-use crate::canvas::{Canvas, Colour};
+use crate::canvas::{mix, Canvas, Colour};
 use crate::sha256::Sha256;
 use crate::{Options, Stage, DAMAGED, FAILED, REFUSED};
 use std::ffi::{c_void, OsStr};
@@ -23,9 +23,12 @@ const STAGE: u32 = 0x8002;
 /// From the worker: the end, and what to exit with.
 const DONE: u32 = 0x8003;
 
-const WIDTH: f32 = 440.0;
-const HEIGHT: f32 = 180.0;
-const EDGE: f32 = 28.0;
+const WIDTH: f32 = 640.0;
+const HEIGHT: f32 = 320.0;
+/// The dark side with the shield, as wide as it is in the app's own question.
+const STAGE_WIDTH: f32 = 224.0;
+const ICON: f32 = 124.0;
+const EDGE: f32 = 32.0;
 const FRAME: u32 = 15;
 
 const SHARE_READ: u32 = 1;
@@ -203,17 +206,27 @@ struct Palette {
     title: Colour,
     text: Colour,
     track: Colour,
-    accent: Colour,
     done: Colour,
     failed: Colour,
 }
 
 const DARK: Palette = Palette {
-    back: 0x18243A, border: 0x344765, title: 0xF2F5FA, text: 0x9FAAC0, track: 0x303A50, accent: 0x4E9BFF, done: 0x4ED88A, failed: 0xFF7C70,
+    back: 0x18243A, border: 0x344765, title: 0xF2F5FA, text: 0x9FAAC0, track: 0x303A50, done: 0x4ED88A, failed: 0xFF7C70,
 };
 const LIGHT: Palette = Palette {
-    back: 0xFFFFFF, border: 0xD8DFEB, title: 0x111C2E, text: 0x5A6273, track: 0xE1E3E9, accent: 0x1D66D2, done: 0x0F7A41, failed: 0xC0392E,
+    back: 0xFFFFFF, border: 0xD8DFEB, title: 0x111C2E, text: 0x5A6273, track: 0xE1E3E9, done: 0x0F7A41, failed: 0xC0392E,
 };
+
+/// AppStage* and AppBrandBrush, which are the same in both palettes.
+const STAGE_TOP: Colour = 0x0D1526;
+const STAGE_BOTTOM: Colour = 0x162544;
+const STAGE_TEXT: Colour = 0xF2F5FA;
+const GLOW: [Colour; 2] = [0x2B8FC4, 0x2F62C8];
+const BRAND: [Colour; 2] = [0x25CBEF, 0x398AF5];
+const STREAK: Colour = 0x4E9BFF;
+/// Left, top, width and strength; the width of the stage is where they start over.
+const STREAKS: [[f32; 4]; 5] =
+    [[8.0, 74.0, 46.0, 0.3], [152.0, 104.0, 60.0, 0.6], [16.0, 138.0, 40.0, 0.6], [176.0, 164.0, 34.0, 0.3], [34.0, 192.0, 54.0, 0.4]];
 
 struct Window {
     stage: Stage,
@@ -221,6 +234,10 @@ struct Window {
     shown: f32,
     /// How far the "no idea how long" bar has travelled, in trips.
     travel: f32,
+    /// Where the streaks behind the shield are, in widths of the stage.
+    flow: f32,
+    /// What never changes, drawn once for each size: the light behind the shield is not cheap.
+    backdrop: Vec<u32>,
     still: bool,
     outlined: bool,
     palette: &'static Palette,
@@ -239,7 +256,7 @@ pub fn run(options: Options) -> i32 {
         let class = wide(CLASS);
         let instance = GetModuleHandleW(null());
         let scale = GetDpiForSystem().max(96) as f32 / 96.0;
-        let icon = icon_of(&options.app, (48.0 * scale) as i32);
+        let icon = icon_of(&options.app, (ICON * scale) as i32);
 
         RegisterClassExW(&WindowClass {
             size: size_of::<WindowClass>() as u32,
@@ -281,6 +298,8 @@ pub fn run(options: Options) -> i32 {
             stage: Stage::Asking,
             shown: 0.0,
             travel: 0.0,
+            flow: 0.0,
+            backdrop: Vec::new(),
             still: options.still || animated == 0,
             outlined: !rounded,
             palette,
@@ -435,24 +454,29 @@ extern "system" fn procedure(window: Handle, message: u32, first: usize, second:
 
 /// One frame further; false when nothing on screen changed.
 fn advance(state: &mut Window) -> bool {
+    let busy = !state.still && !matches!(state.stage, Stage::Opening | Stage::Failed);
+    if busy {
+        state.flow = (state.flow + FRAME as f32 / 2400.0) % 1.0;
+    }
     match state.stage.progress() {
         Some(target) => {
             let left = target - state.shown;
             if left.abs() < 0.0005 {
-                return false;
+                return busy;
             }
             state.shown = if state.still || left.abs() < 0.002 { target } else { state.shown + left * 0.14 };
             true
         }
-        None if state.still || state.stage == Stage::Failed => false,
         None => {
-            state.travel = (state.travel + FRAME as f32 / 1500.0) % 1.0;
-            true
+            if busy {
+                state.travel = (state.travel + FRAME as f32 / 1500.0) % 1.0;
+            }
+            busy
         }
     }
 }
 
-unsafe fn paint(window: Handle, state: &Window) {
+unsafe fn paint(window: Handle, state: &mut Window) {
     let mut paint = std::mem::zeroed::<Paint>();
     let screen = BeginPaint(window, &mut paint);
     let mut area = Rect::default();
@@ -467,7 +491,13 @@ unsafe fn paint(window: Handle, state: &Window) {
     if !bitmap.is_null() && width > 0 && height > 0 {
         let previous = SelectObject(dc, bitmap);
         let pixels = std::slice::from_raw_parts_mut(bits, (width * height) as usize);
-        draw_bars(&mut Canvas { pixels, width: width as usize }, state, scale, height as f32);
+        if state.backdrop.len() != pixels.len() {
+            state.backdrop = vec![0; pixels.len()];
+            let mut canvas = Canvas { pixels: &mut state.backdrop, width: width as usize };
+            draw_backdrop(&mut canvas, state.palette, state.outlined, scale, height as f32);
+        }
+        pixels.copy_from_slice(&state.backdrop);
+        draw_bars(&mut Canvas { pixels, width: width as usize }, state, scale);
         draw_content(dc, state, scale);
         GdiFlush();
         BitBlt(screen, 0, 0, width, height, dc, 0, 0, 0x00CC_0020);
@@ -478,29 +508,61 @@ unsafe fn paint(window: Handle, state: &Window) {
     EndPaint(window, &paint);
 }
 
-fn draw_bars(canvas: &mut Canvas, state: &Window, scale: f32, height: f32) {
-    let palette = state.palette;
+fn draw_backdrop(canvas: &mut Canvas, palette: &Palette, outlined: bool, scale: f32, height: f32) {
     let width = canvas.width as f32;
-    canvas.clear(if state.outlined { palette.border } else { palette.back });
-    if state.outlined {
-        canvas.bar(1.0, 1.0, width - 2.0, height - 2.0, 0.0, palette.back);
+    canvas.bar(0.0, 0.0, width, height, 0.0, palette.back);
+
+    let stage = STAGE_WIDTH * scale;
+    for y in 0..height as usize {
+        let down = y as f32 / height;
+        for x in 0..(stage as usize).min(canvas.width) {
+            let across = x as f32 / stage;
+            let base = mix(STAGE_TOP, STAGE_BOTTOM, across * 0.25 + down * 0.75);
+            // Brightest behind the shield, and gone before it reaches the top and the bottom.
+            let away = ((across - 0.5) / 0.95).hypot((down - 0.4) / 0.56).min(1.0);
+            let light = 1.0 - away;
+            canvas.pixels[y * canvas.width + x] = mix(base, mix(GLOW[1], GLOW[0], light * light), light * 0.55);
+        }
     }
 
-    let (left, top, full, thick) = (EDGE * scale, 118.0 * scale, width - 2.0 * EDGE * scale, 6.0 * scale);
-    let mut bar = |from: f32, to: f32, colour| {
-        canvas.bar(left + full * from, top, full * (to - from), thick, thick / 2.0, colour);
+    if outlined {
+        let line = scale.max(1.0).floor();
+        canvas.bar(0.0, 0.0, width, line, 0.0, palette.border);
+        canvas.bar(0.0, height - line, width, line, 0.0, palette.border);
+        canvas.bar(0.0, 0.0, line, height, 0.0, palette.border);
+        canvas.bar(width - line, 0.0, line, height, 0.0, palette.border);
+    }
+}
+
+fn draw_bars(canvas: &mut Canvas, state: &Window, scale: f32) {
+    let palette = state.palette;
+    for [left, top, length, strength] in STREAKS {
+        let left = (left + state.flow * STAGE_WIDTH) % STAGE_WIDTH;
+        // Out at the edge of the stage rather than over the words.
+        let shown = length.min(STAGE_WIDTH - left);
+        canvas.shape(left * scale, top * scale, shown * scale, 4.0 * scale, 2.0 * scale, |at| (STREAK, at * shown / length * strength));
+        if shown < length {
+            let rest = length - shown;
+            canvas.shape(0.0, top * scale, rest * scale, 4.0 * scale, 2.0 * scale, |at| (STREAK, (shown + at * rest) / length * strength));
+        }
+    }
+
+    let (left, top, thick) = ((STAGE_WIDTH + EDGE) * scale, 236.0 * scale, 8.0 * scale);
+    let full = canvas.width as f32 - left - EDGE * scale;
+    let mut bar = |from: f32, to: f32, colours: [Colour; 2]| {
+        canvas.shape(left + full * from, top, full * (to - from), thick, thick / 2.0, |at| (mix(colours[0], colours[1], at), 1.0));
     };
-    bar(0.0, 1.0, if state.stage == Stage::Failed { palette.failed } else { palette.track });
+    bar(0.0, 1.0, if state.stage == Stage::Failed { [palette.failed; 2] } else { [palette.track; 2] });
     match state.stage {
         Stage::Failed => {}
-        Stage::Opening => bar(0.0, state.shown, palette.done),
-        Stage::Copying(_) => bar(0.0, state.shown, palette.accent),
+        Stage::Opening => bar(0.0, state.shown, [palette.done; 2]),
+        Stage::Copying(_) => bar(0.0, state.shown, BRAND),
         _ if state.still => {}
         _ => {
             // Eases in at one end and out at the other, and is cut at both.
             let eased = state.travel * state.travel * (3.0 - 2.0 * state.travel);
             let head = eased * 1.35;
-            bar((head - 0.35).max(0.0), head.min(1.0), palette.accent);
+            bar((head - 0.35).max(0.0), head.min(1.0), BRAND);
         }
     }
 }
@@ -508,7 +570,7 @@ fn draw_bars(canvas: &mut Canvas, state: &Window, scale: f32, height: f32) {
 unsafe fn draw_content(dc: Handle, state: &Window, scale: f32) {
     let at = |value: f32| (value * scale).round() as i32;
     if !state.icon.is_null() {
-        DrawIconEx(dc, at(EDGE), at(28.0), state.icon, at(48.0), at(48.0), 0, null_mut(), 3);
+        DrawIconEx(dc, at((STAGE_WIDTH - ICON) / 2.0), at(68.0), state.icon, at(ICON), at(ICON), 0, null_mut(), 3);
     }
 
     SetBkMode(dc, 1);
@@ -524,15 +586,19 @@ unsafe fn draw_content(dc: Handle, state: &Window, scale: f32) {
         DeleteObject(font);
     };
 
-    let (palette, right) = (state.palette, WIDTH - EDGE);
+    let (palette, left, right) = (state.palette, STAGE_WIDTH + EDGE, WIDTH - EDGE);
     let words = 0x10 | 0x800; // wraps, and "&" is a letter
-    write(state.stage.title(), 20.0, true, palette.title, 92.0, 26.0, right, 54.0, words);
-    write(state.stage.detail(), 14.0, false, palette.text, 92.0, 56.0, right, 100.0, words);
     if !state.version.is_empty() {
-        write(&format!("Sürüm {}", state.version), 12.0, false, palette.text, EDGE, 136.0, right, 156.0, words);
+        write(&format!("Sürüm {}", state.version), 17.0, true, STAGE_TEXT, 8.0, 216.0, STAGE_WIDTH - 8.0, 242.0, words | 1);
     }
-    if let Stage::Copying(_) = state.stage {
-        write(&format!("%{:.0}", state.shown * 100.0), 12.0, true, palette.title, EDGE, 136.0, right, 156.0, words | 2);
+    // A figure while there is one, and otherwise the words in its place.
+    if state.stage.progress().is_some() {
+        write(&format!("%{:.0}", state.shown * 100.0), 56.0, true, palette.title, left - 2.0, 62.0, right, 134.0, words);
+        write(state.stage.title(), 19.0, true, palette.title, left, 142.0, right, 170.0, words);
+        write(state.stage.detail(), 14.0, false, palette.text, left, 172.0, right, 224.0, words);
+    } else {
+        write(state.stage.title(), 26.0, true, palette.title, left, 118.0, right, 154.0, words);
+        write(state.stage.detail(), 14.0, false, palette.text, left, 162.0, right, 224.0, words);
     }
 }
 

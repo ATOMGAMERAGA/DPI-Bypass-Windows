@@ -964,6 +964,22 @@ internal static class UiLayoutSelfTest
         }
 
         viewModel.PreviewConnection(ConnectionPhase.Ready);
+
+        // The streaks run with the download and are back in their place after it.
+        var update = new AppUpdate(new Version(1, 1, 0, 210), 87_031_808, new string('0', 64), []);
+        var streaks = (FrameworkElement)window.FindName("UpdateStreaks");
+        double StreaksAt() => streaks.TranslatePoint(new Point(), (UIElement)streaks.Parent).X;
+        viewModel.PreviewUpdate(UpdateStage.Available, update);
+        window.UpdateLayout();
+        var (home, farthest) = (StreaksAt(), double.MinValue);
+        viewModel.PreviewUpdate(UpdateStage.Downloading, update, 0.42);
+        Pump(300, () => farthest = Math.Max(farthest, StreaksAt()));
+        Require(farthest > home + 5, "Nothing moves while an update is downloaded.");
+        viewModel.PreviewUpdate(UpdateStage.Ready, update);
+        Pump(60, () => { });
+        Require(Math.Abs(StreaksAt() - home) < 0.01, "The streaks are still running after the download.");
+        viewModel.PreviewUpdate(UpdateStage.None);
+
         Motion.Wanted = false;
         window.UpdateLayout();
     }

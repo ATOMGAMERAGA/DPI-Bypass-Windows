@@ -12,6 +12,8 @@ satır en çok 200 karakter. "Neler yapar" listesi yalnızca GitHub sayfasında 
 - Ping için ağ kartının indirmeyi hızlandıran özelliği artık kapatılmıyor.
 - "İnternet hızlandırma" programlarının bozduğu Windows hız ayarlarından daha fazlası bulunuyor ve tek düğmeyle düzeltiliyor.
 - Sık girdiğin sitelerin adresi süresi dolmadan yenileniyor; sayfalar beklemeden açılıyor.
+- Güncelleme penceresi baştan tasarlandı: yenilikler daha rahat okunuyor, indirme yüzdesi büyükçe görünüyor.
+- Güncelleme kurulurken çıkan pencere de aynı yeni görünüme kavuştu.
 
 ## Neler yapar
 
