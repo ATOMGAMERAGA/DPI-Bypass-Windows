@@ -7,6 +7,7 @@ using DpiBypass.Core.Interop;
 using DpiBypass.Core.Logging;
 using DpiBypass.Core.MobileHotspot;
 using DpiBypass.Core.Network;
+using DpiBypass.Core.Startup;
 using DpiBypass.Core.Vodafone;
 
 namespace DpiBypass.Core;
@@ -127,6 +128,7 @@ public sealed partial class ProtectionService
     /// <summary>Whether the hotspot rule should be up for the network in front of us.</summary>
     private bool VodafoneModeWanted(NetworkFingerprint network)
         => Settings.VodafoneModeEnabled
+            && !StoreEdition.IsCurrent
             && network.IsOnline
             && Settings.VodafoneNetworkRegistered(network);
 

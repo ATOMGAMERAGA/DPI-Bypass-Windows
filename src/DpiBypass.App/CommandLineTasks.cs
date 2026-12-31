@@ -214,6 +214,12 @@ internal static class CommandLineTasks
             return true;
         }
 
+        // Setup's housekeeping, and a Store copy has no Setup: none of it may register anything.
+        if (StoreEdition.IsCurrent && verb is "install-autostart" or "uninstall-autostart" or "remember-permission" or "forget-permission")
+        {
+            return true;
+        }
+
         switch (verb)
         {
             // --- installer and uninstaller ---------------------------------------

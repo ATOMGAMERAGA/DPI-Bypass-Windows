@@ -3,32 +3,68 @@ name: store-package
 on:
   push:
     branches: ['store/**']
+    paths-ignore: ['store/screenshots/**', '**.md']
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: store-${{ github.ref }}
   cancel-in-progress: true
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
 jobs:
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: ./tools/fetch-windivert.ps1
+        shell: pwsh
+      - run: cargo build --locked --release --target x86_64-pc-windows-msvc
+        working-directory: native
+      - name: Every test of the app
+        shell: pwsh
+        env:
+          DPIBYPASS_REQUIRE_NATIVE: '1'
+          DPIBYPASS_DRIVER_TESTS: '1'
+        run: dotnet test tests/DpiBypass.Tests/DpiBypass.Tests.csproj -c Release --logger "console;verbosity=minimal"
   pack:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: The released build, packed
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: ./tools/fetch-windivert.ps1
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Build and pack
+        shell: pwsh
         run: |
-          gh release download --repo $env:GITHUB_REPOSITORY --pattern 'DpiBypass-Portable-*.zip' --dir $env:RUNNER_TEMP
-          Expand-Archive (Get-ChildItem $env:RUNNER_TEMP -Filter 'DpiBypass-Portable-*.zip').FullName "$env:RUNNER_TEMP/publish"
-          ./store/build-msix.ps1 -Publish "$env:RUNNER_TEMP/publish" -Out "$env:RUNNER_TEMP/store" -Version 1.1.346
+          [xml] $props = Get-Content Directory.Build.props
+          $prefix = $props.Project.PropertyGroup.VersionPrefix | Where-Object { $_ } | Select-Object -First 1
+          # Counts up with every run, as the Store wants; its own fourth number stays 0.
+          $build = 1000 + ${{ github.run_number }}
+          $env:DPIBYPASS_VERSION = "$prefix.$build"
+          Push-Location native
+          cargo build --locked --release --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { throw 'Rust build failed' }
+          Pop-Location
+          $version = $env:DPIBYPASS_VERSION
+          dotnet publish src/DpiBypass.App/DpiBypass.App.csproj -c Release -o "$env:RUNNER_TEMP/publish" -p:Version=$version -p:FileVersion=$version -p:AssemblyVersion=$version -p:InformationalVersion=$version
+          if ($LASTEXITCODE) { throw 'publish failed' }
+          $two = $prefix.Split('.')[0..1] -join '.'
+          ./store/build-msix.ps1 -Publish "$env:RUNNER_TEMP/publish" -Out "$env:RUNNER_TEMP/store" -Version "$two.$build"
       - uses: actions/upload-artifact@v4
         with:
           name: store-package
           path: ${{ runner.temp }}/store/*.msix
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 90
   use:
     needs: pack
     strategy:
@@ -36,7 +72,7 @@ jobs:
       matrix:
         part: [driver, app, removed]
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -45,7 +81,7 @@ jobs:
           path: ${{ runner.temp }}/store
       - name: Use it
         shell: pwsh
-        timeout-minutes: 7
+        timeout-minutes: 5
         run: ./store/test-msix.ps1 -Package (Get-ChildItem "$env:RUNNER_TEMP/store" -Filter *.msix).FullName -Part ${{ matrix.part }} -Shots "$env:RUNNER_TEMP/shots"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -53,4 +89,4 @@ jobs:
           name: shots-${{ matrix.part }}
           path: ${{ runner.temp }}/shots/*.png
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 14

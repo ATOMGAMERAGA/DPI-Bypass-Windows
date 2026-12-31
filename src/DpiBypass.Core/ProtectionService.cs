@@ -8,6 +8,7 @@ using DpiBypass.Core.Logging;
 using DpiBypass.Core.MobileHotspot;
 using DpiBypass.Core.Network;
 using DpiBypass.Core.Network.SmartQueue;
+using DpiBypass.Core.Startup;
 using DpiBypass.Core.Vodafone;
 
 namespace DpiBypass.Core;
@@ -188,6 +189,9 @@ public sealed partial class ProtectionService : IProtectionController
 
     private DohResolver? _resolver;
     private DnsProxyServer? _dnsProxy;
+
+    /// <summary>Only in a Store copy, which answers lookups without changing the name servers.</summary>
+    private DnsDivert? _dnsDivert;
     private DnsConfigurator? _dnsConfigurator;
 
     /// <summary>
@@ -396,7 +400,9 @@ public sealed partial class ProtectionService : IProtectionController
     /// <summary>The DNS mode that could not be written because no adapter was up.</summary>
     private DnsMode? _deferredDnsMode;
 
-    public DnsMode ActiveDnsMode => _dnsConfigurator?.CurrentMode ?? DnsMode.SystemDefault;
+    public DnsMode ActiveDnsMode => _dnsDivert is { IsRunning: true }
+        ? DnsMode.EncryptedLoopback
+        : _dnsConfigurator?.CurrentMode ?? DnsMode.SystemDefault;
 
     public string? DnsProviderInUse => _resolver?.ActiveProvider;
 
@@ -985,6 +991,12 @@ public sealed partial class ProtectionService : IProtectionController
             _dnsProxy = null;
         }
 
+        if (StoreEdition.IsCurrent)
+        {
+            await ConfigureStoreDnsAsync(mode, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         if (mode == DnsMode.EncryptedLoopback)
         {
             _dnsProxy = CreateDnsProxy();
@@ -1027,6 +1039,32 @@ public sealed partial class ProtectionService : IProtectionController
             throw new InvalidOperationException("DNS ayarı değiştirilemedi. Açık bir VPN ya da güvenlik programı engelliyor olabilir; kapatıp yeniden dene.");
         }
         Volatile.Write(ref _dnsWrittenForIpv6Drop, ipv6Blocked ? 1 : 0);
+    }
+
+    /// <summary>
+    /// Encrypts lookups through the driver, for a copy that Windows may remove at any moment.
+    /// </summary>
+    private async Task ConfigureStoreDnsAsync(DnsMode mode, CancellationToken cancellationToken)
+    {
+        // A copy from Setup may have been here before and left something to put back.
+        await _dnsConfigurator!.RestoreAsync(cancellationToken).ConfigureAwait(false);
+
+        _dnsDivert?.Dispose();
+        _dnsDivert = null;
+        if (mode == DnsMode.SystemDefault)
+        {
+            return;
+        }
+
+        // Never listening: it is the cache and the resolver behind the filter.
+        var proxy = CreateDnsProxy();
+        _dnsProxy = proxy;
+        var divert = new DnsDivert(proxy.ResolveAsync, AppLog.InfoSink);
+        divert.Start();
+        _dnsDivert = divert;
+
+        // What Windows remembers from before may be the operator's forged answers.
+        await DnsConfigurator.FlushCacheAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1555,7 +1593,7 @@ public sealed partial class ProtectionService : IProtectionController
         ReportSave(_store.Save(Settings), "ayarlar");
 
         var hosts = await Task
-            .Run(() => _hostsBlocklist.Apply(enabled, LunarAdBlock.HostsFileNames), cancellationToken)
+            .Run(() => StoreEdition.IsCurrent ? (HostsBlocklistResult?)null : _hostsBlocklist.Apply(enabled, LunarAdBlock.HostsFileNames), cancellationToken)
             .ConfigureAwait(false);
 
         try
@@ -1591,7 +1629,9 @@ public sealed partial class ProtectionService : IProtectionController
     /// copy of the settings is not left behind on this one.
     /// </remarks>
     public LunarAdBlockState SyncLunarAdBlock()
-        => DescribeLunarAdBlock(_hostsBlocklist.Apply(Settings.BlockLunarAds, LunarAdBlock.HostsFileNames));
+        => DescribeLunarAdBlock(StoreEdition.IsCurrent
+            ? null
+            : _hostsBlocklist.Apply(Settings.BlockLunarAds, LunarAdBlock.HostsFileNames));
 
     /// <summary>Where the two layers of the advertisement block actually stand.</summary>
     public LunarAdBlockState DescribeLunarAdBlock()
@@ -1732,6 +1772,9 @@ public sealed partial class ProtectionService : IProtectionController
 
         _portMap?.Dispose();
         _portMap = null;
+
+        _dnsDivert?.Dispose();
+        _dnsDivert = null;
 
         // DNS must go back before the proxy dies, or the machine is left pointing
         // at a socket nobody is listening on.

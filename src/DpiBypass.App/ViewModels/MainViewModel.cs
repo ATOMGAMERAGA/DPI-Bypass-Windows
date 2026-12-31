@@ -309,6 +309,9 @@ public sealed partial class MainViewModel : ObservableObject
                 "DNS ayarların değiştirilmez. Operatörün site adreslerini değiştiriyorsa siteler yine açılmayabilir."),
         ];
 
+        // That one works by changing Windows' name servers, which a Store copy never does.
+        if (StoreEdition.IsCurrent) DnsOptions = [.. DnsOptions.Where(option => option.Mode != DnsMode.PublicResolvers)];
+
         ScopeOptions =
         [
             new ScopeOption(
@@ -477,7 +480,7 @@ public sealed partial class MainViewModel : ObservableObject
         // answerable for themselves. A fault here used to disappear with the task and
         // leave the two summaries reading "Aranıyor…" for the life of the process.
         _ = LoadInstalledAppsAsync();
-        if (integrationEnabled) _ = LoadAutoStartStateAsync();
+        if (integrationEnabled && !StoreEdition.IsCurrent) _ = LoadAutoStartStateAsync();
     }
 
     public ObservableCollection<IspOption> IspOptions { get; }
@@ -1047,6 +1050,15 @@ public sealed partial class MainViewModel : ObservableObject
             Raise();
         }
     }
+
+    /// <summary>A copy from the Microsoft Store: Windows updates it, starts it at logon and removes it.</summary>
+    public bool IsStoreEdition => StoreEdition.IsCurrent;
+
+    public bool IsSetupEdition => !StoreEdition.IsCurrent;
+
+    /// <summary>The switch for starting at logon belongs to Windows in a Store copy.</summary>
+    public RelayCommand OpenStartupSettingsCommand { get; } = new(() =>
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(StoreEdition.StartupSettings) { UseShellExecute = true })?.Dispose());
 
     public bool StartWithWindows
     {

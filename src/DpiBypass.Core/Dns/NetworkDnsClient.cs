@@ -56,16 +56,25 @@ internal static class NetworkDnsClient
     {
         using var socket = new Socket(server.AddressFamily, SocketType.Dgram, ProtocolType.Udp);
         await socket.ConnectAsync(server, cancellationToken).ConfigureAwait(false);
-        await socket.SendAsync(query, SocketFlags.None, cancellationToken).ConfigureAwait(false);
-
-        var buffer = new byte[65535];
-        while (true)
+        var port = ((IPEndPoint)socket.LocalEndPoint!).Port;
+        DnsDivert.OwnQuestions.Add(port);
+        try
         {
-            var length = await socket.ReceiveAsync(buffer, SocketFlags.None, cancellationToken).ConfigureAwait(false);
-            if (IsAnswer(query, buffer.AsSpan(0, length)))
+            await socket.SendAsync(query, SocketFlags.None, cancellationToken).ConfigureAwait(false);
+
+            var buffer = new byte[65535];
+            while (true)
             {
-                return buffer[..length];
+                var length = await socket.ReceiveAsync(buffer, SocketFlags.None, cancellationToken).ConfigureAwait(false);
+                if (IsAnswer(query, buffer.AsSpan(0, length)))
+                {
+                    return buffer[..length];
+                }
             }
+        }
+        finally
+        {
+            DnsDivert.OwnQuestions.Remove(port);
         }
     }
 

@@ -914,7 +914,8 @@
                             </StackPanel>
                         </Border>
 
-                        <Border Style="{StaticResource CardStyle}" Margin="0,12,0,0">
+                        <Border Style="{StaticResource CardStyle}" Margin="0,12,0,0"
+                                Visibility="{Binding IsSetupEdition, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
                             <StackPanel>
                                 <TextBlock Text="Deneysel" Style="{StaticResource SectionTitleStyle}" />
                                 <TextBlock Style="{StaticResource CaptionStyle}"
@@ -975,10 +976,12 @@
                                     MinWidth="190"
                                     Style="{StaticResource SecondaryActionButtonStyle}"
                                     Tag="{Binding ElementName=VodafoneSection}"
+                                    Visibility="{Binding IsSetupEdition, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
                                     Click="OnJumpToSection" />
                         </WrapPanel>
 
-                        <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+                        <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12"
+                                Visibility="{Binding IsSetupEdition, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
                             <StackPanel>
                                 <TextBlock Text="Güncellemeler" Style="{StaticResource SectionTitleStyle}" />
                                 <TextBlock Text="{Binding InstalledVersionText, Mode=OneWay}" Style="{StaticResource CaptionStyle}" />
@@ -1009,7 +1012,17 @@
                                           BorderThickness="0"
                                           infra:ActionButton.Description="Bilgisayar açıldığında uygulama da açılır. Yönetici izni yalnızca ilk kez sorulur."
                                           Style="{StaticResource SettingSwitchStyle}"
+                                          Visibility="{Binding IsSetupEdition, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
                                           IsChecked="{Binding StartWithWindows, Mode=TwoWay}" />
+                                <!-- Windows owns this switch for a Store app. -->
+                                <Button Content="Windows açılışında başlat"
+                                        MinWidth="200"
+                                        Margin="0,12,0,4"
+                                        HorizontalAlignment="Left"
+                                        Style="{StaticResource SecondaryActionButtonStyle}"
+                                        AutomationProperties.HelpText="Windows ayarlarındaki Başlangıç uygulamaları sayfasını açar."
+                                        Visibility="{Binding IsStoreEdition, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
+                                        Command="{Binding OpenStartupSettingsCommand}" />
                                 <TextBlock Text="{Binding AutoStartProblem, Mode=OneWay}"
                                            Tag="error"
                                            Style="{StaticResource SeverityStatusLineStyle}"
@@ -1019,6 +1032,7 @@
                                 <CheckBox Content="Açılışta pencere gösterme"
                                           infra:ActionButton.Description="Uygulama saatin yanındaki simgede çalışır. Pencereyi açmak için o simgeye çift tıkla."
                                           Style="{StaticResource SettingSwitchStyle}"
+                                          Visibility="{Binding IsSetupEdition, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
                                           IsChecked="{Binding StartMinimised, Mode=TwoWay}" />
                                 <CheckBox Content="Uygulama açılınca korumayı da aç"
                                           Style="{StaticResource SettingSwitchStyle}"
@@ -1048,7 +1062,8 @@
                              Same shape: what network you are on, what the mode is doing
                              here, one button, then the findings as cards. The raw report
                              lives under "Teknik ayrıntılar" and is never parsed. -->
-                        <Border x:Name="VodafoneSection" Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+                        <Border x:Name="VodafoneSection" Style="{StaticResource CardStyle}" Margin="0,0,0,12"
+                                Visibility="{Binding IsSetupEdition, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
                             <StackPanel>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
@@ -1960,7 +1975,8 @@
                              Above the fold on purpose: it is a switch, not a section, and
                              it belongs next to name resolution because that is the only
                              thing it touches. Nothing here is on the packet path. -->
-                        <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+                        <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12"
+                                Visibility="{Binding IsSetupEdition, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
                             <StackPanel>
                                 <Grid>
                                     <Grid.ColumnDefinitions>

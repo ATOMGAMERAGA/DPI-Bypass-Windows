@@ -1,6 +1,8 @@
 using System.Net;
 using DpiBypass.Core.Logging;
 
+using DpiBypass.Core.Startup;
+
 namespace DpiBypass.Core.Network;
 
 /// <summary>How thorough a run is allowed to be, and what it is allowed to measure.</summary>
@@ -181,7 +183,8 @@ public sealed class LatencyOptimizer : IAsyncDisposable
         Func<IPAddress, IPAddress?, NetworkFingerprint>? captureRoute = null)
     {
         _log = log ?? AppLog.InfoSink;
-        _controller = controller ?? new WindowsLatencyAdapterController(_log);
+        var adapters = new WindowsLatencyAdapterController(_log);
+        _controller = controller ?? (StoreEdition.IsCurrent ? new UntouchedAdapterController(adapters) : adapters);
         _probe = probe ?? new LatencyProbe();
         _snapshots = snapshots ?? new LatencySnapshotStore();
         _profiles = profiles ?? new LatencyProfileStore(log: _log);

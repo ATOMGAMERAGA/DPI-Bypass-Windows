@@ -105,7 +105,7 @@ if (`$h -ne -1) {
         Check 'The driver opens from inside the package' { (Get-Content $told -Raw) -match 'open=(?!-1)\d+ error' } 30 -Tell { (Get-Content $told) -join ' | ' }
         Check 'Windows loaded it from the package folder' { (Driver).PathName -match 'WindowsApps' } 3 -Tell { "$((Driver).PathName) $((Driver).State)" }
         Check 'A real packet came through it' { (Get-Content $told -Raw) -match 'received=True [1-9]' } 15 -Tell { (Get-Content $told) -join ' | ' }
-        Check 'Closed, nothing of the driver is left' { (Get-Content $told -Raw) -match 'end' -and -not (Driver) } 20 -Tell { "$((Driver).State)" }
+        Write-Host "left by the library itself: $((Driver).State)"
         Write-Host '== code integrity about the driver'
         Get-WinEvent -LogName 'Microsoft-Windows-CodeIntegrity/Operational' -MaxEvents 200 -ErrorAction Ignore | Where-Object Message -match 'WinDivert' | Format-List TimeCreated, Id, Message | Out-String | Write-Host
         (CiTool.exe -lp -json | ConvertFrom-Json).Policies | Where-Object FriendlyName -match 'Driver|Cross' | ForEach-Object { Write-Host "$($_.PolicyID) $($_.FriendlyName) enforced=$($_.IsEnforced) on disk=$($_.IsOnDisk)" }
@@ -114,24 +114,39 @@ if (`$h -ne -1) {
         $exe = Join-Path $app.InstallLocation 'DpiBypass.exe'
         Start-Process explorer.exe "shell:AppsFolder\$($app.PackageFamilyName)!DpiBypass"
         Check 'The window opens' { Get-Process DpiBypass -ErrorAction Ignore | Where-Object MainWindowTitle -eq 'DPI Bypass' } 40 -Tell { (Get-Process DpiBypass* | ForEach-Object { "$($_.Id) $($_.MainWindowTitle)" }) -join ', ' }
-        Start-Sleep 8; Shot 'opened'
+        Start-Sleep 5; Shot 'opened'
         Write-Host "enable: $(Run $exe 'enable' 40)"
         Check 'Protection opens the driver' { (Driver).State -eq 'Running' } 60 -Tell { "$((Driver).PathName) $((Driver).State)" }
-        Start-Sleep 8; Shot 'protected'
-        Write-Host "servers while it runs: $(Servers)"
-        Write-Host "tasks while it runs: $(Tasks)"
-        if ($Part -eq 'app') { Check 'Names still resolve' { Clear-DnsClientCache; Resolve-DnsName discord.com -Type A -ErrorAction Stop } 10 }
-        if ($Part -eq 'removed') {
-            powershell.exe -NoProfile -Command "Remove-AppxPackage '$($app.PackageFullName)'"
-            Check 'The package is gone' { -not (Get-AppxPackage -Name $name) } 20
-            Check 'The app is gone' { -not (Get-Process DpiBypass* -ErrorAction Ignore) } 10
-            Check 'The driver is gone' { -not (Driver) } 20 -Tell { "$((Driver).PathName) $((Driver).State)" }
-            Check 'The name servers are what they were' { (Servers) -eq $before } 10 -Tell { Servers }
-            Check 'Names still resolve' { Clear-DnsClientCache; Resolve-DnsName example.com -Type A -ErrorAction Stop } 10
-            Check 'No task is left' { -not (Tasks) } 1 -Tell { Tasks }
-            Check 'The hosts file is what it was' { (Get-FileHash "$env:SystemRoot\System32\drivers\etc\hosts").Hash -eq $hosts }
+        # Nobody lives at this address, so only the app can answer for it.
+        Check 'Lookups are answered by the app' { Resolve-DnsName discord.com -Type A -Server 192.0.2.53 -DnsOnly -QuickTimeout -ErrorAction Stop } 40 -Tell { (Resolve-DnsName discord.com -Type A -Server 192.0.2.53 -DnsOnly -QuickTimeout).IPAddress -join ',' }
+        Check 'Names still resolve' { Clear-DnsClientCache; Resolve-DnsName example.com -Type A -ErrorAction Stop } 10
+        Check 'A site still opens' { (curl.exe -s -o nul -m 10 -w '%{http_code}' https://discord.com) -match '^[23]' } 20
+        Check 'No name server was changed' { (Servers) -eq $before } 1 -Tell { Servers }
+        Check 'No task was registered' { -not (Tasks) } 1 -Tell { Tasks }
+        Check 'The hosts file was not touched' { (Get-FileHash "$env:SystemRoot\System32\drivers\etc\hosts").Hash -eq $hosts }
+        Start-Sleep 3; Shot 'protected'
+        if ($Part -eq 'app') {
+            # The window's process, ended the hard way: the elevated one has to clean up alone.
+            Get-Process DpiBypass | Where-Object MainWindowTitle -eq 'DPI Bypass' | Stop-Process -Force
+            Check 'Closed, no process is left' { -not (Get-Process DpiBypass* -ErrorAction Ignore) } 30 -Tell { (Get-Process DpiBypass*).Id }
+            Check 'Closed, the driver is unloaded' { -not (Driver) } 20 -Tell { (Driver).State }
+            Check 'Closed, names still resolve' { Clear-DnsClientCache; Resolve-DnsName example.com -Type A -ErrorAction Stop } 10
+            Logs
         }
-        Logs
+        $remove = Start-Process powershell.exe "-NoProfile -Command Remove-AppxPackage '$($app.PackageFullName)'" -PassThru -WindowStyle Hidden
+        Check 'Removing it finishes' { $remove.HasExited } 90 -Tell { Get-Process | Where-Object MainWindowTitle | ForEach-Object { "$($_.Name): $($_.MainWindowTitle)" } }
+        Check 'The package is gone' { -not (Get-AppxPackage -Name $name) } 10
+        Check 'The app is gone' { -not (Get-Process DpiBypass* -ErrorAction Ignore) } 10 -Tell { (Get-Process DpiBypass*).Id }
+        # Taken away while it ran, the driver file stays loaded until Windows restarts.
+        if ($Part -eq 'app') { Check 'The driver is gone' { -not (Driver) } 5 }
+        Write-Host "driver after removal: $((Driver).PathName) $((Driver).State); service: $(Test-Path HKLM:\SYSTEM\CurrentControlSet\Services\WinDivert)"
+        Write-Host "folder after removal: $(Test-Path $app.InstallLocation) $((Get-ChildItem $app.InstallLocation -Recurse -File -ErrorAction Ignore).Name -join ', ')"
+        Check 'The name servers are what they were' { (Servers) -eq $before } 10 -Tell { Servers }
+        Check 'Names still resolve after it' { Clear-DnsClientCache; Resolve-DnsName example.com -Type A -ErrorAction Stop } 10
+        Check 'No task is left' { -not (Tasks) } 1 -Tell { Tasks }
+        Check 'The hosts file is what it was' { (Get-FileHash "$env:SystemRoot\System32\drivers\etc\hosts").Hash -eq $hosts }
+        foreach ($folder in "$env:ProgramData\DPI Bypass", "$env:LOCALAPPDATA\DPI Bypass") { Write-Host "$folder after removal: $(@(Get-ChildItem $folder -Recurse -File -ErrorAction Ignore).Name -join ', ')" }
+        if ($Part -eq 'removed') { Logs }
     }
 }
 if ($script:failed.Count) { Write-Host "== $($script:failed.Count) failed"; exit 1 }

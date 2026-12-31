@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using DpiBypass.App.Infrastructure;
 using DpiBypass.Core.Logging;
+using DpiBypass.Core.Startup;
 using DpiBypass.Core.Updates;
 
 namespace DpiBypass.App.ViewModels;
@@ -176,6 +177,7 @@ public sealed partial class MainViewModel
     /// <summary>Looks for a new version now and then, for as long as the app runs.</summary>
     public async Task WatchForUpdatesAsync()
     {
+        if (StoreEdition.IsCurrent) return;
         try
         {
             await Task.Delay(UpdateSchedule.First, _updatesClosed.Token).ConfigureAwait(true);

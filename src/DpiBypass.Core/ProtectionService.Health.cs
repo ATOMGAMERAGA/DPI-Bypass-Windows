@@ -7,6 +7,7 @@ using DpiBypass.Core.Interop;
 using DpiBypass.Core.Logging;
 using DpiBypass.Core.MobileHotspot;
 using DpiBypass.Core.Network;
+using DpiBypass.Core.Startup;
 using DpiBypass.Core.Vodafone;
 
 namespace DpiBypass.Core;
@@ -447,6 +448,12 @@ public sealed partial class ProtectionService
             return;
         }
 
+        if (StoreEdition.IsCurrent)
+        {
+            await RestartDnsDivertIfNeededAsync(now, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         if (proxy.IsHealthy)
         {
             _dnsProxyRecovery.NoteHealthy(now);
@@ -489,6 +496,36 @@ public sealed partial class ProtectionService
             + "makinenin kendi çözümleyicileri geri yükleniyor.");
 
         await FallBackToSystemDnsAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The same for a Store copy. A filter that ended has let the questions through to the
+    /// network's own server, so nothing is broken meanwhile; they are only not encrypted.
+    /// </summary>
+    private async Task RestartDnsDivertIfNeededAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (_dnsDivert is { IsRunning: true })
+        {
+            _dnsProxyRecovery.NoteHealthy(now);
+            return;
+        }
+
+        if (!_dnsProxyRecovery.ShouldAttempt(now))
+        {
+            return;
+        }
+
+        AppLog.Warning("Şifreli DNS süzgeci kapandı; yeniden açılıyor.");
+        try
+        {
+            await ConfigureStoreDnsAsync(Settings.DnsMode, cancellationToken).ConfigureAwait(false);
+            _dnsProxyRecovery.RecordAttempt(now, true);
+        }
+        catch (WinDivertException exception)
+        {
+            _dnsProxyRecovery.RecordAttempt(now, false);
+            AppLog.Error("Şifreli DNS süzgeci açılamadı", exception);
+        }
     }
 
     /// <summary>

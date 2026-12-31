@@ -46,6 +46,9 @@ internal static class EngineHelper
     /// </summary>
     private static async Task<ProtectionRpcClient?> TryLaunchWithoutPromptAsync(string executable, long start, CancellationToken token)
     {
+        // A Store copy registers no task, so there is nothing to start it with.
+        if (StoreEdition.IsCurrent) return null;
+
         var pipeName = NewPipeName();
         var task = new EngineTask(executable, AppLog.InfoSink);
         // COM and the scheduler service: never on the thread that draws the window.
@@ -140,12 +143,14 @@ internal static class EngineHelper
         using var engineOwner = await AcquireOwnerAsync(owner).ConfigureAwait(false);
         // The user has just said yes, or said so before; either way this is the one moment
         // with the rights to write that down, so the next logon does not have to ask.
-        _ = Task.Run(() =>
+        if (!StoreEdition.IsCurrent) _ = Task.Run(() =>
         {
             new EngineTask(executable, AppLog.InfoSink).TryRegister();
             DnsRecoveryTask.TryRegister(executable, AppLog.InfoSink);
             AutoStartManager.LetOwnerManage(AppLog.InfoSink);
         });
+        // Declared first, so it runs once the service has let go of every handle.
+        await using var driver = new DriverUnload();
         await using var service = new ProtectionService();
         if (!service.Settings.StartEngineOnLaunch)
         {
@@ -160,7 +165,7 @@ internal static class EngineHelper
         await using var pipe = new ProtectionPipeServer(args[1], peer, async (request, token) =>
         {
             if (request.Method == nameof(IProtectionController.StartAsync)
-                && service.Settings.DnsMode != DnsMode.SystemDefault && !watchdogStarted)
+                && service.Settings.DnsMode != DnsMode.SystemDefault && !watchdogStarted && !StoreEdition.IsCurrent)
             {
                 if (!CommandLineTasks.TryStartDnsWatchdog()) return new ProtectionResponse { Error = "DNS_RECOVERY_UNAVAILABLE" };
                 watchdogStarted = true;
@@ -173,6 +178,12 @@ internal static class EngineHelper
         await owner.WaitForExitAsync().ConfigureAwait(false);
         return 0;
     }
+
+    private sealed class DriverUnload : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync() => await StoreDriver.StopAsync(AppLog.InfoSink).ConfigureAwait(false);
+    }
+
     private static async Task<System.IO.FileStream> AcquireOwnerAsync(Process owner)
     {
         var limit = Stopwatch.StartNew();
