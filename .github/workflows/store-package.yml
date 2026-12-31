@@ -1,0 +1,28 @@
+name: store-package
+# Makes the Microsoft Store package and uses it on a real Windows. Publishes nothing.
+on:
+  push:
+    branches: ['store/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: store-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  spike:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: The released build, packed
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo $env:GITHUB_REPOSITORY --pattern 'DpiBypass-Portable-*.zip' --dir $env:RUNNER_TEMP
+          Expand-Archive (Get-ChildItem $env:RUNNER_TEMP -Filter 'DpiBypass-Portable-*.zip').FullName "$env:RUNNER_TEMP/publish"
+          ./store/build-msix.ps1 -Publish "$env:RUNNER_TEMP/publish" -Out "$env:RUNNER_TEMP/store" -Version 1.1.346
+      - name: Use it
+        shell: pwsh
+        run: ./store/spike.ps1 -Package (Get-ChildItem "$env:RUNNER_TEMP/store" -Filter *.msix).FullName
