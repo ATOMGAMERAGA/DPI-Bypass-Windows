@@ -1,3 +1,5 @@
+using DpiBypass.Core.Startup;
+
 namespace DpiBypass.Core.Engine;
 
 /// <summary>
@@ -47,6 +49,14 @@ public static class BlockedSiteCatalog
         "xhamster.com",
     ];
 
+    /// <summary>What a copy from the Microsoft Store starts with, besides Discord.</summary>
+    /// <remarks>
+    /// The Store takes no app that names adult or file sharing sites as its own suggestions.
+    /// Anyone can still add a site by hand, and every site opened in a browser is protected
+    /// as before.
+    /// </remarks>
+    internal static readonly string[] InStore = ["roblox.com", "rbxcdn.com", "instagram.com", "cdninstagram.com", "wattpad.com"];
+
     /// <summary>Discord plus the rest of the default list.</summary>
-    public static readonly string[] All = [.. Discord, .. Other];
+    public static readonly string[] All = StoreEdition.IsCurrent ? [.. Discord, .. InStore] : [.. Discord, .. Other];
 }

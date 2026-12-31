@@ -344,6 +344,7 @@
                                         Style="{StaticResource HelpRowStyle}"
                                         AutomationProperties.Name="Telefonumun internetini kullanıyorum: Modu göster"
                                         Tag="4:VodafoneSection"
+                                        Visibility="{Binding IsSetupEdition, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
                                         Click="OnHelpTopic" />
 
                                 <Button Content="Oyunda ping yüksek"

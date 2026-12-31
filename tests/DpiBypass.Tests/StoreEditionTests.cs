@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
 using DpiBypass.Core.Dns;
+using DpiBypass.Core.Engine;
 using DpiBypass.Core.Net;
 using DpiBypass.Core.Startup;
 using Xunit;
@@ -16,6 +17,14 @@ public sealed class StoreEditionTests
 
     [Fact]
     public void AnOrdinaryFolderIsNotAStoreCopy() => Assert.False(StoreEdition.IsCurrent);
+
+    [Fact]
+    public void ItsOwnListNamesOnlySitesTheStoreWouldList()
+    {
+        Assert.Subset(BlockedSiteCatalog.Other.ToHashSet(), BlockedSiteCatalog.InStore.ToHashSet());
+        Assert.Equal(5, BlockedSiteCatalog.InStore.Length);
+        Assert.Contains("1337x.to", BlockedSiteCatalog.All);
+    }
 
     [Theory]
     [InlineData(@"\??\C:\Program Files\WindowsApps\Atom_1_x64\WinDivert64.sys", true)]

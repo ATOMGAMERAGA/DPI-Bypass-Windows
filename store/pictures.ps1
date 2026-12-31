@@ -9,6 +9,7 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int t, uint flags);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int how);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int what, int[] box, int size);
 }
 '@
 [W]::SetProcessDPIAware() | Out-Null
@@ -25,17 +26,19 @@ if (-not $items) {
     $window.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | Select-Object -First 40 | ForEach-Object { Write-Host "$($_.Current.ControlType.ProgrammaticName) $($_.Current.Name)" }
 }
 $number = 0
-foreach ($page in @{ Name = 'Durum'; File = 'durum' }, @{ Name = 'Siteler'; File = 'siteler' }, @{ Name = 'Yöntem'; File = 'yontem' }, @{ Name = 'Ayarlar'; File = 'ayarlar' }) {
+foreach ($page in @{ Name = 'Durum'; File = 'durum' }, @{ Name = 'Siteler'; File = 'siteler' }, @{ Name = 'Neler korunsun'; File = 'neler-korunsun' }, @{ Name = 'Ayarlar'; File = 'ayarlar' }) {
     $number++
     $item = $items | Where-Object { $_.Current.Name -eq $page.Name } | Select-Object -First 1
     if (-not $item) { Write-Host "no page $($page.Name)"; continue }
     $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
     [W]::SetCursorPos(1900, 1070) | Out-Null
     Start-Sleep 3
-    $box = $window.Current.BoundingRectangle
-    $bitmap = New-Object Drawing.Bitmap ([int]$box.Width), ([int]$box.Height)
+    # What is seen of the window, without the invisible border and the rounded corners.
+    $edges = New-Object int[] 4
+    [W]::DwmGetWindowAttribute($handle, 9, $edges, 16) | Out-Null
+    $bitmap = New-Object Drawing.Bitmap ($edges[2] - $edges[0] - 4), ($edges[3] - $edges[1] - 4)
     $canvas = [Drawing.Graphics]::FromImage($bitmap)
-    $canvas.CopyFromScreen([int]$box.X, [int]$box.Y, 0, 0, $bitmap.Size)
+    $canvas.CopyFromScreen($edges[0] + 2, $edges[1] + 2, 0, 0, $bitmap.Size)
     $canvas.Dispose()
     $bitmap.Save((Join-Path (Resolve-Path $Out).Path "$number-$($page.File).png"), [Drawing.Imaging.ImageFormat]::Png)
     Write-Host "$number-$($page.File) $($bitmap.Width)x$($bitmap.Height)"
