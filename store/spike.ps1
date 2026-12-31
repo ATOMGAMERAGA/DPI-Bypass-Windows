@@ -2,7 +2,7 @@ param([string] $Package)
 $ErrorActionPreference = 'Continue'
 $signtool = (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1).FullName
 $cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=DPI Bypass store trial' -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
-Export-Certificate $cert -FilePath "$env:RUNNER_TEMP\trial.cer" | Out-Null
+Export-Certificate -Cert $cert -FilePath "$env:RUNNER_TEMP\trial.cer" | Out-Null
 foreach ($store in 'TrustedPeople', 'Root') { certutil.exe -f -addstore $store "$env:RUNNER_TEMP\trial.cer" | Select-Object -Last 2 }
 Set-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock AllowAllTrustedApps 1 -ErrorAction Continue
 $signed = "$env:RUNNER_TEMP\trial.msix"; Copy-Item $Package $signed
