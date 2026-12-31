@@ -98,8 +98,23 @@ jobs:
           path: ${{ runner.temp }}/shots/*.png
           if-no-files-found: ignore
           retention-days: 14
+  certify:
+    # Microsoft's own check of a package, the one the Store runs too.
+    needs: pack
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: store-package
+          path: ${{ runner.temp }}/store
+      - name: Windows App Certification Kit
+        shell: pwsh
+        timeout-minutes: 12
+        run: ./store/certify.ps1 -Package (Get-ChildItem "$env:RUNNER_TEMP/store" -Filter *.msix).FullName
   keep-pictures:
-    needs: use
+    needs: [use, certify]
     # Only when asked for in the commit, so that ordinary runs write nothing.
     if: always() && contains(github.event.head_commit.message, '[pictures]')
     runs-on: ubuntu-latest
@@ -116,4 +131,5 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add store/screenshots
           git diff --cached --quiet || git commit -m 'Take the Store pictures'
-          git push
+          git pull --rebase origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"

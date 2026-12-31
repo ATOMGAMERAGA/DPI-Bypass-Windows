@@ -158,7 +158,7 @@ Stop-Transcript | Out-Null
         $exe = Join-Path $app.InstallLocation 'DpiBypass.exe'
         New-Item -ItemType Directory -Force "$env:ProgramData\DPI Bypass" | Out-Null
         # Past the welcome tour, which covers the pages.
-        '{ "WelcomeCompleted": true, "ShowWelcomeOnStartup": false, "welcomeCompleted": true, "showWelcomeOnStartup": false }' | Set-Content "$env:ProgramData\DPI Bypass\settings.json"
+        '{ "WelcomeCompleted": true, "ShowWelcomeOnStartup": false }' | Set-Content "$env:ProgramData\DPI Bypass\settings.json"
         Start-Process explorer.exe "shell:AppsFolder\$($app.PackageFamilyName)!DpiBypass"
         Check 'The window opens' { Get-Process DpiBypass -ErrorAction Ignore | Where-Object MainWindowTitle -eq 'DPI Bypass' } 40
         Start-Sleep 5
