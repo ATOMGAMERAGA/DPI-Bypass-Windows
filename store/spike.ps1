@@ -3,13 +3,14 @@ $ErrorActionPreference = 'Continue'
 $signtool = (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1).FullName
 $cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=DPI Bypass store trial' -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
 Export-Certificate $cert -FilePath "$env:RUNNER_TEMP\trial.cer" | Out-Null
-Import-Certificate "$env:RUNNER_TEMP\trial.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+foreach ($store in 'TrustedPeople', 'Root') { Import-Certificate "$env:RUNNER_TEMP\trial.cer" -CertStoreLocation "Cert:\LocalMachine\$store" | Out-Null }
 $signed = "$env:RUNNER_TEMP\trial.msix"; Copy-Item $Package $signed
 & $signtool sign /fd SHA256 /sha1 $cert.Thumbprint $signed
 Write-Host "== UAC: $((Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System).EnableLUA)  OS: $([Environment]::OSVersion.Version)"
 Write-Host '== install'
 Add-AppxPackage $signed
 $app = Get-AppxPackage -Name 'Atom.DPIBypass.Trial'
+if (-not $app) { throw 'not installed' }
 $app | Format-List Name, PackageFamilyName, InstallLocation, SignatureKind, Status, Version
 Write-Host '== tasks and services before'
 Get-ScheduledTask -TaskName 'DpiBypass*' -ErrorAction Ignore | Format-Table TaskName, State
