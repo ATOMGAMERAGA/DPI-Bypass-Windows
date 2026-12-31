@@ -174,6 +174,10 @@ public sealed class DpiFastPathTests
     /// <c>DriverLineShaper</c> is the smart queue: open only while a transfer fills the
     /// line, and closed again when the line is quiet or when holding it does not help.
     /// </para>
+    /// <para>
+    /// <c>DnsDivert</c> is open only in a copy from the Microsoft Store, which may not change
+    /// the name servers of Windows. It sees questions to port 53 and nothing else.
+    /// </para>
     /// </remarks>
     [Fact]
     public void OnlyTheNamedSubsystemsOpenADivertHandle()
@@ -198,6 +202,7 @@ public sealed class DpiFastPathTests
             [
                 "BypassEngine.cs",
                 "BypassEngine.cs",
+                "DnsDivert.cs",
                 "DriverLineShaper.cs",
                 "HotspotTtlFix.cs",
                 "ProcessFlowObserver.cs",

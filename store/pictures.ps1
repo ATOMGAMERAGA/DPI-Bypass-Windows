@@ -21,6 +21,9 @@ $window = [Windows.Automation.AutomationElement]::FromHandle($handle)
 $tab = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::TabItem)
 $items = @($window.FindAll('Descendants', $tab))
 Write-Host "pages: $(($items | ForEach-Object { $_.Current.Name }) -join ', ')"
+if (-not $items) {
+    $window.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | Select-Object -First 40 | ForEach-Object { Write-Host "$($_.Current.ControlType.ProgrammaticName) $($_.Current.Name)" }
+}
 $number = 0
 foreach ($page in @{ Name = 'Durum'; File = 'durum' }, @{ Name = 'Siteler'; File = 'siteler' }, @{ Name = 'Yöntem'; File = 'yontem' }, @{ Name = 'Ayarlar'; File = 'ayarlar' }) {
     $number++

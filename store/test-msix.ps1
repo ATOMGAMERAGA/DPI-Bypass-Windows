@@ -35,6 +35,7 @@ function Run([string] $File, [string] $With, [int] $Seconds = 30) {
     $process.ExitCode
 }
 function Driver { Get-CimInstance Win32_SystemDriver -Filter "Name='WinDivert'" }
+function Marks { @('WinDivert', 'EventLog\System\WinDivert' | Where-Object { Test-Path "HKLM:\SYSTEM\CurrentControlSet\Services\$_" }) }
 function Servers { (Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object ServerAddresses | ForEach-Object { "$($_.InterfaceAlias)=$($_.ServerAddresses -join ',')" }) -join ' ' }
 function Tasks { @(Get-ScheduledTask -TaskName 'DpiBypass*' -ErrorAction Ignore | ForEach-Object TaskName) }
 function Logs {
@@ -106,7 +107,7 @@ if (`$h -ne -1) {
         Check 'The driver opens from inside the package' { (Get-Content $told -Raw) -match 'open=(?!-1)\d+ error' } 30 -Tell { (Get-Content $told) -join ' | ' }
         Check 'Windows loaded it from the package folder' { (Driver).PathName -match 'WindowsApps' } 3 -Tell { "$((Driver).PathName) $((Driver).State)" }
         Check 'A real packet came through it' { (Get-Content $told -Raw) -match 'received=True [1-9]' } 15 -Tell { (Get-Content $told) -join ' | ' }
-        Write-Host "left by the library itself: $((Driver).State)"
+        Write-Host "left by the library itself: $((Driver).State) $(Marks)"
         Write-Host '== code integrity about the driver'
         Get-WinEvent -LogName 'Microsoft-Windows-CodeIntegrity/Operational' -MaxEvents 200 -ErrorAction Ignore | Where-Object Message -match 'WinDivert' | Format-List TimeCreated, Id, Message | Out-String | Write-Host
         (CiTool.exe -lp -json | ConvertFrom-Json).Policies | Where-Object FriendlyName -match 'Driver|Cross' | ForEach-Object { Write-Host "$($_.PolicyID) $($_.FriendlyName) enforced=$($_.IsEnforced) on disk=$($_.IsOnDisk)" }
@@ -156,6 +157,8 @@ Stop-Transcript | Out-Null
         Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Continue | Out-Null
         $exe = Join-Path $app.InstallLocation 'DpiBypass.exe'
         New-Item -ItemType Directory -Force "$env:ProgramData\DPI Bypass" | Out-Null
+        # Past the welcome tour, which covers the pages.
+        '{ "WelcomeCompleted": true, "ShowWelcomeOnStartup": false, "welcomeCompleted": true, "showWelcomeOnStartup": false }' | Set-Content "$env:ProgramData\DPI Bypass\settings.json"
         Start-Process explorer.exe "shell:AppsFolder\$($app.PackageFamilyName)!DpiBypass"
         Check 'The window opens' { Get-Process DpiBypass -ErrorAction Ignore | Where-Object MainWindowTitle -eq 'DPI Bypass' } 40
         Start-Sleep 5
@@ -184,6 +187,7 @@ Stop-Transcript | Out-Null
             Get-Process DpiBypass | Where-Object MainWindowTitle -eq 'DPI Bypass' | Stop-Process -Force
             Check 'Closed, no process is left' { -not (Get-Process DpiBypass* -ErrorAction Ignore) } 30 -Tell { (Get-Process DpiBypass*).Id }
             Check 'Closed, the driver is unloaded' { -not (Driver) } 20 -Tell { (Driver).State }
+            Check 'Closed, the registry is as it was' { -not (Marks) } 5 -Tell { Marks }
             Check 'Closed, names still resolve' { Clear-DnsClientCache; Resolve-DnsName example.com -Type A -ErrorAction Stop } 10
             Logs
         }
@@ -193,7 +197,7 @@ Stop-Transcript | Out-Null
         Check 'The app is gone' { -not (Get-Process DpiBypass* -ErrorAction Ignore) } 10 -Tell { (Get-Process DpiBypass*).Id }
         # Taken away while it ran, the driver file stays loaded until Windows restarts.
         if ($Part -eq 'app') { Check 'The driver is gone' { -not (Driver) } 5 }
-        Write-Host "driver after removal: $((Driver).PathName) $((Driver).State); service: $(Test-Path HKLM:\SYSTEM\CurrentControlSet\Services\WinDivert)"
+        Write-Host "driver after removal: $((Driver).PathName) $((Driver).State); registry: $(Marks)"
         Write-Host "folder after removal: $(Test-Path $folder) $((Get-ChildItem $folder -Recurse -File -ErrorAction Ignore).Name -join ', ')"
         Check 'The name servers are what they were' { (Servers) -eq $before } 10 -Tell { Servers }
         Check 'Names still resolve after it' { Clear-DnsClientCache; Resolve-DnsName example.com -Type A -ErrorAction Stop } 10

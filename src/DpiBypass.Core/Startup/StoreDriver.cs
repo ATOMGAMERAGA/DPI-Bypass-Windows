@@ -11,6 +11,7 @@ namespace DpiBypass.Core.Startup;
 public static class StoreDriver
 {
     private const string Service = "WinDivert";
+    private const string EventSource = $@"SYSTEM\CurrentControlSet\Services\EventLog\System\{Service}";
 
     public static async Task StopAsync(Action<string>? log = null)
     {
@@ -21,6 +22,8 @@ public static class StoreDriver
             if (!IsOurs(key?.GetValue("ImagePath") as string, AppContext.BaseDirectory)) return;
             var stopped = await ProcessRunner.RunAsync("sc.exe", ["stop", Service], TimeSpan.FromSeconds(10)).ConfigureAwait(false);
             await ProcessRunner.RunAsync("sc.exe", ["delete", Service], TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+            // The library also names itself to the event log, and that would outlive the folder.
+            Registry.LocalMachine.DeleteSubKeyTree(EventSource, throwOnMissingSubKey: false);
             log?.Invoke($"Sürücü durduruldu ({stopped.ExitCode}).");
         }
         catch (Exception exception)

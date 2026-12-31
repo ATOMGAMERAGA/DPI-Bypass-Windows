@@ -34,7 +34,7 @@ Hepsi yalnızca bilgisayarında durur:
 - bağlandığın ağların adı ve modeme ait bir kimlik (hangi yöntemin nerede çalıştığını hatırlamak için),
 - korunduğu görülen en çok 200 alan adı,
 - ping ölçümleri,
-- 14 günlük uygulama günlüğü.
+- 14 günlük uygulama günlüğü (denenen sitelerin adları geçebilir).
 
 Yerleri: `%ProgramData%\DPI Bypass` ve `%LocalAppData%\DPI Bypass`. Uygulamayı kaldırdığında
 `%ProgramData%\DPI Bypass` klasörü kalabilir; elle silebilirsin.
@@ -80,7 +80,7 @@ The Microsoft Store installs and updates the app, under
 
 All of it stays on your PC: your settings and the sites you added; the names of the networks you
 used and an identifier of their router, to remember which method worked where; up to 200 domain
-names that were seen to need protection; ping measurements; and 14 days of the app's log.
+names that were seen to need protection; ping measurements; and 14 days of the app's log, which may name the sites that were tested.
 
 The folders are `%ProgramData%\DPI Bypass` and `%LocalAppData%\DPI Bypass`. The first may remain
 after you uninstall the app; you can delete it.
