@@ -21,7 +21,7 @@ param(
     [string] $Publisher = 'CN=DPI Bypass store trial',
     [string] $PublisherDisplayName = 'Atom',
     [string] $DisplayName = 'DPI Bypass',
-    [string] $Description = "Discord ve engellenen siteler için DPI atlatma uygulaması. Ağ sürücüsü (WinDivert) kullanır."
+    [string] $Description = "Derin paket denetimi yüzünden açılmayan sitelere bağlanmak için. WinDivert ağ sürücüsünü kullanır."
 )
 
 $ErrorActionPreference = 'Stop'

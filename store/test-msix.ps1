@@ -9,7 +9,7 @@
 #>
 param(
     [Parameter(Mandatory)] [string] $Package,
-    [Parameter(Mandatory)] [ValidateSet('driver', 'app', 'removed')] [string] $Part,
+    [Parameter(Mandatory)] [ValidateSet('driver', 'app', 'removed', 'ordinary', 'pictures')] [string] $Part,
     [string] $Shots
 )
 
@@ -67,6 +67,7 @@ $app = Get-AppxPackage -Name $name
 if (-not $app) { throw 'The package did not install.' }
 Write-Host "installed $($app.PackageFullName) in $($app.InstallLocation), UAC $((Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System).EnableLUA), Windows $([Environment]::OSVersion.Version)"
 $before = Servers
+$folder = $app.InstallLocation
 $hosts = (Get-FileHash "$env:SystemRoot\System32\drivers\etc\hosts").Hash
 Write-Host "servers before: $before"
 
@@ -110,6 +111,59 @@ if (`$h -ne -1) {
         Get-WinEvent -LogName 'Microsoft-Windows-CodeIntegrity/Operational' -MaxEvents 200 -ErrorAction Ignore | Where-Object Message -match 'WinDivert' | Format-List TimeCreated, Id, Message | Out-String | Write-Host
         (CiTool.exe -lp -json | ConvertFrom-Json).Policies | Where-Object FriendlyName -match 'Driver|Cross' | ForEach-Object { Write-Host "$($_.PolicyID) $($_.FriendlyName) enforced=$($_.IsEnforced) on disk=$($_.IsOnDisk)" }
     }
+    'ordinary' {
+        # What a customer has: an account that is an administrator but runs without its rights,
+        # and Windows raising them when the app asks. Here Windows says yes by itself.
+        $place = 'C:\trial'; New-Item -ItemType Directory $place | Out-Null
+        Copy-Item $signed "$place\trial.msix"; icacls.exe $place /grant '*S-1-1-0:(OI)(CI)F' | Out-Null
+        $policy = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+        Set-ItemProperty $policy ConsentPromptBehaviorAdmin 0
+        Set-ItemProperty $policy PromptOnSecureDesktop 0
+        $secret = ConvertTo-SecureString "$([guid]::NewGuid())aA1!" -AsPlainText -Force
+        New-LocalUser customer -Password $secret | Out-Null
+        Add-LocalGroupMember Administrators customer
+        @"
+Start-Transcript '$place\told.txt' | Out-Null
+whoami; whoami /groups | findstr Mandatory
+Add-AppxPackage '$place\trial.msix'
+`$app = Get-AppxPackage $name
+"installed for customer: `$(`$app.PackageFullName)"
+Start-Process explorer.exe "shell:AppsFolder\`$(`$app.PackageFamilyName)!DpiBypass"
+Start-Sleep 8
+if (-not (Get-Process DpiBypass -ErrorAction Ignore)) {
+    'started another way'
+    Invoke-CommandInDesktopPackage -PackageFamilyName `$app.PackageFamilyName -AppId DpiBypass -Command "`$(`$app.InstallLocation)\DpiBypass.exe" -PreventBreakaway
+    Start-Sleep 8
+}
+Invoke-CommandInDesktopPackage -PackageFamilyName `$app.PackageFamilyName -AppId DpiBypass -Command "`$(`$app.InstallLocation)\DpiBypass.exe" -Args 'enable' -PreventBreakaway
+Start-Sleep 25
+"end"
+Stop-Transcript | Out-Null
+"@ | Set-Content "$place\customer.ps1" -Encoding utf8
+        Start-Process powershell.exe "-NoProfile -ExecutionPolicy Bypass -File $place\customer.ps1" -Credential (New-Object PSCredential customer, $secret) -LoadUserProfile -WorkingDirectory $place -WindowStyle Hidden
+        Check 'The window opens without rights' { Get-Process DpiBypass -IncludeUserName -ErrorAction Ignore | Where-Object UserName -like '*\customer' } 60 -Tell { (Get-Process DpiBypass* -IncludeUserName | ForEach-Object { "$($_.Id) $($_.UserName) $($_.MainWindowTitle)" }) -join ', ' }
+        Check 'Raised by Windows, it opens the driver' { (Driver).State -eq 'Running' } 60 -Tell { "$((Driver).PathName) $((Driver).State)" }
+        Check 'Lookups are answered by the app' { Resolve-DnsName discord.com -Type A -Server 192.0.2.53 -DnsOnly -QuickTimeout -ErrorAction Stop } 20
+        Shot 'ordinary'
+        Get-CimInstance Win32_Process -Filter "Name like 'DpiBypass%'" | ForEach-Object { Write-Host "$($_.ProcessId) from $($_.ParentProcessId): $($_.CommandLine)" }
+        Get-Process DpiBypass -ErrorAction Ignore | Where-Object MainWindowTitle -eq 'DPI Bypass' | Stop-Process -Force
+        Check 'Closed, the driver is unloaded' { -not (Driver) } 20 -Tell { (Driver).State }
+        Get-Content "$place\told.txt" -ErrorAction Ignore | Write-Host
+        Get-ChildItem "$env:ProgramData\DPI Bypass\logs", 'C:\Users\customer\AppData\Local\DPI Bypass\logs', "C:\Users\customer\AppData\Local\Packages\$($app.PackageFamilyName)\LocalCache\Local\DPI Bypass\logs" -File -ErrorAction Ignore | ForEach-Object { Write-Host "--- $($_.FullName)"; Get-Content $_.FullName -Tail 60 | Write-Host }
+    }
+    'pictures' {
+        # The Store wants at least 1366x768; the build machine starts smaller.
+        Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Continue | Out-Null
+        $exe = Join-Path $app.InstallLocation 'DpiBypass.exe'
+        New-Item -ItemType Directory -Force "$env:ProgramData\DPI Bypass" | Out-Null
+        Start-Process explorer.exe "shell:AppsFolder\$($app.PackageFamilyName)!DpiBypass"
+        Check 'The window opens' { Get-Process DpiBypass -ErrorAction Ignore | Where-Object MainWindowTitle -eq 'DPI Bypass' } 40
+        Start-Sleep 5
+        Run $exe 'enable' 40 | Out-Null
+        Start-Sleep 12
+        powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\pictures.ps1" -Out $Shots
+        Check 'Four pictures were taken' { @(Get-ChildItem $Shots -Filter '?-*.png').Count -eq 4 } 1 -Tell { (Get-ChildItem $Shots).Name -join ', ' }
+    }
     default {
         $exe = Join-Path $app.InstallLocation 'DpiBypass.exe'
         Start-Process explorer.exe "shell:AppsFolder\$($app.PackageFamilyName)!DpiBypass"
@@ -140,12 +194,12 @@ if (`$h -ne -1) {
         # Taken away while it ran, the driver file stays loaded until Windows restarts.
         if ($Part -eq 'app') { Check 'The driver is gone' { -not (Driver) } 5 }
         Write-Host "driver after removal: $((Driver).PathName) $((Driver).State); service: $(Test-Path HKLM:\SYSTEM\CurrentControlSet\Services\WinDivert)"
-        Write-Host "folder after removal: $(Test-Path $app.InstallLocation) $((Get-ChildItem $app.InstallLocation -Recurse -File -ErrorAction Ignore).Name -join ', ')"
+        Write-Host "folder after removal: $(Test-Path $folder) $((Get-ChildItem $folder -Recurse -File -ErrorAction Ignore).Name -join ', ')"
         Check 'The name servers are what they were' { (Servers) -eq $before } 10 -Tell { Servers }
         Check 'Names still resolve after it' { Clear-DnsClientCache; Resolve-DnsName example.com -Type A -ErrorAction Stop } 10
         Check 'No task is left' { -not (Tasks) } 1 -Tell { Tasks }
         Check 'The hosts file is what it was' { (Get-FileHash "$env:SystemRoot\System32\drivers\etc\hosts").Hash -eq $hosts }
-        foreach ($folder in "$env:ProgramData\DPI Bypass", "$env:LOCALAPPDATA\DPI Bypass") { Write-Host "$folder after removal: $(@(Get-ChildItem $folder -Recurse -File -ErrorAction Ignore).Name -join ', ')" }
+        foreach ($place in "$env:ProgramData\DPI Bypass", "$env:LOCALAPPDATA\DPI Bypass") { Write-Host "$place after removal: $(@(Get-ChildItem $place -Recurse -File -ErrorAction Ignore).Name -join ', ')" }
         if ($Part -eq 'removed') { Logs }
     }
 }
