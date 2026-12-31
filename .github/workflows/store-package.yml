@@ -10,9 +10,9 @@ concurrency:
   group: store-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  spike:
+  pack:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: The released build, packed
@@ -23,6 +23,34 @@ jobs:
           gh release download --repo $env:GITHUB_REPOSITORY --pattern 'DpiBypass-Portable-*.zip' --dir $env:RUNNER_TEMP
           Expand-Archive (Get-ChildItem $env:RUNNER_TEMP -Filter 'DpiBypass-Portable-*.zip').FullName "$env:RUNNER_TEMP/publish"
           ./store/build-msix.ps1 -Publish "$env:RUNNER_TEMP/publish" -Out "$env:RUNNER_TEMP/store" -Version 1.1.346
+      - uses: actions/upload-artifact@v4
+        with:
+          name: store-package
+          path: ${{ runner.temp }}/store/*.msix
+          if-no-files-found: error
+          retention-days: 14
+  use:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [driver, app, removed]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: store-package
+          path: ${{ runner.temp }}/store
       - name: Use it
         shell: pwsh
-        run: ./store/spike.ps1 -Package (Get-ChildItem "$env:RUNNER_TEMP/store" -Filter *.msix).FullName
+        timeout-minutes: 7
+        run: ./store/test-msix.ps1 -Package (Get-ChildItem "$env:RUNNER_TEMP/store" -Filter *.msix).FullName -Part ${{ matrix.part }} -Shots "$env:RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-${{ matrix.part }}
+          path: ${{ runner.temp }}/shots/*.png
+          if-no-files-found: ignore
+          retention-days: 7
