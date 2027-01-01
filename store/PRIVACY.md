@@ -1,6 +1,6 @@
 # DPI Bypass gizlilik politikası (Microsoft Store sürümü)
 
-Son güncelleme: 1 Ocak 2027 · Geliştirici: Atom (@atomvyn) · [English](#privacy-policy-microsoft-store-version)
+Son güncelleme: 1 Ocak 2027 · Yayıncı: Atomvyn (Atom) · [English](#privacy-policy-microsoft-store-version)
 
 DPI Bypass'ın hesabı, reklamı ve kullanım takibi yoktur. Geliştiriciye hiçbir veri göndermez;
 geliştiricinin veri topladığı bir sunucu yoktur.
@@ -50,7 +50,7 @@ Sorun bildirirken kopyaladığın rapor, sen bir yere yapıştırmadıkça hiçb
 
 # Privacy policy (Microsoft Store version)
 
-Last updated: 1 January 2027 · Developer: Atom (@atomvyn)
+Last updated: 1 January 2027 · Publisher: Atomvyn (Atom)
 
 DPI Bypass has no account, no advertising and no usage tracking. It sends no data to its
 developer, and the developer runs no server that collects any.
