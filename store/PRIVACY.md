@@ -10,7 +10,8 @@ geliştiricinin veri topladığı bir sunucu yoktur.
 Uygulama WinDivert adlı ağ sürücüsünü kullanır. Koruma açıkken sürücü, bilgisayarından çıkan
 bağlantıların ilk paketlerini ve site adı (DNS) sorgularını uygulamaya verir. Uygulama bunları
 bilgisayarında değiştirip yoluna gönderir. Paketlerin içeriği kaydedilmez ve kimseye iletilmez.
-Ping düşürme açıkken gönderilen paketler sıraya konur, içerikleri okunmaz.
+Ping düşürme açıkken gönderilen paketler sıraya konur, içerikleri okunmaz. Vodafone modu açıkken,
+kaydettiğin ağda bilgisayarından çıkan paketlerin TTL değeri değiştirilir; bu da kimseye iletilmez.
 
 ## Uygulamanın konuştuğu servisler
 
@@ -31,7 +32,7 @@ Uygulamayı Microsoft Store kurar ve günceller; bunun için
 Hepsi yalnızca bilgisayarında durur:
 
 - ayarların ve eklediğin siteler,
-- bağlandığın ağların adı ve modeme ait bir kimlik (hangi yöntemin nerede çalıştığını hatırlamak için),
+- bağlandığın ağların adı ve modeme ait bir kimlik (hangi yöntemin nerede çalıştığını ve Vodafone modunu nerede açtığını hatırlamak için),
 - korunduğu görülen en çok 200 alan adı,
 - ping ölçümleri,
 - 14 günlük uygulama günlüğü (denenen sitelerin adları geçebilir).
@@ -61,6 +62,8 @@ The app uses the WinDivert network driver. While protection is on, the driver ha
 first packets of outgoing connections and the site name (DNS) lookups of your PC. The app
 changes them on your PC and sends them on. Packet contents are not recorded and are not passed
 to anyone. While ping lowering is on, outgoing packets are queued without their contents being read.
+While the Vodafone mode is on, the TTL of packets leaving your PC on the network you registered is
+changed; nothing about that is passed to anyone either.
 
 ## Services the app talks to
 
@@ -79,7 +82,7 @@ The Microsoft Store installs and updates the app, under
 ## What is kept on your PC
 
 All of it stays on your PC: your settings and the sites you added; the names of the networks you
-used and an identifier of their router, to remember which method worked where; up to 200 domain
+used and an identifier of their router, to remember which method worked where and where you turned the Vodafone mode on; up to 200 domain
 names that were seen to need protection; ping measurements; and 14 days of the app's log, which may name the sites that were tested.
 
 The folders are `%ProgramData%\DPI Bypass` and `%LocalAppData%\DPI Bypass`. The first may remain
