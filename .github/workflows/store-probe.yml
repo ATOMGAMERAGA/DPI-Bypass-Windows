@@ -10,25 +10,12 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 4
     steps:
+      - uses: actions/checkout@v4
       - shell: pwsh
         run: |
-          $ErrorActionPreference = 'Continue'
-          $temp = $env:RUNNER_TEMP
-          foreach ($how in 'nics', 'all') {
-            $file = "$temp\$how.etl"
-            pktmon.exe filter remove
-            pktmon.exe filter add Ping -i 1.1.1.1
-            pktmon.exe filter list
-            if ($how -eq 'nics') { pktmon.exe start --capture --comp nics --pkt-size 128 --file-name $file } else { pktmon.exe start --capture --pkt-size 0 --file-name $file }
-            ping.exe -4 -n 2 -w 300 1.1.1.1
-            curl.exe -s -o nul -m 5 http://1.1.1.1/
-            pktmon.exe counters
-            pktmon.exe stop
-            Write-Host "$how size $((Get-Item $file).Length)"
-            pktmon.exe etl2txt $file --out "$temp\$how.txt" --verbose 3
-            Get-Content "$temp\$how.txt" | Select-String '1\.1\.1\.1' | Select-Object -First 8 | ForEach-Object { $_.Line.Substring(0, [Math]::Min(300, $_.Line.Length)) }
-            $clock = [Diagnostics.Stopwatch]::StartNew()
-            $b = [IO.File]::ReadAllBytes($file); $seen = @{}
-            for ($i = 0; $i -lt $b.Length - 20; $i++) { if ($b[$i] -eq 0x45 -and $b[$i+16] -eq 1 -and $b[$i+17] -eq 1 -and $b[$i+18] -eq 1 -and $b[$i+19] -eq 1) { $seen["p$($b[$i+9]) ttl $($b[$i+8])"]++ } }
-            Write-Host "$how scan: $(($seen.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join '; ') in $($clock.ElapsedMilliseconds) ms"
-          }
+          $ErrorActionPreference = 'Stop'; $temp = $env:RUNNER_TEMP
+          $text = Get-Content store/test-msix.ps1 -Raw
+          $from = $text.IndexOf('function Ttl {'); $to = $text.IndexOf('function HopLimits')
+          Invoke-Expression $text.Substring($from, $to - $from)
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          Write-Host "ttl $(Ttl) in $($clock.Elapsed.TotalSeconds) s"

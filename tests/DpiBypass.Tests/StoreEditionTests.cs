@@ -31,6 +31,7 @@ public sealed class StoreEditionTests
     public async Task TheVodafoneModeWritesNothingToTheAdapter()
     {
         using var untouched = new NativeHopLimit(new UntouchedHopLimitBackend());
+        Assert.False(untouched.ChangesAdapters);
         await untouched.Set(7, 65);
         Assert.Equal((0, (byte)0), untouched.Applied);
         await untouched.Reassert();

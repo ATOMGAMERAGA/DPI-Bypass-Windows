@@ -38,17 +38,18 @@ function Run([string] $File, [string] $With, [int] $Seconds = 30) {
 function Driver { Get-CimInstance Win32_SystemDriver -Filter "Name='WinDivert'" }
 # The TTL that pings really leave the network card with, read from Windows' own packet monitor.
 function Ttl {
-    $file = "$temp\ttl.etl"; Remove-Item $file -ErrorAction Ignore
+    $file = "$temp\ttl.etl"; $packets = "$temp\ttl.pcapng"; Remove-Item $file, $packets -ErrorAction Ignore
     pktmon.exe filter remove | Out-Null
     pktmon.exe filter add Ping -i 1.1.1.1 -t ICMP | Out-Null
     pktmon.exe start --capture --comp nics --pkt-size 128 --file-name $file | Out-Null
-    ping.exe -4 -n 3 -w 300 1.1.1.1 | Out-Null
+    ping.exe -4 -n 2 -w 300 1.1.1.1 | Out-Null
     pktmon.exe stop | Out-Null
-    $bytes = [IO.File]::ReadAllBytes($file); $seen = @{}; $at = 0
-    while (($at = [Array]::IndexOf($bytes, [byte] 0x45, $at)) -ge 0 -and $at + 20 -le $bytes.Length) {
-        if ($bytes[$at + 9] -eq 1 -and ($bytes[($at + 16)..($at + 19)] -join '.') -eq '1.1.1.1') { $seen[[int] $bytes[$at + 8]] = $true }
-        $at++
+    pktmon.exe etl2pcap $file --out $packets | Out-Null
+    $bytes = [IO.File]::ReadAllBytes($packets); $seen = @{}
+    for ($at = 0; $at -lt $bytes.Length - 20; $at++) {
+        if ($bytes[$at] -eq 0x45 -and $bytes[$at + 9] -eq 1 -and $bytes[$at + 16] -eq 1 -and $bytes[$at + 17] -eq 1 -and $bytes[$at + 18] -eq 1 -and $bytes[$at + 19] -eq 1) { $seen[[int] $bytes[$at + 8]] = $true }
     }
+    if (-not $seen.Count) { throw 'The packet monitor saw no ping.' }
     @($seen.Keys | Sort-Object) -join ','
 }
 function HopLimits { (Get-NetIPInterface -ConnectionState Connected | Sort-Object InterfaceAlias, AddressFamily | ForEach-Object { "$($_.InterfaceAlias)/$($_.AddressFamily)=$($_.CurrentHopLimit)" }) -join ' ' }

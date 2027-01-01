@@ -68,6 +68,9 @@ public sealed class NativeHopLimit : IDisposable
         _log = log;
     }
 
+    /// <summary>False in a Store copy, where the packet filter does all of the rewriting.</summary>
+    internal bool ChangesAdapters => _backend is not UntouchedHopLimitBackend;
+
     /// <summary>The adapter and value the stack currently carries, or (0, 0).</summary>
     public (int Index, byte HopLimit) Applied
     {

@@ -414,6 +414,9 @@ public sealed class HotspotTtlFix : IHotspotTtlFix
 
     private void ReassertAfterDrift()
     {
+        // Every ordinary packet passes the filter there; that is how it is meant to work.
+        if (!_native.ChangesAdapters) return;
+
         _log?.Invoke("Vodafone: ordinary packets are leaving at the wrong TTL again; "
             + "re-applying the adapter's hop limit.");
         _ = _native.Reassert();
