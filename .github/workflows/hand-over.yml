@@ -1,0 +1,29 @@
+name: store-hand-over
+# Puts the tested Store package where a phone can fetch it in one tap. The branch is removed afterwards.
+on:
+  push:
+    branches: [store-paket]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  hand-over:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: store-package
+          run-id: 53124410980
+          github-token: ${{ github.token }}
+          path: paket
+      - run: |
+          mv paket/*.msix . && rmdir paket
+          sha256sum *.msix
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add *.msix
+          git commit -qm 'The tested Store package'
+          git push
