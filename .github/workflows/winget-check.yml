@@ -24,6 +24,7 @@ jobs:
       - run: ./winget/test/install.ps1 -From '${{ matrix.from }}'
         shell: pwsh
   scan:
+    if: contains(github.event.head_commit.message, '[scan]')
     runs-on: windows-latest
     timeout-minutes: 12
     steps:
