@@ -1,0 +1,29 @@
+name: winget-check
+# Installs the published setup through the winget manifest on a real Windows. Publishes nothing.
+on:
+  push:
+    branches: ['winget/**']
+permissions:
+  contents: read
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: new, from: '' }
+          - { name: over-old, from: 1.1.0.335 }
+    name: install (${{ matrix.name }})
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./winget/test/install.ps1 -From '${{ matrix.from }}'
+        shell: pwsh
+  scan:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./winget/test/scan.ps1
+        shell: pwsh
