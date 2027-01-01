@@ -36,6 +36,22 @@ function Run([string] $File, [string] $With, [int] $Seconds = 30) {
     $process.ExitCode
 }
 function Driver { Get-CimInstance Win32_SystemDriver -Filter "Name='WinDivert'" }
+# The TTL that pings really leave the network card with, read from Windows' own packet monitor.
+function Ttl {
+    $file = "$temp\ttl.etl"; Remove-Item $file -ErrorAction Ignore
+    pktmon.exe filter remove | Out-Null
+    pktmon.exe filter add Ping -i 1.1.1.1 -t ICMP | Out-Null
+    pktmon.exe start --capture --comp nics --pkt-size 128 --file-name $file | Out-Null
+    ping.exe -4 -n 3 -w 300 1.1.1.1 | Out-Null
+    pktmon.exe stop | Out-Null
+    $bytes = [IO.File]::ReadAllBytes($file); $seen = @{}; $at = 0
+    while (($at = [Array]::IndexOf($bytes, [byte] 0x45, $at)) -ge 0 -and $at + 20 -le $bytes.Length) {
+        if ($bytes[$at + 9] -eq 1 -and ($bytes[($at + 16)..($at + 19)] -join '.') -eq '1.1.1.1') { $seen[[int] $bytes[$at + 8]] = $true }
+        $at++
+    }
+    @($seen.Keys | Sort-Object) -join ','
+}
+function HopLimits { (Get-NetIPInterface -ConnectionState Connected | Sort-Object InterfaceAlias, AddressFamily | ForEach-Object { "$($_.InterfaceAlias)/$($_.AddressFamily)=$($_.CurrentHopLimit)" }) -join ' ' }
 function Marks { @('WinDivert', 'EventLog\System\WinDivert' | Where-Object { Test-Path "HKLM:\SYSTEM\CurrentControlSet\Services\$_" }) }
 function Servers { (Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object ServerAddresses | ForEach-Object { "$($_.InterfaceAlias)=$($_.ServerAddresses -join ',')" }) -join ' ' }
 function Tasks { @(Get-ScheduledTask -TaskName 'DpiBypass*' -ErrorAction Ignore | ForEach-Object TaskName) }
@@ -183,7 +199,18 @@ Stop-Transcript | Out-Null
         Check 'No name server was changed' { (Servers) -eq $before } 1 -Tell { Servers }
         Check 'No task was registered' { -not (Tasks) } 1 -Tell { Tasks }
         Check 'The hosts file was not touched' { (Get-FileHash "$env:SystemRoot\System32\drivers\etc\hosts").Hash -eq $hosts }
+        $plain = Ttl; $limits = HopLimits
+        Write-Host "pings leave with TTL $plain, adapters: $limits"
+        Write-Host "vodafone on: $(Run $exe 'vodafone on' 40)"
+        Check 'The Vodafone mode sends with TTL 65' { (Ttl) -eq '65' } 30 -Tell { Ttl }
+        Check 'No adapter setting was changed for it' { (HopLimits) -eq $limits } 1 -Tell { HopLimits }
+        Check 'Names resolve in the Vodafone mode' { Clear-DnsClientCache; Resolve-DnsName example.com -Type A -ErrorAction Stop } 10
+        Check 'A site opens in the Vodafone mode' { (curl.exe -s -o nul -m 10 -w '%{http_code}' https://discord.com) -match '^[23]' } 20
         Start-Sleep 3; Shot 'protected'
+        if ($Part -eq 'app') {
+            Write-Host "vodafone off: $(Run $exe 'vodafone off' 40)"
+            Check 'Switched off, the TTL is the usual one' { (Ttl) -eq $plain } 20 -Tell { Ttl }
+        }
         if ($Part -eq 'app') {
             # The window's process, ended the hard way: the elevated one has to clean up alone.
             Get-Process DpiBypass | Where-Object MainWindowTitle -eq 'DPI Bypass' | Stop-Process -Force
@@ -203,6 +230,8 @@ Stop-Transcript | Out-Null
         Write-Host "folder after removal: $(Test-Path $folder) $((Get-ChildItem $folder -Recurse -File -ErrorAction Ignore).Name -join ', ')"
         Check 'The name servers are what they were' { (Servers) -eq $before } 10 -Tell { Servers }
         Check 'Names still resolve after it' { Clear-DnsClientCache; Resolve-DnsName example.com -Type A -ErrorAction Stop } 10
+        Check 'Packets leave with the usual TTL' { (Ttl) -eq $plain } 10 -Tell { Ttl }
+        Check 'The adapters are what they were' { (HopLimits) -eq $limits } 1 -Tell { HopLimits }
         Check 'No task is left' { -not (Tasks) } 1 -Tell { Tasks }
         Check 'The hosts file is what it was' { (Get-FileHash "$env:SystemRoot\System32\drivers\etc\hosts").Hash -eq $hosts }
         foreach ($place in "$env:ProgramData\DPI Bypass", "$env:LOCALAPPDATA\DPI Bypass") { Write-Host "$place after removal: $(@(Get-ChildItem $place -Recurse -File -ErrorAction Ignore).Name -join ', ')" }

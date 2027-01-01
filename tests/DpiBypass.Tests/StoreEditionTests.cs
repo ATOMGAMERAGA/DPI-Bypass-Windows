@@ -5,6 +5,7 @@ using DpiBypass.Core.Dns;
 using DpiBypass.Core.Engine;
 using DpiBypass.Core.Net;
 using DpiBypass.Core.Startup;
+using DpiBypass.Core.Vodafone;
 using Xunit;
 
 namespace DpiBypass.Tests;
@@ -24,6 +25,26 @@ public sealed class StoreEditionTests
         Assert.Subset(BlockedSiteCatalog.Other.ToHashSet(), BlockedSiteCatalog.InStore.ToHashSet());
         Assert.Equal(5, BlockedSiteCatalog.InStore.Length);
         Assert.Contains("1337x.to", BlockedSiteCatalog.All);
+    }
+
+    [Fact]
+    public async Task TheVodafoneModeWritesNothingToTheAdapter()
+    {
+        using var untouched = new NativeHopLimit(new UntouchedHopLimitBackend());
+        await untouched.Set(7, 65);
+        Assert.Equal((0, (byte)0), untouched.Applied);
+        await untouched.Reassert();
+        await untouched.Clear();
+        Assert.Equal((0, (byte)0), untouched.Applied);
+    }
+
+    [Fact]
+    public void TheStoreCopySaysWhatTheVodafoneModeMayBreak()
+    {
+        var page = File.ReadAllText(RepoFiles.MainWindowXaml);
+        var said = page.IndexOf("operatörünle sözleşmene aykırı olabilir", StringComparison.Ordinal);
+        Assert.InRange(said, page.IndexOf("x:Name=\"VodafoneSection\"", StringComparison.Ordinal), page.Length);
+        Assert.Contains("IsStoreEdition", page[(said - 400)..said], StringComparison.Ordinal);
     }
 
     [Theory]

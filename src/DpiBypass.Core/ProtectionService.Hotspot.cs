@@ -128,7 +128,6 @@ public sealed partial class ProtectionService
     /// <summary>Whether the hotspot rule should be up for the network in front of us.</summary>
     private bool VodafoneModeWanted(NetworkFingerprint network)
         => Settings.VodafoneModeEnabled
-            && !StoreEdition.IsCurrent
             && network.IsOnline
             && Settings.VodafoneNetworkRegistered(network);
 
@@ -205,6 +204,18 @@ public sealed partial class ProtectionService
 
     private void RefreshVodafoneDns()
     {
+        if (StoreEdition.IsCurrent)
+        {
+            // No name server was written, so only the remembered answers can be wrong now.
+            _dnsProxy?.ClearCache();
+            _ = Task.Run(async () =>
+            {
+                try { await DnsConfigurator.FlushCacheAsync().ConfigureAwait(false); }
+                catch (Exception ex) { AppLog.Error("Vodafone DNS önbelleği yenilenemedi", ex); }
+            });
+            return;
+        }
+
         if (_dnsProxy is { IsRunning: true } proxy)
         {
             proxy.ClearCache();

@@ -344,7 +344,6 @@
                                         Style="{StaticResource HelpRowStyle}"
                                         AutomationProperties.Name="Telefonumun internetini kullanıyorum: Modu göster"
                                         Tag="4:VodafoneSection"
-                                        Visibility="{Binding IsSetupEdition, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
                                         Click="OnHelpTopic" />
 
                                 <Button Content="Oyunda ping yüksek"
@@ -977,7 +976,6 @@
                                     MinWidth="190"
                                     Style="{StaticResource SecondaryActionButtonStyle}"
                                     Tag="{Binding ElementName=VodafoneSection}"
-                                    Visibility="{Binding IsSetupEdition, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
                                     Click="OnJumpToSection" />
                         </WrapPanel>
 
@@ -1063,8 +1061,7 @@
                              Same shape: what network you are on, what the mode is doing
                              here, one button, then the findings as cards. The raw report
                              lives under "Teknik ayrıntılar" and is never parsed. -->
-                        <Border x:Name="VodafoneSection" Style="{StaticResource CardStyle}" Margin="0,0,0,12"
-                                Visibility="{Binding IsSetupEdition, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <Border x:Name="VodafoneSection" Style="{StaticResource CardStyle}" Margin="0,0,0,12">
                             <StackPanel>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
@@ -1087,6 +1084,13 @@
                                            Margin="0,8,0,0"
                                            TextWrapping="Wrap"
                                            Text="Telefonunun internetini bilgisayarla paylaşırken aç. Evdeki internette gerekmez. Önce telefonunun Wi-Fi'ına bağlan, sonra bu anahtarı aç; bağlı olduğun ağ kendiliğinden kaydedilir." />
+
+                                <!-- Said in the Store's own copy as plainly as on its Store page. -->
+                                <TextBlock Style="{StaticResource CaptionStyle}"
+                                           Margin="0,8,0,0"
+                                           TextWrapping="Wrap"
+                                           Visibility="{Binding IsStoreEdition, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
+                                           Text="Bu mod, operatörünün paylaşımı ayırt etmesini engeller. Paylaşım kotanı aşmana yol açabilir ve operatörünle sözleşmene aykırı olabilir; sonuçları sana aittir. Vodafone bu uygulamayı yapmadı ve desteklemiyor." />
 
                                 <!-- Silent while it would only repeat the switch; still
                                      here with the mode off, because the reason it could

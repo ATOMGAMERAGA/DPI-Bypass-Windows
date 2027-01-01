@@ -298,7 +298,8 @@ public sealed partial class ProtectionService : IProtectionController
             flows: _flowObserver,
             stages: new DelegateStageReporter(PublishLatencyStage));
         _hotspot = hotspotDiagnostics ?? new MobileHotspotDiagnostics(log: AppLog.InfoSink);
-        _ttlFix = ttlFix ?? new HotspotTtlFix(AppLog.InfoSink);
+        _ttlFix = ttlFix ?? new HotspotTtlFix(
+            AppLog.InfoSink, StoreEdition.IsCurrent ? new NativeHopLimit(new UntouchedHopLimitBackend()) : null);
 
         _strategies = new StrategyCoordinator(
             read: () => _engine?.Strategy ?? StrategyLibrary.Default,

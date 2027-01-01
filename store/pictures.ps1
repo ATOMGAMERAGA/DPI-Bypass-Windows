@@ -26,13 +26,19 @@ if (-not $items) {
     $window.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | Select-Object -First 40 | ForEach-Object { Write-Host "$($_.Current.ControlType.ProgrammaticName) $($_.Current.Name)" }
 }
 $number = 0
-foreach ($page in @{ Name = 'Durum'; File = 'durum' }, @{ Name = 'Siteler'; File = 'siteler' }, @{ Name = 'Neler korunsun'; File = 'neler-korunsun' }, @{ Name = 'Ayarlar'; File = 'ayarlar' }) {
+foreach ($page in @{ Name = 'Durum'; File = 'durum' }, @{ Name = 'Siteler'; File = 'siteler' }, @{ Name = 'Neler korunsun'; File = 'neler-korunsun' }, @{ Name = 'Ayarlar'; File = 'vodafone-modu'; Press = 'Vodafone Sınırsız Modu' }) {
     $number++
     $item = $items | Where-Object { $_.Current.Name -eq $page.Name } | Select-Object -First 1
     if (-not $item) { Write-Host "no page $($page.Name)"; continue }
     $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
     [W]::SetCursorPos(1900, 1070) | Out-Null
     Start-Sleep 3
+    if ($page.Press) {
+        $named = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty, $page.Press)
+        $button = @($window.FindAll('Descendants', $named)) | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button } | Select-Object -First 1
+        $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Start-Sleep 2
+    }
     # What is seen of the window, without the invisible border and the rounded corners.
     $edges = New-Object int[] 4
     [W]::DwmGetWindowAttribute($handle, 9, $edges, 16) | Out-Null

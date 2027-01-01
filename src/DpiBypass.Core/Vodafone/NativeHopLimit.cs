@@ -306,3 +306,16 @@ internal sealed class PowerShellHopLimitBackend : IHopLimitBackend
         return v4 is null && v6 is null ? null : new HopLimitSnapshot(interfaceIndex, v4, v6);
     }
 }
+
+/// <summary>Leaves the adapter as it is, so that only the packet filter rewrites.</summary>
+/// <remarks>
+/// For a Store copy: Windows would keep the value until it restarts when the package is
+/// removed with the mode on, and nothing of the app is left then to put it back.
+/// </remarks>
+internal sealed class UntouchedHopLimitBackend : IHopLimitBackend
+{
+    public Task<HopLimitSnapshot?> ApplyAsync(int interfaceIndex, byte hopLimit, CancellationToken cancellationToken)
+        => Task.FromResult<HopLimitSnapshot?>(null);
+
+    public Task RestoreAsync(HopLimitSnapshot snapshot, CancellationToken cancellationToken) => Task.CompletedTask;
+}
