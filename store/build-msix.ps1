@@ -3,9 +3,9 @@
     Puts a published build of the app into the package the Microsoft Store takes.
 
 .DESCRIPTION
-    The Store signs an MSIX itself, so the package made here is not signed. The three
-    identity values are the ones Partner Center shows under Product identity; without them
-    the package is a trial that installs on a test machine and that the Store refuses.
+    The Store signs an MSIX itself, so the package made here is not signed. Who the package
+    belongs to is in store/identity.json, as Partner Center shows it under Product identity;
+    the Store refuses a package where any of it differs.
 
     What the package leaves out, on purpose:
       * DpiBypass.Updater.exe - a Store app is updated by the Store and by nothing else.
@@ -17,15 +17,13 @@ param(
     [Parameter(Mandatory)] [string] $Out,
     # major.minor.build of the release. The Store keeps the fourth number for itself.
     [Parameter(Mandatory)] [string] $Version,
-    [string] $IdentityName = 'Atom.DPIBypass.Trial',
-    [string] $Publisher = 'CN=DPI Bypass store trial',
-    [string] $PublisherDisplayName = 'Atom',
-    [string] $DisplayName = 'DPI Bypass',
     [string] $Description = "Derin paket denetimi yüzünden açılmayan sitelere bağlanmak için. WinDivert ağ sürücüsünü kullanır."
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+
+$identity = Get-Content (Join-Path $PSScriptRoot 'identity.json') -Raw -Encoding utf8 | ConvertFrom-Json
 
 $parts = $Version.Split('.')
 if ($parts.Count -lt 3) { throw "The version needs three numbers: $Version" }
@@ -91,8 +89,8 @@ $source.Dispose()
 # --- manifest -------------------------------------------------------------------------
 $manifest = Get-Content (Join-Path $PSScriptRoot 'AppxManifest.template.xml') -Raw -Encoding utf8
 foreach ($pair in @{
-        IdentityName = $IdentityName; Publisher = $Publisher; Version = $packageVersion
-        DisplayName = $DisplayName; PublisherDisplayName = $PublisherDisplayName; Description = $Description
+        IdentityName = $identity.IdentityName; Publisher = $identity.Publisher; Version = $packageVersion
+        DisplayName = $identity.DisplayName; PublisherDisplayName = $identity.PublisherDisplayName; Description = $Description
     }.GetEnumerator()) {
     $manifest = $manifest.Replace("{{$($pair.Key)}}", [Security.SecurityElement]::Escape($pair.Value))
 }

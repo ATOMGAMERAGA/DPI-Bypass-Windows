@@ -56,22 +56,11 @@ jobs:
           if ($LASTEXITCODE) { throw 'publish failed' }
           $two = $prefix.Split('.')[0..1] -join '.'
           ./store/build-msix.ps1 -Publish "$env:RUNNER_TEMP/publish" -Out "$env:RUNNER_TEMP/store" -Version "$two.$build"
-          # Once Partner Center has given the app its name, the package that goes to the Store.
-          if (Test-Path store/identity.json) {
-            $identity = Get-Content store/identity.json -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
-            ./store/build-msix.ps1 -Publish "$env:RUNNER_TEMP/publish" -Out "$env:RUNNER_TEMP/store-ready" -Version "$two.$build" @identity
-          }
       - uses: actions/upload-artifact@v4
         with:
           name: store-package
           path: ${{ runner.temp }}/store/*.msix
           if-no-files-found: error
-          retention-days: 90
-      - uses: actions/upload-artifact@v4
-        with:
-          name: partner-center-package
-          path: ${{ runner.temp }}/store-ready/*.msix
-          if-no-files-found: ignore
           retention-days: 90
   use:
     needs: pack
@@ -133,3 +122,21 @@ jobs:
           git diff --cached --quiet || git commit -m 'Take the Store pictures'
           git pull --rebase origin "$GITHUB_REF_NAME"
           git push origin "HEAD:$GITHUB_REF_NAME"
+  hand-over:
+    needs: [tests, use, certify]
+    # A draft is seen only by those who may write here; nobody is offered it as an update.
+    if: contains(github.event.head_commit.message, '[hand over]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: store-package
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          file=$(ls *.msix)
+          sha256sum "$file"
+          gh release create "store-${{ github.run_number }}" "$file" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease \
+            --title "Microsoft Store paketi (taslak, yayınlama)" --notes "Partner Center'a yüklenecek dosya. Bu taslağı yayınlama; yüklemeden sonra silinebilir."

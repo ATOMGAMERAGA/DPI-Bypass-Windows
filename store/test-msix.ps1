@@ -15,7 +15,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if (-not $env:CI) { throw 'This is for the build machine: it changes trust, drivers and DNS.' }
-$name = 'Atom.DPIBypass.Trial'
+$identity = Get-Content "$PSScriptRoot\identity.json" -Raw -Encoding utf8 | ConvertFrom-Json
+$name = $identity.IdentityName
 $script:failed = [Collections.Generic.List[string]]::new()
 
 function Check([string] $What, [scriptblock] $Is, [int] $Within = 1, [scriptblock] $Tell) {
@@ -56,7 +57,7 @@ function Shot([string] $Name) {
 # --- install --------------------------------------------------------------------------
 $temp = $env:RUNNER_TEMP
 $signtool = (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1).FullName
-$certificate = New-SelfSignedCertificate -Type Custom -Subject 'CN=DPI Bypass store trial' -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+$certificate = New-SelfSignedCertificate -Type Custom -Subject $identity.Publisher -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
 Export-Certificate -Cert $certificate -FilePath "$temp\trial.cer" | Out-Null
 certutil.exe -f -addstore Root "$temp\trial.cer" | Out-Null
 if ($LASTEXITCODE) { throw 'The trial certificate was not trusted.' }
@@ -67,6 +68,7 @@ powershell.exe -NoProfile -Command "Add-AppxPackage '$signed'"
 $app = Get-AppxPackage -Name $name
 if (-not $app) { throw 'The package did not install.' }
 Write-Host "installed $($app.PackageFullName) in $($app.InstallLocation), UAC $((Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System).EnableLUA), Windows $([Environment]::OSVersion.Version)"
+Check 'Windows gives it the family name of Partner Center' { $app.PackageFamilyName -ceq $identity.PackageFamilyName } 1 -Tell { $app.PackageFamilyName }
 $before = Servers
 $folder = $app.InstallLocation
 $hosts = (Get-FileHash "$env:SystemRoot\System32\drivers\etc\hosts").Hash
