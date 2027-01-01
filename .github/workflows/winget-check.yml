@@ -3,6 +3,9 @@ name: winget-check
 on:
   push:
     branches: ['winget/**']
+concurrency:
+  group: winget-check
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
