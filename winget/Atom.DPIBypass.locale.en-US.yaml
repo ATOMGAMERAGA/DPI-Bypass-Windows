@@ -19,7 +19,7 @@ Description: |-
 
   What it changes on the computer:
   - It needs administrator rights and loads WinDivert 2.2.2, a third-party kernel-mode network driver that is not made by Microsoft.
-  - While protection is on, the network adapters use the app's local DNS server.
+  - Protection turns on when the app first opens. While it is on, the network adapters use the app's local DNS server.
   - It starts with Windows by default. This can be switched off in the app or in Windows Settings.
   Uninstalling restores the DNS settings and removes the driver service and the startup task.
 
@@ -35,6 +35,6 @@ Tags:
 - network
 - windivert
 ReleaseNotesUrl: https://github.com/ATOMGAMERAGA/DPI-Bypass-Windows/releases/tag/v1.1.0.346
-InstallationNotes: The app opens after installation, starts with Windows by default and loads the WinDivert network driver while it is running.
+InstallationNotes: The app opens after installation and turns protection on. This loads the WinDivert network driver and points the network adapters at the app's local DNS server. It also starts with Windows by default.
 ManifestType: defaultLocale
 ManifestVersion: 1.28.0
