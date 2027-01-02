@@ -10,6 +10,8 @@ yöntemi kendiliğinden yeniden bulan Windows uygulaması.**
 Discord başta olmak üzere HTTPS/HTTP bağlantılarını, ping ve ses trafiğine
 dokunmadan çalışır hâle getirir. VPN değildir: trafik başka bir ülkeye çıkmaz.
 
+**İndirme ve resimli kurulum: [dpi.atomland.xyz](https://dpi.atomland.xyz/windows/)**
+
 Geliştirici: **Atom (@atomvyn)**
 
 </div>
